@@ -178,6 +178,8 @@ export class StudioModeSwitcher extends Disposable {
 			const serialized = JSON.stringify(geometry);
 			if (serialized !== lastChrome) {
 				lastChrome = serialized;
+				layout.mainContainer.style.setProperty('--studio-window-chrome-height', `${geometry.height}px`);
+				layout.mainContainer.style.setProperty('--studio-window-chrome-left', `${geometry.left}px`);
 				layout.mainContainer.style.setProperty('--studio-window-chrome-right', `${geometry.right}px`);
 				studioWindowChrome.revision = revision + 1;
 				void this.commands.executeCommand('studio.internalUpdateWindowChrome', { ...studioWindowChrome }).catch(() => undefined);
@@ -191,6 +193,8 @@ export class StudioModeSwitcher extends Disposable {
 		observer.observe(dock); observer.observe(toolsDock); observer.observe(slot); observer.observe(left);
 		this._register(toDisposable(() => {
 			observer.disconnect(); getWindow(dock).clearTimeout(timer);
+			layout.mainContainer.style.removeProperty('--studio-window-chrome-height');
+			layout.mainContainer.style.removeProperty('--studio-window-chrome-left');
 			layout.mainContainer.style.removeProperty('--studio-window-chrome-right');
 			slot.remove(); dock.remove(); toolsDock.remove();
 		}));
@@ -257,6 +261,7 @@ export class StudioModeLoading extends Disposable {
 		super();
 		this.element = append(parent, $('.studio-mode-loading', { role: 'status', 'aria-live': 'polite' }));
 		this.element.hidden = true;
+		append(this.element, $('.studio-mode-loading-drag', { 'aria-hidden': 'true' }));
 		append(this.element, $('span.codicon.codicon-loading.codicon-modifier-spin', { 'aria-hidden': 'true' }));
 		this.label = append(this.element, $('span'));
 		const observer = new (getWindow(parent).ResizeObserver)(() => this.layout());

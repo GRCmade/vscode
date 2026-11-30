@@ -241,6 +241,15 @@
 .monaco-workbench .studio-steam-editor-active > .title > .title-actions { display: none; }
 
 .monaco-workbench.studio-steam-mode .studio-mode-loading { top: var(--studio-window-chrome-height, 52px) !important; height: auto !important; bottom: 0; }
+.monaco-workbench .studio-mode-loading-drag { display: none; }
+/* Until the project frame can report its own drag regions, reserve the empty header between the native controls. */
+.monaco-workbench.studio-steam-mode:not(.web) .studio-mode-loading:not([hidden]) > .studio-mode-loading-drag {
+	display: block;
+	position: absolute;
+	inset: auto var(--studio-window-chrome-right, 0px) 100% var(--studio-window-chrome-left, 0px);
+	height: var(--studio-window-chrome-height, 52px);
+	-webkit-app-region: drag;
+}
 .monaco-workbench .studio-mode-loading {
 	position: absolute;
 	z-index: 2490;

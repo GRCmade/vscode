@@ -3,9 +3,10 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import type { ICommandService } from '../../platform/commands/common/commands.js';
 import { studioProjectCardIcon, studioProjectIcon } from '../common/studioProjectIcons.js';
 import { picture, type StudioLabel } from './studioUiElements.js';
-import { projectDetailMark, renderProjectDetails, renderProjectEntryList, type ProjectDetailsData, type ProjectDetailsEntry } from './studioProjectDetailsView.js';
+import { projectDetailMark, renderProjectDetails, renderProjectEntryList, type ProjectDetailsData, type ProjectDetailsEntry, type ProjectRuntimeDependency } from './studioProjectDetailsView.js';
 import './media/studioProjectDetailsView.css';
 import './media/studioProjectDetails.css';
 
@@ -18,6 +19,15 @@ export interface StudioProjectEntry extends ProjectDetailsEntry {
 export interface StudioProjectDetails extends ProjectDetailsData {
 	path: string;
 	entries?: readonly StudioProjectEntry[];
+}
+
+export type StudioRuntimeDependencyReader = (project: { uri: string; projectId?: string; managed?: boolean }) => Promise<readonly ProjectRuntimeDependency[] | undefined>;
+
+export function projectRuntimeDependencyReader(commands: ICommandService, hostUri: (uri: string) => string | undefined = uri => uri): StudioRuntimeDependencyReader {
+	return async project => {
+		const uri = hostUri(project.uri);
+		return uri && uri.startsWith('file:') ? commands.executeCommand('studio.internalProjectRuntimeDependencies', uri, project.projectId, project.managed === true) : undefined;
+	};
 }
 
 export function glyph(p: StudioProjectDetails): string {
@@ -48,6 +58,7 @@ interface ProjectDetailsOptions {
 	currentWindow?: boolean;
 	extraFacts?: [label: string, value: string | undefined][];
 	usage?: HTMLElement;
+	runtimeDependencies?: HTMLElement;
 }
 
 /** Native surfaces add window state and their own actions to the shared details view. */

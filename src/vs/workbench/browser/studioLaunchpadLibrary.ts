@@ -12,8 +12,8 @@ import { generateUuid } from '../../base/common/uuid.js';
 import { IContextMenuService } from '../../platform/contextview/browser/contextView.js';
 import type { IHoverService } from '../../platform/hover/browser/hover.js';
 import { studioBotIcon } from '../common/studioProjectIcons.js';
-import { projectDetails } from './studioProjectDetails.js';
-import { projectBotAction, projectBotManagementLabel, projectDetailActionGroup, type ProjectBotAction } from './studioProjectDetailsView.js';
+import { projectDetails, type StudioRuntimeDependencyReader } from './studioProjectDetails.js';
+import { projectBotAction, projectBotManagementLabel, projectDetailActionGroup, projectRuntimeDependencyView, type ProjectBotAction } from './studioProjectDetailsView.js';
 import { projectUsageKey, StudioProjectUsage, type ProjectUsageBridge } from './studioProjectUsage.js';
 import { artwork, edition, LaunchpadProject, openProjectLabel, projectMark, typeLabel } from './studioLaunchpadCards.js';
 import { button, element, icon, LaunchpadLabel } from './studioLaunchpadPicker.js';
@@ -43,6 +43,7 @@ export interface LibraryActions {
 	contextMenu: IContextMenuService;
 	hoverService: IHoverService;
 	usage?: ProjectUsageBridge;
+	readRuntimeDependencies?: StudioRuntimeDependencyReader;
 	openLabel?(p: LaunchpadProject): string;
 	cover(p: LaunchpadProject): Promise<string | undefined>;
 	readActivity?(projects: ActivityProject[]): Promise<string[] | undefined>;
@@ -90,6 +91,7 @@ export class LaunchpadLibrary extends Disposable {
 	private readingActivity = false;
 	private visible = false;
 	private usage?: { key: string; view: StudioProjectUsage };
+	private runtimeDependencies?: { key: string; view: ReturnType<typeof projectRuntimeDependencyView> };
 	private readonly botModal = this._register(new MutableDisposable<{ key: string; dispose(): void }>());
 
 	get hasBotModal(): boolean { return !!this.botModal.value; }
@@ -510,12 +512,14 @@ export class LaunchpadLibrary extends Disposable {
 			this.updateDetailActions();
 			const usage = this.projectUsage(selected);
 			const detail = projectDetails(selected, t, { actions, secondaryActions, usage: usage?.element,
+				runtimeDependencies: this.projectRuntimeDependencies(selected),
 				openEntry: canRun ? runProject : undefined });
 			this.content.replaceChildren(detail); restoreFocus();
 			usage?.setVisible(this.visible);
 			return;
 		}
 		this.projectUsage();
+		this.runtimeDependencies = undefined;
 		this.detailActionStates.clear();
 		this.updateDetailActions = undefined;
 		this.content.replaceChildren();
@@ -550,8 +554,19 @@ export class LaunchpadLibrary extends Disposable {
 	}
 
 	setVisible(visible: boolean): void {
+		if (visible && !this.visible) { this.runtimeDependencies?.view.refresh(); }
 		this.visible = visible;
 		this.usage?.view.setVisible(visible);
+	}
+
+	private projectRuntimeDependencies(project: LaunchpadProject): HTMLElement | undefined {
+		const read = this.actions.readRuntimeDependencies;
+		if (!read || !project.projectType || project.missing && !project.managed) { this.runtimeDependencies = undefined; return; }
+		const key = `${this.actionScope}:${projectUsageKey(project)}`;
+		if (key !== this.runtimeDependencies?.key) {
+			this.runtimeDependencies = { key, view: projectRuntimeDependencyView(document, this.t, () => read(project)) };
+		}
+		return this.runtimeDependencies.view.element;
 	}
 
 	private projectUsage(project?: LaunchpadProject): StudioProjectUsage | undefined {
@@ -616,6 +631,7 @@ export class LaunchpadLibrary extends Disposable {
 
 	override dispose(): void {
 		this.projectUsage();
+		this.runtimeDependencies = undefined;
 		super.dispose();
 	}
 }

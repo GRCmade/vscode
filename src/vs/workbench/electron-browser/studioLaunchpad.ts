@@ -43,6 +43,7 @@ import { IWorkspacesService, isRecentFolder } from '../../platform/workspaces/co
 import { IStudioStartService, isStudioProjectScopeReady } from '../browser/parts/editor/studioStart.js';
 import { INativeWorkbenchEnvironmentService } from '../services/environment/electron-browser/environmentService.js';
 import { projectUsageBridge } from '../browser/studioProjectUsage.js';
+import { projectRuntimeDependencyReader } from '../browser/studioProjectDetails.js';
 import { IWebviewService } from '../contrib/webview/browser/webview.js';
 import { IAuxiliaryWindowService } from '../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import type { StudioNotificationInbox } from '../browser/studioNotificationInbox.js';
@@ -186,6 +187,7 @@ export class StudioLaunchpad extends Disposable {
 			reveal: project => run(native.showItemInFolder(project.managed ? project.path : URI.parse(project.uri).fsPath)),
 			copyPath: project => run(clipboard.writeText(project.path)), contextMenu, hoverService,
 			usage: projectUsageBridge(commands, clipboard, storage, () => this.account?.workspaceOwner),
+			readRuntimeDependencies: projectRuntimeDependencyReader(commands),
 			openProjectSchedules: (project, entryId) => run(commands.executeCommand('studio.internalOpenProjectSchedules', { uri: project.uri, entryId })),
 			settings: () => run(commands.executeCommand('studio.openSettings', { section: 'account', target: 'user' })),
 			cover: project => this.cover(project),

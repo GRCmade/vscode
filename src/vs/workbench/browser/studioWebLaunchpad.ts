@@ -34,6 +34,7 @@ import { LaunchpadProject, StudioLaunchpadView } from './studioLaunchpadView.js'
 import { InboxAction, LaunchpadAccount, LaunchpadDirectory, LaunchpadInbox, LaunchpadMenuAccount, SocialResult } from './studioLaunchpadProfile.js';
 import { StudioLaunchpadSettings } from './studioLaunchpadSettings.js';
 import { projectUsageBridge } from './studioProjectUsage.js';
+import { projectRuntimeDependencyReader } from './studioProjectDetails.js';
 import { CatalogPage } from './studioLaunchpadStore.js';
 import { LaunchpadProjectMetadata, StoreListingDetails } from './studioLaunchpadCards.js';
 import { StudioNotificationInbox } from './studioNotificationInbox.js';
@@ -128,6 +129,7 @@ export class StudioWebLaunchpad extends Disposable {
 			remove: project => run(this.removeProject(project)),
 			copyPath: project => run(clipboard.writeText(project.path)),
 			usage: projectUsageBridge(commands, clipboard, storage, () => this.account?.workspaceOwner, value => this.localUri(URI.parse(value))?.toString() ?? value),
+			readRuntimeDependencies: projectRuntimeDependencyReader(commands, value => this.localUri(URI.parse(value))?.toString()),
 			readActivity: async projects => {
 				const local = new Map(projects.flatMap(row => {
 					const uri = this.localUri(URI.parse(row.uri));

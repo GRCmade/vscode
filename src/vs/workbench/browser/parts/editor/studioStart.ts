@@ -15,7 +15,8 @@ import { InstantiationType, registerSingleton } from '../../../../platform/insta
 import { IProductService } from '../../../../platform/product/common/productService.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { STEAMHARNESS_ICON_DATA_URI } from '../../../common/studioBranding.js';
-import { projectDetails, type StudioProjectDetails } from '../../studioProjectDetails.js';
+import { projectDetails, projectRuntimeDependencyReader, type StudioProjectDetails, type StudioRuntimeDependencyReader } from '../../studioProjectDetails.js';
+import { projectRuntimeDependencyView } from '../../studioProjectDetailsView.js';
 import { projectUsageBridge, projectUsageKey, StudioProjectUsage, type ProjectUsageBridge } from '../../studioProjectUsage.js';
 import './media/studioStart.css';
 
@@ -114,11 +115,13 @@ export class StudioStartView extends Disposable {
 	private readonly contentDisposables = this._register(new DisposableStore());
 	private readonly zh = getNLSLanguage()?.toLowerCase().startsWith('zh');
 	private readonly usageBridge: ProjectUsageBridge;
-	private readonly usage = new Map<string, StudioProjectUsage>();
+	private readonly readRuntimeDependencies: StudioRuntimeDependencyReader;
+	private readonly projectViews = new Map<string, { usage: StudioProjectUsage; runtimeDependencies: ReturnType<typeof projectRuntimeDependencyView> }>();
 	private usageOwner?: string;
 	private renderKey = '';
 	private intersecting = false;
 	private enabled = true;
+	private visible = false;
 
 	constructor(
 		container: HTMLElement,
@@ -129,6 +132,7 @@ export class StudioStartView extends Disposable {
 	) {
 		super();
 		this.usageBridge = projectUsageBridge(commands, clipboard, storage, () => service.state?.workspaceOwner);
+		this.readRuntimeDependencies = projectRuntimeDependencyReader(commands);
 		this.element = append(container, $('main.studio-start.loading'));
 		this.element.tabIndex = -1;
 		this.element.setAttribute('aria-label', 'SteamHarness');
@@ -149,12 +153,16 @@ export class StudioStartView extends Disposable {
 	private publishVisibility(): void {
 		const visible = this.enabled && this.intersecting && !this.element.ownerDocument.hidden;
 		this.service.setVisible(this.id, visible);
-		for (const view of this.usage.values()) { view.setVisible(visible); }
+		for (const { usage, runtimeDependencies } of this.projectViews.values()) {
+			usage.setVisible(visible);
+			if (visible && !this.visible) { runtimeDependencies.refresh(); }
+		}
+		this.visible = visible;
 	}
 
 	private pruneUsage(keys: Set<string>): void {
-		for (const [key, view] of this.usage) {
-			if (!keys.has(key)) { view.dispose(); this.usage.delete(key); }
+		for (const [key, { usage }] of this.projectViews) {
+			if (!keys.has(key)) { usage.dispose(); this.projectViews.delete(key); }
 		}
 	}
 
@@ -272,11 +280,15 @@ export class StudioStartView extends Disposable {
 		const extraFacts: [string, string | undefined][] = [[text('serverVersion'), update?.status !== 'unavailable' ? update?.serverVersion : undefined],
 			[t('Update status', '更新状态'), status ? text(status) : undefined]];
 		const key = projectUsageKey(project);
-		let usage = this.usage.get(key);
-		if (!usage) { usage = new StudioProjectUsage(project, t, this.usageBridge); this.usage.set(key, usage); }
+		let view = this.projectViews.get(key);
+		if (!view) {
+			view = { usage: new StudioProjectUsage(project, t, this.usageBridge),
+				runtimeDependencies: projectRuntimeDependencyView(document, t, () => this.readRuntimeDependencies(project)) };
+			this.projectViews.set(key, view);
+		}
 		append(root, projectDetails({ ...project, kind: 'folder', path: folderPath, distribution,
 			entries: entries.map(entry => ({ ...entry, type: entry.projectType, primary: entry.entryId === defaultEntry })),
-		}, t, { actions, extraFacts, currentWindow: true, usage: usage.element,
+		}, t, { actions, extraFacts, currentWindow: true, usage: view.usage.element, runtimeDependencies: view.runtimeDependencies.element,
 			openEntry: entryId => { void this.commands.executeCommand('studio.internalRunProjectEntry', { uri, entryId }).catch(() => undefined); } }));
 	}
 

@@ -45,6 +45,7 @@ export class StudioNotificationInbox extends Disposable {
 	private revision = 0;
 	private readonly change = this._register(new Emitter<void>());
 	private readonly acknowledgements = this._register(new DisposableMap<INotificationViewItem>());
+	private collectLocalNotifications = true;
 	readonly onDidChange = this.change.event;
 
 	constructor(@IStorageService private readonly storage: IStorageService, @INotificationService notifications: INotificationService, @ICommandService private readonly commands: ICommandService) {
@@ -71,7 +72,7 @@ export class StudioNotificationInbox extends Disposable {
 				this.acknowledgements.deleteAndDispose(item);
 			}
 			const owner = this.owner;
-			if (owner && kind === NotificationChangeType.ADD && !item.hasActiveProgress && item.sourceId !== 'studio.builtinIm') {
+			if (this.collectLocalNotifications && owner && kind === NotificationChangeType.ADD && !item.hasActiveProgress && item.sourceId !== 'studio.builtinIm') {
 				this.add(item, owner);
 			}
 		}));
@@ -83,6 +84,12 @@ export class StudioNotificationInbox extends Disposable {
 		// Until the profile is known, do not persist potentially account-specific text.
 		const rev = this.revision;
 		void commands.executeCommand('studio.internalGetAccountMenuState').then(a => { if (rev === this.revision && !this._store.isDisposed) { update(a); } }, () => undefined);
+	}
+
+	/** Launchpad windows display the shared inbox but must not persist their own alerts into it. */
+	observeOnly(): this {
+		this.collectLocalNotifications = false;
+		return this;
 	}
 
 	refresh(): void {
@@ -178,7 +185,7 @@ export class StudioNotificationInbox extends Disposable {
 
 	list(): StudioNotice[] { return this.groups().slice(0, 100).map(group => ({ ...group[0], read: group.every(notice => notice.read) })); }
 	unread(): StudioNotice[] { return this.groups().flatMap(group => group.find(notice => !notice.read) ?? []); }
-	hasUnread(): boolean { return this.owned().some(notice => !notice.read); }
+	hasUnread(): boolean { return this.groups().some(group => group.some(notice => !notice.read)); }
 	async readAll(): Promise<void> {
 		if (this.shared) { await this.updateShared(this.shared, { kind: 'read-all' }); }
 		else { await this.markRead(this.owned()); }

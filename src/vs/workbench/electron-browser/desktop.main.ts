@@ -171,6 +171,7 @@ export class DesktopMain extends Disposable {
 		this._register(CommandsRegistry.registerCommand('studio.internalRevealChat', accessor => accessor.get(INativeHostService).openStudioLaunchpadInbox()));
 		const inbox = this._register(instantiationService.createInstance(StudioNotificationInbox));
 		if (this.configuration.isStudioLaunchpad) {
+			inbox.observeOnly();
 			this._register(instantiationService.createInstance(StudioLaunchpad, inbox));
 		}
 	}

@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { addDisposableListener } from '../../base/browser/dom.js';
+import { mainWindow } from '../../base/browser/window.js';
 import { Event } from '../../base/common/event.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
 import { Schemas } from '../../base/common/network.js';
@@ -12,14 +13,25 @@ import { CommandsRegistry, ICommandService } from '../../platform/commands/commo
 import { ISecretStorageService } from '../../platform/secrets/common/secrets.js';
 import { IWorkspaceTrustEnablementService, IWorkspaceTrustManagementService } from '../../platform/workspace/common/workspaceTrust.js';
 import { getNLSLanguage } from '../../nls.js';
+import type { WebBotCredentialAccess, WebBotCredentialCapture, WebBotCredentialKind, WebBotCredentialReceipt, WebBotCredentialSlot } from '../common/studioBotCredentialShape.js';
 import { IWorkbenchLayoutService } from '../services/layout/browser/layoutService.js';
 import { button, element, type LaunchpadLabel } from './studioLaunchpadPicker.js';
-import { applyWebBotCredentialAction, type WebBotCredentialAction, type WebBotCredentialKind, type WebBotCredentialSlot } from './studioWebBotCredentialVault.js';
+import { applyWebBotCredentialAction, captureWebBotCredential, inspectWebBotCredential, readWebBotCredential, webBotCredentialReceipt,
+	type WebBotCredentialAction } from './studioWebBotCredentialVault.js';
 import './media/studioWebBotCredentials.css';
+
+interface CaptureDialog {
+	slot: WebBotCredentialCapture;
+	before: string | undefined;
+	authorize(): Promise<string | undefined>;
+	finish(result: WebBotCredentialReceipt | 'unavailable'): void;
+}
 
 export class StudioWebBotCredentials extends Disposable {
 
 	private readonly current = this._register(new MutableDisposable<{ id: string; dispose(): void }>());
+	private readonly requests = new Map<string, AbortController>();
+	private leaseKey: Promise<string | undefined> | undefined;
 	private readonly t: LaunchpadLabel = (en, zh) => getNLSLanguage()?.startsWith('zh') ? zh : en;
 
 	constructor(
@@ -31,8 +43,11 @@ export class StudioWebBotCredentials extends Disposable {
 		@ISecretStorageService private readonly secrets: ISecretStorageService,
 	) {
 		super();
-		this._register(CommandsRegistry.registerCommand('studio.internalCanPersistWebBotCredentials', () => trust.isWorkspaceTrusted()
-			&& this.secrets.type === 'persisted' && typeof this.secrets.keys === 'function' && !!navigator.locks));
+		this._register(CommandsRegistry.registerCommand('studio.internalCanPersistWebBotCredentials', async () => {
+			await trust.workspaceTrustInitialized;
+			return trust.isWorkspaceTrusted() && this.secrets.type === 'persisted' && typeof this.secrets.keys === 'function' && !!navigator.locks;
+		}));
+		this._register(CommandsRegistry.registerCommand('studio.internalWebBotCredentialLeaseKey', () => this.leaseKey ??= this.claimLeaseKey()));
 		this._register(CommandsRegistry.registerCommand('studio.internalIsWebBotFolderTrusted', async (_accessor, resource: string) => {
 			const uri = URI.parse(resource);
 			if (uri.scheme !== Schemas.file || uri.authority || uri.query || uri.fragment) { return false; }
@@ -40,14 +55,78 @@ export class StudioWebBotCredentials extends Disposable {
 			return !enablement.isWorkspaceTrustEnabled() || (await trust.getUriTrustInfo(uri.with({ scheme: Schemas.vscodeRemote, authority }))).trusted;
 		}));
 		this._register(CommandsRegistry.registerCommand('studio.internalShowWebBotCredentials', (_accessor, id: string, name: string) => this.show(id, name)));
+		this._register(CommandsRegistry.registerCommand('studio.internalRunWebBotCredential', (_accessor, id: string) => this.run(id)));
 		this._register(CommandsRegistry.registerCommand('studio.internalDismissWebBotCredentials', (_accessor, id: string) => {
+			this.requests.get(id)?.abort();
 			if (this.current.value?.id === id) { this.current.clear(); }
 		}));
-		this._register(Event.any(trust.onDidChangeTrust, trust.onDidChangeTrustedFolders)(() => this.current.clear()));
+		const revoke = () => {
+			for (const controller of this.requests.values()) { controller.abort(); }
+			this.current.clear();
+		};
+		this._register(Event.any(trust.onDidChangeTrust, trust.onDidChangeTrustedFolders)(revoke));
+		this._register(toDisposable(revoke));
 	}
 
-	private show(id: string, name: string): void {
-		if (typeof id !== 'string' || !/^[a-f\d-]{36}$/i.test(id) || typeof name !== 'string' || name.length > 1024) { return; }
+	private async claimLeaseKey(): Promise<string | undefined> {
+		if (!mainWindow.navigator.locks || !mainWindow.crypto.subtle) { return; }
+		const storageKey = 'steamharness.bot-credential-lease';
+		const lifetime = this._register(new DisposableStore());
+		try {
+			const prior = mainWindow.sessionStorage.getItem(storageKey);
+			const random = () => Array.from(mainWindow.crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
+			let key = prior && /^[a-f\d]{64}$/.test(prior) ? prior : random();
+			const claim = (key: string) => new Promise<boolean>(resolve => {
+				void mainWindow.navigator.locks.request(`${storageKey}:${key}`, { ifAvailable: true }, lock => {
+					if (!lock || lifetime.isDisposed) { resolve(false); return; }
+					return new Promise<void>(release => {
+						lifetime.add(toDisposable(release));
+						resolve(true);
+					});
+				}).catch(() => resolve(false));
+			});
+			if (!await claim(key)) {
+				// A duplicated tab can inherit sessionStorage, but not ownership of the original window's requests.
+				key = random();
+				if (!await claim(key)) { lifetime.dispose(); return; }
+			}
+			mainWindow.sessionStorage.setItem(storageKey, key);
+			return key;
+		} catch { lifetime.dispose(); return undefined; }
+	}
+
+	private async run(id: string) {
+		if (typeof id !== 'string' || !/^[a-f\d-]{36}$/i.test(id) || this.requests.has(id) || this.requests.size >= 8) { return; }
+		const controller = new AbortController();
+		const { signal } = controller;
+		this.requests.set(id, controller);
+		const access = () => this.commands.executeCommand<WebBotCredentialAccess | undefined>('studio.internalWebBotCredentialAccess', id);
+		try {
+			const active = await access();
+			if (!active || signal.aborted) { return; }
+			const { request, label, prefix } = active;
+			const authorize = async () => !signal.aborted && (await access())?.prefix === prefix ? prefix : undefined;
+			if (request.action === 'list') {
+				return await applyWebBotCredentialAction(this.secrets, authorize, signal, request);
+			}
+			if (request.action === 'read') {
+				return await readWebBotCredential(this.secrets, authorize, signal, request, id);
+			}
+			const { slot } = request;
+			const before = await inspectWebBotCredential(this.secrets, authorize, signal, slot);
+			if (!before || signal.aborted) { return; }
+			if (!slot.replace && before.value !== undefined) { return webBotCredentialReceipt('existing', slot, before.value); }
+			if (slot.replace && before.value === undefined) { return 'changed'; }
+			if (this.current.value) { return 'busy'; }
+			return await new Promise<WebBotCredentialReceipt | 'unavailable'>(resolve => {
+				if (!this.show(id, label, { slot, before: before.value, authorize, finish: resolve })) { resolve('unavailable'); }
+			});
+		} catch { return 'unavailable'; }
+		finally { this.requests.delete(id); }
+	}
+
+	private show(id: string, name: string, capture?: CaptureDialog): boolean {
+		if (typeof id !== 'string' || !/^[a-f\d-]{36}$/i.test(id) || typeof name !== 'string' || name.length > 1024) { return false; }
 		this.current.clear();
 		const store = new DisposableStore();
 		this.current.value = { id, dispose: () => store.dispose() };
@@ -57,7 +136,8 @@ export class StudioWebBotCredentials extends Disposable {
 		const dialog = element('dialog', 'studio-web-bot-credentials');
 		const origin = this.layout.mainContainer.ownerDocument.activeElement;
 		const close = () => { if (this.current.value?.id === id) { this.current.clear(); } };
-		const title = element('h2', '', t('Credential management', '凭据管理'));
+		const title = element('h2', '', capture ? capture.slot.replace ? t('Replace credential', '替换凭据') : t('Save credential', '保存凭据')
+			: t('Credential management', '凭据管理'));
 		title.id = 'studio-web-bot-credentials-heading';
 		dialog.setAttribute('aria-labelledby', title.id);
 		const dismiss = button('', 'close', close, 'studio-credentials-icon');
@@ -73,8 +153,9 @@ export class StudioWebBotCredentials extends Disposable {
 		store.add(toDisposable(() => {
 			const secret = dialog.querySelector<HTMLInputElement>('input:is([type=password], [type=file])');
 			if (secret) { secret.value = ''; }
+			capture?.finish('declined');
 			dialog.close(); dialog.remove();
-			void this.commands.executeCommand('studio.internalCloseWebBotCredentials', id).catch(() => undefined);
+			if (!capture) { void this.commands.executeCommand('studio.internalCloseWebBotCredentials', id).catch(() => undefined); }
 			if (origin instanceof HTMLElement && origin.isConnected) { origin.focus({ preventScroll: true }); }
 		}));
 		this.layout.mainContainer.append(dialog);
@@ -96,7 +177,13 @@ export class StudioWebBotCredentials extends Disposable {
 			status.textContent = action.action === 'list' ? t('Loading credentials…', '正在加载凭据…') : '';
 			let result: Awaited<ReturnType<typeof applyWebBotCredentialAction>> | undefined;
 			try {
-				result = await applyWebBotCredentialAction(this.secrets, () => this.commands.executeCommand<string | undefined>('studio.internalWebBotCredentialScope', id), controller.signal, action);
+				if (capture && 'value' in action) {
+					const receipt = await captureWebBotCredential(this.secrets, capture.authorize, controller.signal, capture.slot, capture.before, action.value);
+					if (receipt !== 'too-large') { capture.finish(receipt ?? 'unavailable'); close(); return; }
+					result = { status: 'too-large' };
+				} else {
+					result = await applyWebBotCredentialAction(this.secrets, () => this.commands.executeCommand<string | undefined>('studio.internalWebBotCredentialScope', id), controller.signal, action);
+				}
 			} catch { /* Do not render errors that could contain submitted input. */ }
 			finally {
 				if ('value' in action) { action.value = ''; }
@@ -143,7 +230,7 @@ export class StudioWebBotCredentials extends Disposable {
 			} else { panel.append(element('p', 'studio-credentials-status', t('No saved credentials.', '暂无已保存的凭据。'))); }
 			if (focus) { add.focus({ preventScroll: true }); }
 		};
-		const cancel = () => { status.textContent = ''; list(true); };
+		const cancel = () => { if (capture) { close(); } else { status.textContent = ''; list(true); } };
 		const confirmRemove = (row: WebBotCredentialSlot) => {
 			const cancelButton = control(t('Cancel', '取消'), '', cancel);
 			const remove = control(t('Delete credential', '删除凭据'), 'trash', () => void request({ action: 'delete', name: row.name, kind: row.kind }, () => cancelButton.focus()));
@@ -167,7 +254,10 @@ export class StudioWebBotCredentials extends Disposable {
 				const structured = kind.value === 'structured';
 				valueInput = element('input'); valueInput.type = keyFile ? 'file' : 'password';
 				valueInput.required = keyFile; valueInput.autocomplete = 'new-password';
-				if (structured) { valueInput.placeholder = '{"field":""}'; }
+				if (structured) {
+					const fields = capture?.slot.fields;
+					valueInput.placeholder = fields ? JSON.stringify(Object.fromEntries(fields.map(field => [field, '']))) : '{"field":""}';
+				}
 				valueLabel.replaceChildren(keyFile ? t('SSH private key file', 'SSH 私钥文件') : t('Credential value', '凭据值'), valueInput);
 			};
 			kind.addEventListener('change', renderValue); renderValue();
@@ -186,7 +276,7 @@ export class StudioWebBotCredentials extends Disposable {
 					const value = file ? await file.text() : field.value;
 					if (!dialog.open || store.isDisposed || !form.isConnected || field !== valueInput) { return; }
 					field.value = '';
-					await request({ action: row ? 'replace' : 'add', name: alias.value, kind: kind.value as WebBotCredentialKind, value }, () => field.focus());
+					await request({ action: (capture ? capture.slot.replace : row) ? 'replace' : 'add', name: alias.value, kind: kind.value as WebBotCredentialKind, value }, () => field.focus());
 				} catch {
 					if (!store.isDisposed && form.isConnected) { status.textContent = t('Choose a private key file up to 64 KiB.', '请选择不超过 64 KiB 的私钥文件。'); }
 				} finally { save.disabled = false; }
@@ -194,6 +284,7 @@ export class StudioWebBotCredentials extends Disposable {
 			panel.replaceChildren(form);
 			(row ? valueInput! : alias).focus({ preventScroll: true });
 		};
-		void request({ action: 'list' });
+		if (capture) { edit(capture.slot); } else { void request({ action: 'list' }); }
+		return true;
 	}
 }

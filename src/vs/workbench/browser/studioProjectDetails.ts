@@ -35,7 +35,7 @@ export function glyph(p: StudioProjectDetails): string {
 }
 
 export function projectMark(p: StudioProjectDetails): HTMLElement {
-	return projectDetailMark(document, avatar(p.avatarUrl, p.projectType), glyph(p));
+	return projectDetailMark(document, projectAvatarSource(p.avatarUrl, p.projectType), glyph(p));
 }
 
 export function projectTypeMark(type: string | undefined, fallback: HTMLElement): HTMLElement {
@@ -43,12 +43,12 @@ export function projectTypeMark(type: string | undefined, fallback: HTMLElement)
 	return source ? picture(source) : fallback;
 }
 
-function avatar(url: string | undefined, type: string | undefined): string | undefined {
+export function projectAvatarSource(url: string | undefined, type: string | undefined): string | undefined {
 	return url?.startsWith('data:image/') ? url : studioProjectCardIcon(type);
 }
 
 function withEntryAvatars(entries: readonly ProjectDetailsEntry[]): ProjectDetailsEntry[] {
-	return entries.map(entry => ({ ...entry, avatarUrl: avatar(entry.avatarUrl, entry.type) }));
+	return entries.map(entry => ({ ...entry, avatarUrl: projectAvatarSource(entry.avatarUrl, entry.type) }));
 }
 
 interface ProjectDetailsOptions {
@@ -63,7 +63,7 @@ interface ProjectDetailsOptions {
 
 /** Native surfaces add window state and their own actions to the shared details view. */
 export function projectDetails(p: StudioProjectDetails, t: StudioLabel, options: ProjectDetailsOptions): HTMLElement {
-	return renderProjectDetails(document, { ...p, avatarUrl: avatar(p.avatarUrl, p.projectType), entries: p.entries && withEntryAvatars(p.entries) },
+	return renderProjectDetails(document, { ...p, avatarUrl: projectAvatarSource(p.avatarUrl, p.projectType), entries: p.entries && withEntryAvatars(p.entries) },
 		t, { ...options, fallbackIcon: glyph(p), showWindowStatus: true });
 }
 

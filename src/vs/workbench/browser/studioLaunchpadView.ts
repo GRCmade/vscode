@@ -13,6 +13,7 @@ import { button, element, icon, LaunchpadLabel, LaunchpadOption, LaunchpadPicker
 import { avatar, InboxAction, LaunchpadAccount, LaunchpadInbox, LaunchpadProfile, ProfileActions, StudioNotice } from './studioLaunchpadProfile.js';
 import { LaunchpadStore, StoreActions } from './studioLaunchpadStore.js';
 import { StudioLaunchpadUpdate, type LaunchpadVersion } from './studioLaunchpadUpdate.js';
+import { projectAvatarSource } from './studioProjectDetails.js';
 
 export type { LaunchpadProject, LaunchpadAccount, LaunchpadInbox };
 export interface LaunchpadState {
@@ -79,7 +80,8 @@ export class StudioLaunchpadView extends Disposable {
 		this.commandCenter.setAttribute('aria-expanded', 'false');
 		this.search = this._register(new LaunchpadSearch(t, quickInput, this.commandCenter, commands => commands
 			? [...this.fileOptions(), ...(this.state?.platform && this.profile ? [{ label: t('View recent chats', '查看最近会话'), glyph: 'comment', run: () => this.showSocial('activity') }] : [])]
-			: (this.state?.recent ?? []).map(p => ({ id: p.uri, label: p.name, glyph: glyph(p), description: p.path, run: () => this.select('library', p.uri) }))));
+			: (this.state?.recent ?? []).map(p => ({ id: p.uri, label: p.name, glyph: glyph(p), avatarUrl: projectAvatarSource(p.avatarUrl, p.projectType),
+				description: p.path, run: () => this.select('library', p.uri) }))));
 		this.bell = tool(t('Studio notifications', 'Studio 通知'), 'bell', () => { this.select('profile'); this.profile?.select('notifications'); });
 		this.bell.hidden = !actions.profile;
 		this.settingsButton = tool(t('Settings', '设置'), 'settings-gear', actions.settings);

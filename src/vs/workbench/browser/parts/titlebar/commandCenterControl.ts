@@ -25,8 +25,13 @@ import { IEditorGroupsService } from '../../../services/editor/common/editorGrou
 import { IHoverService } from '../../../../platform/hover/browser/hover.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
+import { studioProjectActionsCommand, studioProjectActionsLabel } from '../../actions/studioProjectQuickAccess.js';
 
 const AGENT_STATUS_ENABLED_SETTING = 'chat.agentsControl.enabled';
+
+function isCenterQuickPick(action: IAction): boolean {
+	return action.id === 'workbench.action.quickOpenWithModes' || action.id === studioProjectActionsCommand;
+}
 
 export class CommandCenterControl {
 
@@ -94,8 +99,6 @@ export class CommandCenterControl {
 
 class CommandCenterCenterViewItem extends BaseActionViewItem {
 
-	private static readonly _quickOpenCommandId = 'workbench.action.quickOpenWithModes';
-
 	private readonly _hoverDelegate: IHoverDelegate;
 
 	constructor(
@@ -108,7 +111,7 @@ class CommandCenterCenterViewItem extends BaseActionViewItem {
 		@IEditorGroupsService private _editorGroupService: IEditorGroupsService,
 		@IConfigurationService private _configurationService: IConfigurationService,
 	) {
-		super(undefined, _submenu.actions.find(action => action.id === 'workbench.action.quickOpenWithModes') ?? _submenu.actions[0], options);
+		super(undefined, _submenu.actions.find(isCenterQuickPick) ?? _submenu.actions[0], options);
 		this._hoverDelegate = options.hoverDelegate ?? getDefaultHoverDelegate('mouse');
 	}
 
@@ -147,7 +150,7 @@ class CommandCenterCenterViewItem extends BaseActionViewItem {
 						hoverDelegate: this._hoverDelegate,
 					};
 
-					if (action.id !== CommandCenterCenterViewItem._quickOpenCommandId) {
+					if (!isCenterQuickPick(action)) {
 						return createActionViewItem(this._instaService, action, options);
 					}
 
@@ -254,6 +257,9 @@ class CommandCenterCenterViewItem extends BaseActionViewItem {
 	}
 
 	protected override getTooltip() {
+		if (this.action.id === studioProjectActionsCommand) {
+			return `${studioProjectActionsLabel()}: ${this._windowTitle.value}`;
+		}
 
 		// tooltip: full windowTitle
 		const kb = this._keybindingService.lookupKeybinding(this.action.id)?.getLabel();

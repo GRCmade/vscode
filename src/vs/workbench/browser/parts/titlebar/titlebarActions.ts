@@ -16,6 +16,7 @@ import { IAction } from '../../../../base/common/actions.js';
 import { IsMainWindowFullscreenContext, IsCompactTitleBarContext, TitleBarStyleContext, TitleBarVisibleContext } from '../../../common/contextkeys.js';
 import { CustomTitleBarVisibility, TitleBarSetting, TitlebarStyle } from '../../../../platform/window/common/window.js';
 import { NotificationsPosition, NotificationsSettings } from '../../../common/notifications.js';
+import { studioProjectActionsMenuGroup } from '../../actions/studioProjectQuickAccess.js';
 
 /**
  * Menu group for actions contributed to {@link MenuId.TitleBar} that should render
@@ -32,7 +33,7 @@ MenuRegistry.appendMenuItem(MenuId.TitleBarAdjacentCenter, {
 		icon: Codicon.play
 	},
 	when: ContextKeyExpr.equals('studio.projectAvailable', true),
-	group: '0_studio',
+	group: studioProjectActionsMenuGroup,
 	order: 0
 });
 MenuRegistry.appendMenuItem(MenuId.TitleBarAdjacentCenter, {
@@ -42,7 +43,7 @@ MenuRegistry.appendMenuItem(MenuId.TitleBarAdjacentCenter, {
 		icon: Codicon.rocket
 	},
 	when: ContextKeyExpr.equals('studio.projectReleaseAvailable', true),
-	group: '0_studio', order: 0.5
+	group: studioProjectActionsMenuGroup, order: 0.5
 });
 
 
@@ -53,7 +54,7 @@ MenuRegistry.appendMenuItem(MenuId.TitleBarAdjacentCenter, {
 		icon: Codicon.cloudUpload
 	},
 	when: ContextKeyExpr.and(ContextKeyExpr.has('studio.platformAvailable'), ContextKeyExpr.has('studio.projectUploadAvailable')),
-	group: '0_studio',
+	group: studioProjectActionsMenuGroup,
 	order: 1
 });
 

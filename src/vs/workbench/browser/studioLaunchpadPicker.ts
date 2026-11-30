@@ -5,6 +5,7 @@
 
 import { equals } from '../../base/common/arrays.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
+import { URI } from '../../base/common/uri.js';
 import type { IQuickInputService, IQuickPick, IQuickPickItem, QuickPickInput } from '../../platform/quickinput/common/quickInput.js';
 import { button, element, type StudioLabel } from './studioUiElements.js';
 
@@ -73,7 +74,7 @@ export class LaunchpadPicker {
 	}
 }
 
-interface LaunchpadSearchOption extends LaunchpadOption { id?: string; description?: string }
+interface LaunchpadSearchOption extends LaunchpadOption { id?: string; description?: string; avatarUrl?: string }
 type SearchItem = IQuickPickItem & ({ run(): void } | { nextMode: boolean });
 
 /** Reuse the workbench Quick Pick without exposing project-window commands on the launchpad. */
@@ -123,7 +124,8 @@ export class LaunchpadSearch extends Disposable {
 			if (options.length && !hasQuery) {
 				items.push({ type: 'separator', label: commands ? t('Commands', '命令') : t('Recently opened projects', '最近打开的项目') });
 			}
-			items.push(...options.map(({ id, label, description, glyph, run }) => ({ id, label, description, iconClass: `codicon codicon-${glyph}`, run })));
+			items.push(...options.map(({ id, label, description, glyph, avatarUrl, run }) => ({ id, label, description,
+				iconClass: `codicon codicon-${glyph}`, iconPath: avatarUrl ? { dark: URI.parse(avatarUrl) } : undefined, run })));
 			if (commands && !hasQuery) {
 				items.push({ type: 'separator' }, { label: t('Search projects', '搜索项目'), iconClass: 'codicon codicon-search', nextMode: false });
 			}
@@ -136,7 +138,8 @@ export class LaunchpadSearch extends Disposable {
 				if (a.type === 'separator' || b.type === 'separator') {
 					return a.type === b.type && a.label === b.label;
 				}
-				return a.id === b.id && a.label === b.label && a.description === b.description && a.iconClass === b.iconClass;
+				return a.id === b.id && a.label === b.label && a.description === b.description && a.iconClass === b.iconClass
+					&& a.iconPath?.dark.toString() === b.iconPath?.dark.toString();
 			})) {
 				pick.items = items;
 			}

@@ -17,6 +17,7 @@ import { inQuickPickContext, defaultQuickAccessContext, getQuickNavigateHandler 
 import { ILocalizedString } from '../../../platform/action/common/action.js';
 import { AnythingQuickAccessProviderRunOptions } from '../../../platform/quickinput/common/quickAccess.js';
 import { Codicon } from '../../../base/common/codicons.js';
+import { studioProjectActionsContext } from './studioProjectQuickAccess.js';
 
 const UNIFIED_AGENTS_BAR_SETTING = 'chat.unifiedAgentsBar.enabled';
 
@@ -160,6 +161,7 @@ registerAction2(class QuickAccessAction extends Action2 {
 			icon: Codicon.search,
 			menu: {
 				id: MenuId.CommandCenterCenter,
+				when: studioProjectActionsContext.negate(),
 				order: 100
 			}
 		});

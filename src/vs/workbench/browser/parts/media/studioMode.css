@@ -240,6 +240,7 @@
 .monaco-workbench .studio-steam-editors[hidden] { display: none; }
 .monaco-workbench .studio-steam-editor-active > .title > .title-actions { display: none; }
 
+.monaco-workbench.studio-steam-mode .studio-mode-loading { top: var(--studio-window-chrome-height, 52px) !important; height: auto !important; bottom: 0; }
 .monaco-workbench .studio-mode-loading {
 	position: absolute;
 	z-index: 2490;

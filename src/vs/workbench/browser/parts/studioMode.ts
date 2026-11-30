@@ -269,6 +269,8 @@ export class StudioModeLoading extends Disposable {
 		this.label.textContent = studioModeState.state.labels.loading ?? 'Loading project...';
 		this.element.hidden = false;
 		this.layout();
+		const frame = getWindow(this.element).requestAnimationFrame(() => this.layout());
+		this._register(toDisposable(() => getWindow(this.element).cancelAnimationFrame(frame)));
 	}
 
 	hide(): void { this.element.hidden = true; }
@@ -277,9 +279,11 @@ export class StudioModeLoading extends Disposable {
 		if (this.element.hidden || !this.editor) { return; }
 		const parent = this.parent.getBoundingClientRect();
 		const editor = this.editor.getBoundingClientRect();
+		const top = Math.max(editor.top - parent.top - this.parent.clientTop, studioWindowChrome.height);
+		const bottom = Math.min(parent.top + parent.height, editor.bottom) - parent.top - this.parent.clientTop;
 		Object.assign(this.element.style, {
-			left: `${editor.left - parent.left - this.parent.clientLeft}px`, top: `${editor.top - parent.top - this.parent.clientTop}px`,
-			width: `${editor.width}px`, height: `${editor.height}px`,
+			left: `${Math.max(0, editor.left - parent.left - this.parent.clientLeft)}px`, top: `${top}px`,
+			width: `${Math.max(0, editor.width)}px`, height: `${Math.max(0, bottom - top)}px`,
 		});
 	}
 }

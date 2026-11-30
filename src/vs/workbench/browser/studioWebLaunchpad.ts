@@ -21,6 +21,7 @@ import { ILabelService } from '../../platform/label/common/label.js';
 import { INotificationService } from '../../platform/notification/common/notification.js';
 import { IOpenerService } from '../../platform/opener/common/opener.js';
 import { IProductService } from '../../platform/product/common/productService.js';
+import { IQuickInputService } from '../../platform/quickinput/common/quickInput.js';
 import { IStorageService } from '../../platform/storage/common/storage.js';
 import { IWorkspacesService, isRecentFolder } from '../../platform/workspaces/common/workspaces.js';
 import { studioWebImTarget } from '../common/studioWebImRoute.js';
@@ -113,6 +114,7 @@ export class StudioWebLaunchpad extends Disposable {
 		@IWebviewViewService webviewViews: IWebviewViewService,
 		@IProductService product: IProductService,
 		@IStorageService storage: IStorageService,
+		@IQuickInputService quickInput: IQuickInputService,
 	) {
 		super();
 		const run = (operation: Promise<unknown>) => { void operation.catch(error => notifications.error(error)); };
@@ -183,7 +185,7 @@ export class StudioWebLaunchpad extends Disposable {
 			},
 			storeImage: async src => src.startsWith('http:') ? commands.executeCommand<string | undefined>('studio.readLocalStoreImage', src) : src,
 			getListing: (id, platform) => run(commands.executeCommand(platform ? 'studio.getStoreListing' : 'studio.createExample', id)),
-		}, {
+		}, quickInput, {
 			version: product.studioVersion,
 			openAbout: () => run(commands.executeCommand('studio.openSettings', { section: 'about', target: 'user' })),
 		}));

@@ -32,6 +32,7 @@ import { FocusMode, INativeHostService } from '../../platform/native/common/nati
 import { INotificationService } from '../../platform/notification/common/notification.js';
 import { IOpenerService } from '../../platform/opener/common/opener.js';
 import { IProductService } from '../../platform/product/common/productService.js';
+import { IQuickInputService } from '../../platform/quickinput/common/quickInput.js';
 import { IStorageService } from '../../platform/storage/common/storage.js';
 import { IUpdateService } from '../../platform/update/common/update.js';
 import { IUserDataProfilesService } from '../../platform/userDataProfile/common/userDataProfile.js';
@@ -128,6 +129,7 @@ export class StudioLaunchpad extends Disposable {
 		@IStorageService storage: IStorageService,
 		@IProductService product: IProductService,
 		@IUpdateService updates: IUpdateService,
+		@IQuickInputService quickInput: IQuickInputService,
 	) {
 		super();
 		this.chat = this._register(new StudioChatWindow(auxiliaryWindows, webviews, opener, native, contextMenu,
@@ -244,7 +246,7 @@ export class StudioLaunchpad extends Disposable {
 			},
 			resource: id => run(id === 'github' ? opener.open(URI.parse('https://github.com/steamharness/steamharness'), { openExternal: true }) : commands.executeCommand('studio.openLaunchpadResource', id)),
 			openStore: () => run(commands.executeCommand('studio.openStore')),
-		}, {
+		}, quickInput, {
 			version: product.studioVersion,
 			openAbout: () => run(commands.executeCommand('studio.openSettings', { section: 'about', target: 'user' })),
 			updater: product.updateUrl ? updates : undefined,

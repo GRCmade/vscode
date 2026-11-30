@@ -5,10 +5,11 @@
 
 import { addDisposableListener } from '../../base/browser/dom.js';
 import { Disposable } from '../../base/common/lifecycle.js';
+import type { IQuickInputService } from '../../platform/quickinput/common/quickInput.js';
 import { STEAMHARNESS_ICON_DATA_URI } from '../common/studioBranding.js';
 import { glyph, LaunchpadProject, picture, StoreListing } from './studioLaunchpadCards.js';
 import { LaunchpadLibrary, LibraryActions, LibraryProjectCategory } from './studioLaunchpadLibrary.js';
-import { button, element, icon, LaunchpadLabel, LaunchpadOption, LaunchpadPicker } from './studioLaunchpadPicker.js';
+import { button, element, icon, LaunchpadLabel, LaunchpadOption, LaunchpadPicker, LaunchpadSearch } from './studioLaunchpadPicker.js';
 import { avatar, InboxAction, LaunchpadAccount, LaunchpadInbox, LaunchpadProfile, ProfileActions, StudioNotice } from './studioLaunchpadProfile.js';
 import { LaunchpadStore, StoreActions } from './studioLaunchpadStore.js';
 import { StudioLaunchpadUpdate, type LaunchpadVersion } from './studioLaunchpadUpdate.js';
@@ -44,6 +45,7 @@ export class StudioLaunchpadView extends Disposable {
 	private readonly bell: HTMLButtonElement;
 	private readonly consoleButton: HTMLButtonElement;
 	private readonly picker: LaunchpadPicker;
+	private readonly search: LaunchpadSearch;
 	private readonly store: LaunchpadStore;
 	private readonly library: LaunchpadLibrary;
 	private readonly profile?: LaunchpadProfile;
@@ -51,7 +53,7 @@ export class StudioLaunchpadView extends Disposable {
 	private active: Tab = 'library';
 	private state?: LaunchpadState;
 
-	constructor(language: string, private readonly actions: LaunchpadActions, release?: LaunchpadVersion) {
+	constructor(language: string, private readonly actions: LaunchpadActions, quickInput: IQuickInputService, release?: LaunchpadVersion) {
 		super();
 		const zh = language.toLowerCase().startsWith('zh'), t = this.t = (en, cn) => zh ? cn : en;
 		this.picker = new LaunchpadPicker(t);
@@ -69,12 +71,15 @@ export class StudioLaunchpadView extends Disposable {
 		this.consoleButton = resource('server', t('Web console', 'Web 控制台'), 'link-external'); this.consoleButton.hidden = true;
 		resources.append(resource('docs', t('Documentation', '文档'), 'book'), resource('github', 'GitHub', 'github'), this.consoleButton);
 		const searchLabel = t('Search projects or commands', '搜索项目或命令');
-		this.commandCenter = button('', 'search', () => this.search(false), 'lp-command-center');
+		this.commandCenter = button('', 'search', () => this.search.show(false), 'lp-command-center');
 		this.commandCenter.append(element('span', 'lp-command-label', searchLabel), element('span', 'lp-command-short', t('Search', '搜索')));
 		this.commandCenter.title = searchLabel;
 		this.commandCenter.setAttribute('aria-label', searchLabel);
-		this.commandCenter.setAttribute('aria-haspopup', 'dialog');
+		this.commandCenter.setAttribute('aria-haspopup', 'listbox');
 		this.commandCenter.setAttribute('aria-expanded', 'false');
+		this.search = this._register(new LaunchpadSearch(t, quickInput, this.commandCenter, commands => commands
+			? [...this.fileOptions(), ...(this.state?.platform && this.profile ? [{ label: t('View recent chats', '查看最近会话'), glyph: 'comment', run: () => this.showSocial('activity') }] : [])]
+			: (this.state?.recent ?? []).map(p => ({ id: p.uri, label: p.name, glyph: glyph(p), description: p.path, run: () => this.select('library', p.uri) }))));
 		this.bell = tool(t('Studio notifications', 'Studio 通知'), 'bell', () => { this.select('profile'); this.profile?.select('notifications'); });
 		this.bell.hidden = !actions.profile;
 		this.settingsButton = tool(t('Settings', '设置'), 'settings-gear', actions.settings);
@@ -129,16 +134,18 @@ export class StudioLaunchpadView extends Disposable {
 	}
 
 	private fileOptions(): LaunchpadOption[] { return [{ label: this.t('Open folder…', '打开文件夹…'), glyph: 'folder-opened', run: this.actions.open }, { label: this.t('Open workspace…', '打开工作区…'), glyph: 'project', run: this.actions.workspace }]; }
-	private openOptions(origin: HTMLElement): void { this.picker.choices(this.t('Open project…', '打开项目…'), this.fileOptions(), origin); }
-	private search(commands: boolean): void {
-		this.picker.search(commands, this.commandCenter, mode => mode ? [...this.fileOptions(), ...(this.state?.platform && this.profile ? [{ label: this.t('View recent chats', '查看最近会话'), glyph: 'comment', run: () => this.showSocial('activity') }] : [])] : (this.state?.recent ?? []).map(p => ({ label: p.name, glyph: glyph(p), detail: p.path, run: () => this.select('library', p.uri) })));
+	private openOptions(origin: HTMLElement): void {
+		this.search.close();
+		this.picker.choices(this.t('Open project…', '打开项目…'), this.fileOptions(), origin);
 	}
 	shortcut(event: KeyboardEvent): void {
-		if (this.element.hidden || this.library.hasBotModal || event.defaultPrevented || event.isComposing || event.altKey || !(event.target instanceof Node) || (!this.element.contains(event.target) && event.target !== document.body) || (this.picker.dialog.open && !this.picker.dialog.classList.contains('lp-quick'))) { return; }
+		if (this.element.hidden || this.library.hasBotModal || this.picker.dialog.open || event.defaultPrevented || event.isComposing || event.altKey || !(event.target instanceof Node)) { return; }
+		// The native search widget is a sibling of the Launchpad, not a child.
+		if (!this.search.isOpen && !this.element.contains(event.target) && event.target !== document.body) { return; }
 		const key = event.key.toLowerCase(); if (key !== 'f1' && (!(event.ctrlKey || event.metaKey) || !['p', 'f', 'o'].includes(key) || (event.shiftKey && key !== 'p'))) { return; }
-		event.preventDefault(); event.stopImmediatePropagation(); if (key === 'o') { this.openOptions(this.commandCenter); } else { this.search(key === 'f1' || event.shiftKey); }
+		event.preventDefault(); event.stopImmediatePropagation(); if (key === 'o') { this.openOptions(this.commandCenter); } else { this.search.show(key === 'f1' || event.shiftKey); }
 	}
-	get canDropProject(): boolean { return !this.element.hidden && !this.state?.libraryLoading && !this.picker.dialog.open && !this.library.hasBotModal; }
+	get canDropProject(): boolean { return !this.element.hidden && !this.state?.libraryLoading && !this.picker.dialog.open && !this.search.isOpen && !this.library.hasBotModal; }
 	setProjectDropActive(active: boolean): void { this.drop.hidden = !active; }
 	setVisible(visible: boolean): void {
 		if (!visible) { this.library.closeBotModal(); }
@@ -151,7 +158,7 @@ export class StudioLaunchpadView extends Disposable {
 	}
 	setInboxActionBusy(action: InboxAction, busy: boolean): void { this.profile?.setInboxActionBusy(action, busy); }
 	focusSettings(): void { this.settingsButton.focus({ preventScroll: true }); }
-	closePicker(): void { this.picker.close(); }
+	closePicker(): void { this.search.close(); this.picker.close(); }
 	closeBotModal(): void { this.library.closeBotModal(); }
 	refreshLibraryActivity(): void {
 		if (this.active === 'library' && !this.element.hidden && !document.hidden) { void this.library.refreshActivity(); }
@@ -165,7 +172,7 @@ export class StudioLaunchpadView extends Disposable {
 		if (state.libraryLoading) { this.setProjectDropActive(false); }
 		this.consoleButton.hidden = !state.platform;
 		this.accountButton.hidden = !this.profile && !(this.actions.account && state.platform);
-		if (previous?.account?.scopeKey !== state.account?.scopeKey || previous?.account?.signedIn !== state.account?.signedIn) { this.picker.close(); }
+		if (previous?.account?.scopeKey !== state.account?.scopeKey || previous?.account?.signedIn !== state.account?.signedIn) { this.closePicker(); }
 		if (!previous || JSON.stringify(previous.account) !== JSON.stringify(state.account)) { this.accountButton.replaceChildren(avatar(state.account?.name ?? '', state.account?.avatarUrl)); }
 		const notice = state.platform && state.account?.signedIn ? state.inbox?.latestNotice : undefined;
 		this.latestNotice.hidden = !notice?.conversation;
@@ -175,6 +182,7 @@ export class StudioLaunchpadView extends Disposable {
 		this.library.update(state.recent, state.windows, state.canCreate, state.platform && state.account?.signedIn ? state.account.scopeKey ?? 'signed-in' : '', state.libraryCategory, state.builtinProjects, state.libraryLoading);
 		this.store.update(this.active === 'store', state.platform, state.account?.scopeKey ?? state.account?.storeScopeKey, state.store?.items ?? []);
 		this.profile?.update(this.active === 'profile', state.platform, state.account, state.inbox, state.notices, state.notificationUnread, state.dismissedSocialNoticeIds);
-		if (this.picker.dialog.open) { this.picker.update(); }
+		this.picker.update();
+		this.search.update();
 	}
 }

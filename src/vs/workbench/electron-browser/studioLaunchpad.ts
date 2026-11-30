@@ -7,7 +7,6 @@ import { DataTransfers } from '../../base/browser/dnd.js';
 import { addDisposableListener, DragAndDropObserver } from '../../base/browser/dom.js';
 import { mainWindow } from '../../base/browser/window.js';
 import { RunOnceScheduler, Throttler } from '../../base/common/async.js';
-import { encodeBase64 } from '../../base/common/buffer.js';
 import { CancellationTokenSource } from '../../base/common/cancellation.js';
 import { Event } from '../../base/common/event.js';
 import { Disposable, DisposableStore, toDisposable } from '../../base/common/lifecycle.js';
@@ -55,7 +54,7 @@ import { LaunchpadInbox, LaunchpadProject, LaunchpadState, StudioLaunchpadView }
 import { LaunchpadApp, LaunchpadAppView, StudioChatWindow } from './studioChatWindow.js';
 import { InboxAction, LaunchpadDirectory, LaunchpadMenuAccount, SocialResult, StudioNotice, studioNoticeTitle } from '../browser/studioLaunchpadProfile.js';
 import { CatalogPage } from '../browser/studioLaunchpadStore.js';
-import { LaunchpadProjectMetadata, StoreListingDetails } from '../browser/studioLaunchpadCards.js';
+import { LaunchpadProjectMetadata, StoreListingDetails, projectCoverReader } from '../browser/studioLaunchpadCards.js';
 import type { LibraryDetailAction, LibraryProjectCategory } from '../browser/studioLaunchpadLibrary.js';
 import { StudioLaunchpadSettings } from '../browser/studioLaunchpadSettings.js';
 import '../browser/media/studioLaunchpad.css';
@@ -67,7 +66,6 @@ const workstationExtensionId = 'studio.studio-workstation';
 export class StudioLaunchpad extends Disposable {
 	private readonly view: StudioLaunchpadView;
 	private readonly chat: StudioChatWindow;
-	private readonly covers = new Map<string, Promise<string | undefined>>();
 	private readonly settings: StudioLaunchpadSettings;
 	private readonly appRequests = new Map<string, string>();
 	private windows: LaunchpadProject[] = [];
@@ -192,7 +190,7 @@ export class StudioLaunchpad extends Disposable {
 			readRuntimeDependencies: projectRuntimeDependencyReader(commands),
 			openProjectSchedules: (project, entryId) => run(commands.executeCommand('studio.internalOpenProjectSchedules', { uri: project.uri, entryId })),
 			settings: () => run(commands.executeCommand('studio.openSettings', { section: 'account', target: 'user' })),
-			cover: project => this.cover(project),
+			cover: projectCoverReader(files),
 			readActivity: projects => commands.executeCommand<string[] | undefined>('studio.internalReadLibraryActivity', projects),
 			detailActions: async (project, source) => {
 				if (!this.start.state?.platform || !project.uri.startsWith('file:') || (project.missing && !project.managed)) { return []; }
@@ -495,25 +493,6 @@ export class StudioLaunchpad extends Disposable {
 				if (action) { this.view.setInboxActionBusy(action, false); }
 			}
 		}
-	}
-
-	private async cover(project: LaunchpadProject): Promise<string | undefined> {
-		const cover = project.artwork?.cover;
-		if (!cover || !/^studio-cover\.(webp|jpg|png)$/.test(cover.name)) { return undefined; }
-		const key = JSON.stringify([project.uri, cover.name, cover.mtime]);
-		let data = this.covers.get(key);
-		if (!data) {
-			const file = URI.joinPath(URI.parse(project.uri), cover.name);
-			data = (async () => {
-				const stat = await this.files.stat(file);
-				if (!stat.isFile || stat.isSymbolicLink || stat.size > 2_000_000) { return undefined; }
-				const bytes = await this.files.readFile(file, { limits: { size: 2_000_000 } });
-				return `data:image/${cover.name.endsWith('.jpg') ? 'jpeg' : cover.name.split('.').pop()};base64,${encodeBase64(bytes.value)}`;
-			})().catch(() => undefined);
-			if (this.covers.size >= 24) { this.covers.delete(this.covers.keys().next().value!); }
-			this.covers.set(key, data);
-		}
-		return data;
 	}
 
 	private async pickProjectsToImport(): Promise<void> {

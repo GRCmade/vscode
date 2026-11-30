@@ -37,6 +37,7 @@ export interface LibraryActions {
 	openBotCredentials?(p: LaunchpadProject, entryId?: string): void;
 	canOpenBotCredentials?(p: LaunchpadProject): boolean;
 	remove(p: LaunchpadProject): void;
+	canRemove?(p: LaunchpadProject): boolean;
 	reveal?(p: LaunchpadProject): void;
 	copyPath(p: LaunchpadProject): void;
 	openProjectSchedules?(p: LaunchpadProject, entryId?: string): void;
@@ -209,7 +210,9 @@ export class LaunchpadLibrary extends Disposable {
 		items.push(new Separator());
 		if (this.actions.reveal && p.uri.startsWith('file:') && !p.missing) { items.push(action('reveal', t('Show in file manager', '在文件管理器中显示'), () => this.actions.reveal?.(p))); }
 		items.push(action('copyPath', t('Copy path', '复制路径'), () => this.actions.copyPath(p)));
-		if (!p.builtin && (p.managed || this.history.has(p.uri))) { items.push(new Separator(), action('forget', p.managed ? t('Remove folder Bot…', '移除分身…') : t('Remove from history…', '移除打开记录…'), () => this.actions.remove(p))); }
+		if (!p.builtin && (p.managed || this.history.has(p.uri)) && (this.actions.canRemove?.(p) ?? true)) {
+			items.push(new Separator(), action('forget', p.managed ? t('Remove folder Bot…', '移除分身…') : t('Remove from history…', '移除打开记录…'), () => this.actions.remove(p)));
+		}
 		this.actions.contextMenu.showContextMenu({ getAnchor: () => point ?? origin, getActions: () => items, autoSelectFirstItem: !point });
 	}
 

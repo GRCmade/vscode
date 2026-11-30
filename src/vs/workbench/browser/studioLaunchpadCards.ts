@@ -3,6 +3,9 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { encodeBase64 } from '../../base/common/buffer.js';
+import { URI } from '../../base/common/uri.js';
+import type { IFileService } from '../../platform/files/common/files.js';
 import { projectTypeMark, type StudioProjectDetails } from '../browser/studioProjectDetails.js';
 import { element, icon, picture, type StudioLabel } from '../browser/studioUiElements.js';
 
@@ -24,6 +27,30 @@ export interface LaunchpadProject extends StudioProjectDetails {
 }
 
 export type LaunchpadProjectMetadata = Pick<LaunchpadProject, 'projectId' | 'projectType' | 'avatarUrl' | 'distribution' | 'artwork' | 'version' | 'entries' | 'description'> & { projectName?: string };
+
+export function projectCoverReader(files: IFileService, allowed: (uri: URI) => boolean = () => true): (project: LaunchpadProject) => Promise<string | undefined> {
+	const covers = new Map<string, Promise<string | undefined>>();
+	return async project => {
+		const cover = project.artwork?.cover;
+		if (project.kind !== 'folder' || !cover || !/^studio-cover\.(webp|jpg|png)$/.test(cover.name)) { return; }
+		const root = URI.parse(project.uri);
+		if (!allowed(root)) { return; }
+		const key = JSON.stringify([project.uri, cover.name, cover.mtime]);
+		let data = covers.get(key);
+		if (!data) {
+			data = (async () => {
+				const file = URI.joinPath(root, cover.name);
+				const stat = await files.stat(file);
+				if (!stat.isFile || stat.isSymbolicLink || stat.size > 2_000_000) { return; }
+				const { value } = await files.readFile(file, { limits: { size: 2_000_000 } });
+				return `data:image/${cover.name.endsWith('.jpg') ? 'jpeg' : cover.name.split('.').pop()};base64,${encodeBase64(value)}`;
+			})().catch(() => undefined);
+			if (covers.size >= 24) { covers.delete(covers.keys().next().value!); }
+			covers.set(key, data);
+		}
+		return data;
+	};
+}
 
 export interface StoreListing {
 	id: string; name: string; description?: string; version?: string; projectType?: string; avatarUrl?: string; images?: string[]; entries?: string[]; entryTypes?: string[];

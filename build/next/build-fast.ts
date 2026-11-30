@@ -9,7 +9,7 @@ import * as esbuild from 'esbuild';
 import * as fs from 'fs';
 import * as path from 'path';
 import { getGitCommitDate } from '../lib/date.ts';
-import { applyIncrementalClientChanges, mapWithConcurrency, MAX_CONCURRENT_FILE_OPERATIONS } from './transpile.ts';
+import { applyIncrementalClientChanges, getOutputRelativePath, listClientSourceFiles, mapWithConcurrency, MAX_CONCURRENT_FILE_OPERATIONS } from './transpile.ts';
 
 const STATE_SCHEMA = 1;
 const BUILD_RECIPE = 1;
@@ -55,7 +55,7 @@ export interface StateReadResult {
 }
 
 export interface OutputStatus {
-	readonly client: boolean;
+	readonly missingClientOutput?: string;
 	readonly extensions: boolean;
 	readonly copilot: boolean;
 }
@@ -87,7 +87,7 @@ export async function runBuildFast(repoRoot: string, force: boolean): Promise<vo
 		}
 
 		const changedPaths = computeChangedPaths(saved.state, before, committedPaths);
-		const outputs = await getOutputStatus(repoRoot);
+		const outputs = await getOutputStatus(repoRoot, { changedPaths });
 		const plan = createBuildPlan(saved, environment, changedPaths, outputs, force);
 		logPlan(plan);
 
@@ -127,7 +127,8 @@ export async function runBuildFast(repoRoot: string, force: boolean): Promise<vo
 			console.warn('[build-fast] Inputs changed during the build; late changes will be rebuilt on the next run.');
 		}
 
-		const outputStatus = await getOutputStatus(repoRoot);
+		// Newly added inputs may legitimately have no output until the next run.
+		const outputStatus = await getOutputStatus(repoRoot, { checkClientTree: !inputsChanged });
 		validateSelectedOutputs(plan, outputStatus);
 
 		if (saved.state?.head !== builtSnapshot.head && !inputsChanged) {
@@ -206,7 +207,7 @@ export function createBuildPlan(saved: StateReadResult, environment: string, cha
 		return fullPlan('build configuration or dependencies changed', changedPaths);
 	}
 
-	let client: LaneMode = outputs.client ? 'skip' : 'full';
+	let client: LaneMode = outputs.missingClientOutput ? 'full' : 'skip';
 	let extensions: LaneMode = outputs.extensions ? 'skip' : 'full';
 	let copilot: LaneMode = outputs.copilot ? 'skip' : 'full';
 
@@ -223,8 +224,8 @@ export function createBuildPlan(saved: StateReadResult, environment: string, cha
 	}
 
 	const reasons: string[] = [];
-	if (!outputs.client) {
-		reasons.push('client output is missing');
+	if (outputs.missingClientOutput) {
+		reasons.push(`client output is missing: out/${outputs.missingClientOutput}`);
 	}
 	if (!outputs.extensions) {
 		reasons.push('extension output is missing');
@@ -349,18 +350,51 @@ function fullPlan(reason: string, changedPaths: readonly string[]): BuildFastPla
 	return { reason, changedPaths, client: 'full', extensions: 'full', copilot: 'full' };
 }
 
-async function getOutputStatus(repoRoot: string): Promise<OutputStatus> {
-	const [client, extensions, copilot] = await Promise.all([
-		pathExists(path.join(repoRoot, 'out', 'main.js')),
+export async function getOutputStatus(repoRoot: string, { changedPaths = [], checkClientTree = true }: {
+	readonly changedPaths?: readonly string[];
+	readonly checkClientTree?: boolean;
+} = {}): Promise<OutputStatus> {
+	const [missingClientOutput, extensions, copilot] = await Promise.all([
+		findMissingClientOutput(repoRoot, changedPaths, checkClientTree),
 		pathExists(path.join(repoRoot, 'extensions', 'configuration-editing', 'out', 'configurationEditingMain.js')),
 		pathExists(path.join(repoRoot, 'extensions', 'copilot', 'dist', 'extension.js')),
 	]);
-	return { client, extensions, copilot };
+	return { missingClientOutput, extensions, copilot };
+}
+
+async function findMissingClientOutput(repoRoot: string, changedPaths: readonly string[], checkClientTree: boolean): Promise<string | undefined> {
+	const outDir = path.join(repoRoot, 'out');
+	if (!await pathExists(path.join(outDir, 'main.js'))) {
+		return 'main.js';
+	}
+	if (!checkClientTree) {
+		return undefined;
+	}
+
+	// Changed sources are handled by the incremental lane, including new files
+	// whose outputs do not exist yet. Unchanged sources must have cached outputs.
+	const changingOutputs = new Set(changedPaths.filter(file => file.startsWith('src/'))
+		.map(file => getOutputRelativePath(file.slice('src/'.length))));
+	const [sourceFiles, outputFiles] = await Promise.all([
+		listClientSourceFiles(path.join(repoRoot, 'src')),
+		fs.promises.readdir(outDir, { recursive: true, withFileTypes: true }).catch(error => {
+			if (isPathMissing(error)) {
+				return [];
+			}
+			throw error;
+		}),
+	]);
+	const present = new Set(outputFiles.filter(entry => entry.isFile())
+		.map(entry => normalizePath(path.relative(outDir, path.join(entry.parentPath, entry.name)))));
+	if (!present.has('main.js')) {
+		return 'main.js';
+	}
+	return sourceFiles.map(getOutputRelativePath).find(file => !present.has(file) && !changingOutputs.has(file));
 }
 
 function validateSelectedOutputs(plan: BuildFastPlan, outputs: OutputStatus): void {
-	if (plan.client !== 'skip' && !outputs.client) {
-		throw new Error('Client build completed without producing out/main.js.');
+	if (plan.client !== 'skip' && outputs.missingClientOutput) {
+		throw new Error(`Client build completed without producing out/${outputs.missingClientOutput}.`);
 	}
 	if (plan.extensions !== 'skip' && !outputs.extensions) {
 		throw new Error('Extension build completed without producing the expected configuration-editing output.');

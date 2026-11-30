@@ -10,11 +10,11 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { suite, test } from 'node:test';
-import { collectSnapshot, computeChangedPaths, createBuildFastPrerequisites, createBuildPlan, parseNullSeparatedPaths, selectBuiltSnapshot, type BuildFastSnapshot, type BuildFastState, type OutputStatus, type StateReadResult } from '../build-fast.ts';
+import { collectSnapshot, computeChangedPaths, createBuildFastPrerequisites, createBuildPlan, getOutputStatus, parseNullSeparatedPaths, selectBuiltSnapshot, type BuildFastSnapshot, type BuildFastState, type OutputStatus, type StateReadResult } from '../build-fast.ts';
 import { applyIncrementalClientChanges, getOutputRelativePath } from '../transpile.ts';
 
 const environment = 'test-environment';
-const outputsPresent: OutputStatus = { client: true, extensions: true, copilot: true };
+const outputsPresent: OutputStatus = { extensions: true, copilot: true };
 
 suite('build-fast planning', () => {
 	test('parses NUL-separated Git paths', () => {
@@ -125,17 +125,55 @@ suite('build-fast planning', () => {
 		]);
 	});
 
-	test('rebuilds only the lane with a missing output', () => {
-		assert.deepStrictEqual(
-			createBuildPlan(savedState(), environment, [], { client: false, extensions: true, copilot: true }, false),
-			{
-				reason: 'client output is missing',
-				changedPaths: [],
-				client: 'full',
-				extensions: 'skip',
-				copilot: 'skip',
-			}
-		);
+	test('rebuilds only the client when a nested output is lost but main.js remains', async () => {
+		const repoRoot = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'vscode-build-fast-'));
+		try {
+			const module = 'vs/workbench/chat/input.ts';
+			const style = 'vs/workbench/chat/style.css';
+			const sources = ['main.ts', module, style].map(file => `src/${file}`);
+			await write(repoRoot, sources[0], 'import "./vs/workbench/chat/input.js";');
+			await write(repoRoot, sources[1], 'export const value: number = 1;');
+			await write(repoRoot, sources[2], 'body { color: black; }');
+			await write(repoRoot, 'extensions/configuration-editing/out/configurationEditingMain.js', '');
+			await write(repoRoot, 'extensions/copilot/dist/extension.js', '');
+			await applyIncrementalClientChanges(repoRoot, 'out', sources);
+			const plan = async () => createBuildPlan(savedState(), environment, [], await getOutputStatus(repoRoot), false);
+			const intact = await plan();
+			await fs.promises.rm(path.join(repoRoot, 'out', getOutputRelativePath(module)));
+			const withoutModule = await plan();
+			await applyIncrementalClientChanges(repoRoot, 'out', [`src/${module}`]);
+			await fs.promises.rm(path.join(repoRoot, 'out', style));
+			const withoutStyle = await plan();
+			assert.deepStrictEqual([intact, withoutModule, withoutStyle], [
+				{ reason: 'inputs and outputs are up to date', changedPaths: [], client: 'skip', extensions: 'skip', copilot: 'skip' },
+				{ reason: 'client output is missing: out/vs/workbench/chat/input.js', changedPaths: [], client: 'full', extensions: 'skip', copilot: 'skip' },
+				{ reason: 'client output is missing: out/vs/workbench/chat/style.css', changedPaths: [], client: 'full', extensions: 'skip', copilot: 'skip' },
+			]);
+		} finally {
+			await fs.promises.rm(repoRoot, { recursive: true, force: true });
+		}
+	});
+
+	test('builds new source files incrementally instead of treating their pending outputs as cache damage', async () => {
+		const repoRoot = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'vscode-build-fast-'));
+		try {
+			const changedPaths = ['src/nested/new.d.ts', 'src/nested/new.ts'];
+			await write(repoRoot, 'src/main.ts', '');
+			await write(repoRoot, 'out/main.js', '');
+			await write(repoRoot, changedPaths[0], 'export declare const value: number;');
+			await write(repoRoot, changedPaths[1], 'export const value: number = 2;');
+			await write(repoRoot, 'extensions/configuration-editing/out/configurationEditingMain.js', '');
+			await write(repoRoot, 'extensions/copilot/dist/extension.js', '');
+			const before = createBuildPlan(savedState(), environment, changedPaths, await getOutputStatus(repoRoot, { changedPaths }), false);
+			await applyIncrementalClientChanges(repoRoot, 'out', changedPaths);
+			const after = await getOutputStatus(repoRoot);
+			assert.deepStrictEqual({ before, missingOutputAfterBuild: after.missingClientOutput }, {
+				before: { reason: '2 input path(s) changed', changedPaths, client: 'incremental', extensions: 'skip', copilot: 'skip' },
+				missingOutputAfterBuild: undefined,
+			});
+		} finally {
+			await fs.promises.rm(repoRoot, { recursive: true, force: true });
+		}
 	});
 
 	test('regenerates changed or deleted generated metadata', () => {

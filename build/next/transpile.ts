@@ -6,9 +6,12 @@
 import * as esbuild from 'esbuild';
 import * as fs from 'fs';
 import * as path from 'path';
+import { promisify } from 'util';
+import glob from 'glob';
 import { generateNLSSourceMap, transformToPlaceholders } from './nls-plugin.ts';
 
 const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
+const globAsync = promisify(glob);
 
 /** Keeps build I/O comfortably below the Windows CRT's 8192 file-handle limit. */
 export const MAX_CONCURRENT_FILE_OPERATIONS = 256;
@@ -26,6 +29,10 @@ const transformOptions: esbuild.TransformOptions = {
 		}
 	}),
 };
+
+export function listClientSourceFiles(sourceDir: string, excludeTests = false): Promise<string[]> {
+	return globAsync('**/*', { cwd: sourceDir, nodir: true, ignore: excludeTests ? ['**/test/**'] : [] });
+}
 
 export async function transpileFile(srcPath: string, destPath: string, sourceRoot = path.resolve(import.meta.dirname, '../../src')): Promise<void> {
 	const source = await fs.promises.readFile(srcPath, 'utf-8');

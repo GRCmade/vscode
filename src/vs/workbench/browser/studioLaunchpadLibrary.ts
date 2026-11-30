@@ -79,6 +79,7 @@ export class LaunchpadLibrary extends Disposable {
 	private filter = 'all';
 	private signature?: string;
 	private actionScope = '';
+	private actionRevision = 0;
 	private readonly detailActionStates = new Map<DetailActionSource, DetailActionState>();
 	private readonly runningActions = new Set<string>();
 	private updateDetailActions?: () => void;
@@ -144,11 +145,18 @@ export class LaunchpadLibrary extends Disposable {
 		this.createButton.disabled = loading || !canCreate;
 		this.importButton.disabled = loading;
 		const wasLoading = !this.loading.hidden;
+		if (actionScope !== this.actionScope || loading && !wasLoading) {
+			++this.actionRevision;
+			this.detailActionStates.clear();
+			this.updateDetailActions = undefined;
+			this.pendingSelection = undefined;
+			this.activeProjects.clear();
+		}
+		this.actionScope = actionScope;
 		if (wasLoading !== loading) {
 			this.loading.hidden = !loading;
 			if (loading) {
 				this.projectUsage();
-				this.activeProjects.clear();
 				this.projects = new Map();
 				this.index.replaceChildren();
 				this.content.replaceChildren();
@@ -159,8 +167,6 @@ export class LaunchpadLibrary extends Disposable {
 		if (loading) { this.signature = ''; return; }
 		const signature = JSON.stringify([recent, windows, actionScope, category, builtinProjects]); if (signature === this.signature) { return; }
 		this.signature = signature; this.history = new Set(recent.map(p => p.uri));
-		if (actionScope !== this.actionScope) { this.activeProjects.clear(); }
-		this.actionScope = actionScope;
 		this.category = category;
 		this.linkedProjects = new Set(category?.projectUris);
 		this.categoryButton.textContent = category?.label ?? '';
@@ -204,7 +210,10 @@ export class LaunchpadLibrary extends Disposable {
 
 	private manage(p: LaunchpadProject, origin: HTMLElement, point?: { x: number; y: number }): void {
 		const t = this.t;
-		const action = (id: string, label: string, run: () => void) => toAction({ id: `studio.library.${id}`, label, run });
+		const revision = this.actionRevision;
+		const action = (id: string, label: string, run: () => void) => toAction({ id: `studio.library.${id}`, label, run: () => {
+			if (revision === this.actionRevision && this.loading.hidden && this.projects.has(p.uri)) { run(); }
+		} });
 		const items: IAction[] = [action('details', t('View details', '查看详情'), () => this.show(p.uri)),
 			action('open', this.actions.openLabel?.(p) ?? openProjectLabel(p, t), () => this.actions.project(p))];
 		items.push(new Separator());
@@ -316,6 +325,7 @@ export class LaunchpadLibrary extends Disposable {
 
 	private detailActionGroup(project: LaunchpadProject, label: string, defaultIcon: string, alwaysVisible = false) {
 		const { group, controls } = projectDetailActionGroup(document, label);
+		const revision = this.actionRevision;
 		let rendered: string | undefined;
 		let dynamicButtons: HTMLButtonElement[] = [];
 		return {
@@ -327,14 +337,14 @@ export class LaunchpadLibrary extends Disposable {
 				rendered = signature;
 				const focused = dynamicButtons.find(action => action === controls.ownerDocument.activeElement)?.dataset.key;
 				const buttons = items.map(item => {
-					const key = `action:${project.uri}:${item.id}`;
+					const key = `action:${revision}:${project.uri}:${item.id}`;
 					const action = button(item.label, item.id === 'create-folder-bot' ? studioBotIcon : item.icon ?? defaultIcon, () => {
-						if (this.runningActions.has(key)) { return; }
+						if (revision !== this.actionRevision || this.runningActions.has(key)) { return; }
 						this.runningActions.add(key);
 						action.disabled = true;
 						void Promise.resolve(this.actions.runDetailAction?.(project, item.id)).finally(() => {
 							this.runningActions.delete(key);
-							if (this.selected === project.uri) { this.render(); }
+							if (revision === this.actionRevision && this.selected === project.uri) { this.render(); }
 						});
 					}, 'studio-project-action lp-outline');
 					action.disabled = this.runningActions.has(key);

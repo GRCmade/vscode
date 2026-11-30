@@ -38,7 +38,7 @@ export function projectCoverReader(files: IFileService, allowed: (uri: URI) => b
 		const key = JSON.stringify([project.uri, cover.name, cover.mtime]);
 		let data = covers.get(key);
 		if (!data) {
-			data = (async () => {
+			const pending = (async () => {
 				const file = URI.joinPath(root, cover.name);
 				const stat = await files.stat(file);
 				if (!stat.isFile || stat.isSymbolicLink || stat.size > 2_000_000) { return; }
@@ -46,7 +46,10 @@ export function projectCoverReader(files: IFileService, allowed: (uri: URI) => b
 				return `data:image/${cover.name.endsWith('.jpg') ? 'jpeg' : cover.name.split('.').pop()};base64,${encodeBase64(value)}`;
 			})().catch(() => undefined);
 			if (covers.size >= 24) { covers.delete(covers.keys().next().value!); }
-			covers.set(key, data);
+			covers.set(key, pending);
+			// A transient file/provider failure must not pin the fallback artwork for this revision.
+			void pending.then(value => { if (!value && covers.get(key) === pending) { covers.delete(key); } });
+			data = pending;
 		}
 		return data;
 	};

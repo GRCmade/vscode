@@ -27,6 +27,7 @@ import { IWorkspacesService, isRecentFolder } from '../../platform/workspaces/co
 import { studioWebImTarget } from '../common/studioWebImRoute.js';
 import { IWebviewService } from '../contrib/webview/browser/webview.js';
 import { IWebviewViewService } from '../contrib/webviewView/browser/webviewViewService.js';
+import type { BrowserHostService } from '../services/host/browser/browserHostService.js';
 import { IHostService } from '../services/host/browser/host.js';
 import { IWorkbenchLayoutService } from '../services/layout/browser/layoutService.js';
 import { IStatusbarService, StatusbarAlignment } from '../services/statusbar/browser/statusbar.js';
@@ -92,6 +93,7 @@ export class StudioWebLaunchpad extends Disposable {
 	private libraryExtras?: LibraryExtras;
 	private readonly missingProjects = new Set<string>();
 	private projectOwner?: string;
+	private projectScopeRevision = 0;
 	private startVisibilitySettled = false;
 	private recent = new Map<string, RecentProject>();
 	private builtinProjects?: LaunchpadProject[];
@@ -103,7 +105,7 @@ export class StudioWebLaunchpad extends Disposable {
 		@IStudioStartService private readonly start: IStudioStartService,
 		@IWorkbenchLayoutService layout: IWorkbenchLayoutService,
 		@ICommandService private readonly commands: ICommandService,
-		@IHostService private readonly host: IHostService,
+		@IHostService private readonly host: BrowserHostService,
 		@IFileDialogService private readonly dialogs: IFileDialogService,
 		@IDialogService private readonly dialogService: IDialogService,
 		@IFileService private readonly files: IFileService,
@@ -296,6 +298,7 @@ export class StudioWebLaunchpad extends Disposable {
 			scopeKey: state.scopeKey, workspaceOwner: state.workspaceOwner, storeScopeKey: state.storeScopeKey, statusLabel: state.statusLabel, signedIn: state.status === 'authenticated' };
 		const changed = this.account?.signedIn !== account?.signedIn || this.account?.scopeKey !== account?.scopeKey;
 		if (this.account?.workspaceOwner !== account?.workspaceOwner) {
+			++this.projectScopeRevision;
 			++this.revision; this.projects = undefined; this.recent.clear(); this.projectRefresh.schedule();
 			this.libraryExtras = undefined;
 			this.missingProjects.clear();
@@ -366,12 +369,14 @@ export class StudioWebLaunchpad extends Disposable {
 	}
 
 	private async refreshProjects(): Promise<void> {
-		if (!this.projectScopeReady()) { return; }
+		const scope = this.projectScope();
+		if (!scope.current()) { return; }
 		const state = this.start.state;
-		const owner = this.account?.workspaceOwner;
+		const { owner } = scope;
 		const revision = ++this.revision;
+		const current = () => revision === this.revision && scope.current();
 		const history = owner ? undefined : await this.workspaces.getRecentlyOpened();
-		if (revision !== this.revision || this._store.isDisposed) { return; }
+		if (!current()) { return; }
 		const projects = new Map<string, LaunchpadProject>();
 		const recent = new Map<string, RecentProject>();
 		for (const row of state?.recent ?? []) {
@@ -403,8 +408,8 @@ export class StudioWebLaunchpad extends Disposable {
 			}
 		}
 		const result = extras ? await extras : undefined;
-		if (revision !== this.revision || this._store.isDisposed) { return; }
-		const managed = this.libraryExtras = state?.platform ? result ?? this.libraryExtras : undefined;
+		if (!current()) { return; }
+		const managed = state?.platform ? result ?? this.libraryExtras : undefined;
 		for (const raw of managed?.hiddenUris ?? []) {
 			const uri = this.hostUri(URI.parse(raw))?.toString();
 			if (uri) { projects.delete(uri); recent.delete(uri); }
@@ -416,17 +421,18 @@ export class StudioWebLaunchpad extends Disposable {
 				projects.set(uri.toString(), { ...project, uri: uri.toString(), parentUri: parent.toString() });
 			}
 		}
-		for (const key of this.missingProjects) { if (!projects.has(key)) { this.missingProjects.delete(key); } }
 		if (state && uninspected.size) {
 			const detected = await this.commands.executeCommand<(LaunchpadProjectMetadata & { uri: string })[]>('studio.internalDetectProjectTypes', [...uninspected.keys()]).catch(() => undefined);
-			if (revision !== this.revision || this._store.isDisposed) { return; }
+			if (!current()) { return; }
 			for (const { uri, projectName, ...metadata } of detected ?? []) {
 				const project = uninspected.get(uri);
-				if (project) {
+				if (project && projects.get(project.uri) === project) {
 					projects.set(project.uri, { ...project, ...metadata, name: projectName ?? project.name });
 				}
 			}
 		}
+		for (const key of this.missingProjects) { if (!projects.has(key)) { this.missingProjects.delete(key); } }
+		this.libraryExtras = managed;
 		this.recent = recent;
 		this.projectOwner = owner;
 		this.projects = [...projects.values()];
@@ -472,24 +478,31 @@ export class StudioWebLaunchpad extends Disposable {
 		return isStudioProjectScopeReady(this.start.state, this.account?.workspaceOwner, this.startVisibilitySettled);
 	}
 
+	private projectScope() {
+		const revision = this.projectScopeRevision;
+		return { owner: this.account?.workspaceOwner,
+			current: () => revision === this.projectScopeRevision && !this._store.isDisposed && this.projectScopeReady() };
+	}
+
 	private async importFolders(): Promise<void> {
-		if (!this.projectScopeReady()) { return; }
-		const owner = this.account?.workspaceOwner;
+		const { owner, current } = this.projectScope();
+		if (!current()) { return; }
 		const uris = await this.dialogs.showOpenDialog({ title: studioLabel('Import project', '导入项目'), openLabel: studioLabel('Import', '导入'),
 			canSelectFolders: true, canSelectFiles: false, canSelectMany: true, availableFileSystems: [Schemas.vscodeRemote] });
-		if (!uris?.length || this._store.isDisposed || !this.projectScopeReady() || owner !== this.account?.workspaceOwner) { return; }
+		if (!uris?.length || !current()) { return; }
 		if (owner) {
 			const local = uris.filter(uri => uri.scheme === Schemas.vscodeRemote && uri.authority === this.authority)
 				.map(uri => uri.with({ scheme: Schemas.file, authority: '' }).toString());
 			if (!await this.commands.executeCommand<boolean>('studio.internalEditWorkspaceHistory', owner, 'import', local)) { return; }
 		} else { await this.workspaces.addRecentlyOpened(uris.map(folderUri => ({ folderUri }))); }
-		if (!this._store.isDisposed && owner === this.account?.workspaceOwner) { this.view.showImportedProjects(uris.length === 1 ? uris[0].toString() : undefined); }
+		if (current()) { this.view.showImportedProjects(uris.length === 1 ? uris[0].toString() : undefined); }
 	}
 
 	private async pickAndOpen(kind: 'folder' | 'workspace'): Promise<void> {
-		const owner = this.account?.workspaceOwner;
+		const { current } = this.projectScope();
+		if (!current()) { return; }
 		const uri = await this.pickProject(kind);
-		if (uri && !this._store.isDisposed && owner === this.account?.workspaceOwner) {
+		if (uri && current()) {
 			await this.host.openWindow([kind === 'folder' ? { folderUri: uri } : { workspaceUri: uri }], { forceNewWindow: true });
 		}
 	}
@@ -508,26 +521,29 @@ export class StudioWebLaunchpad extends Disposable {
 
 	private async openProject(project: LaunchpadProject, entry?: { entryId?: string }): Promise<void> {
 		if (project.managed) { await this.runFolderBotAction(project, 'open-folder-bot'); return; }
-		const owner = this.account?.workspaceOwner;
+		const scope = this.projectScope();
 		const uri = URI.parse(project.uri);
+		if (!scope.current() || !this.localUri(uri) || uri.query || uri.fragment) { return; }
+		let present: boolean;
 		try {
 			const stat = await this.files.stat(uri);
-			if (!(project.kind === 'folder' ? stat.isDirectory : stat.isFile)) { throw new Error(studioLabel('The project path is no longer valid.', '项目路径已失效。')); }
+			present = project.kind === 'folder' ? stat.isDirectory : stat.isFile;
 		} catch (error) {
+			if (!scope.current()) { return; }
 			if (!(error instanceof Error) || toFileOperationResult(error) !== FileOperationResult.FILE_NOT_FOUND) { throw error; }
-			if (this._store.isDisposed || owner !== this.account?.workspaceOwner) { return; }
+			present = false;
+		}
+		if (!scope.current()) { return; }
+		if (!present) {
 			if (project.builtin) { this.notifications.warn(studioLabel(`Project not found: ${project.path}`, `找不到项目：${project.path}`)); return; }
-			await this.locateProject(project, owner);
+			await this.locateProject(project, scope);
 			return;
 		}
-		if (!this._store.isDisposed && owner === this.account?.workspaceOwner) {
-			if (this.missingProjects.delete(project.uri)) { this.paint(); }
-			await this.host.openWindow([project.kind === 'folder' ? { folderUri: uri } : { workspaceUri: uri }], { forceNewWindow: true, studioProjectEntry: entry });
-		}
+		if (this.missingProjects.delete(project.uri)) { this.paint(); }
+		await this.host.openWindow([project.kind === 'folder' ? { folderUri: uri } : { workspaceUri: uri }], { forceNewWindow: true, studioProjectEntry: entry });
 	}
 
-	private async locateProject(project: LaunchpadProject, owner: string | undefined): Promise<void> {
-		const current = () => !this._store.isDisposed && this.projectScopeReady() && owner === this.account?.workspaceOwner;
+	private async locateProject(project: LaunchpadProject, { owner, current }: ReturnType<StudioWebLaunchpad['projectScope']>): Promise<void> {
 		this.missingProjects.add(project.uri);
 		this.paint();
 		const { result } = await this.dialogService.prompt<'locate' | 'remove'>({
@@ -543,33 +559,43 @@ export class StudioWebLaunchpad extends Disposable {
 		const stat = await this.files.stat(selected);
 		const folder = project.kind === 'folder';
 		if (!current() || !(folder ? stat.isDirectory : stat.isFile)) { return; }
-		await this.host.openWindow([folder ? { folderUri: selected } : { workspaceUri: selected }], { forceNewWindow: true });
-		// Opening adds the selected path normally. Keep the old record until explicitly removed.
+		const opened = await this.host.openWorkspaceInNewTab(folder ? { folderUri: selected } : { workspaceUri: selected }, current);
+		if (!opened || !current()) { return; }
+		if (selected.toString() === project.uri) {
+			if (this.missingProjects.delete(project.uri)) { this.paint(); }
+			return;
+		}
+		if (owner) {
+			const old = this.localUri(URI.parse(project.uri));
+			if (old) { await this.commands.executeCommand('studio.internalEditWorkspaceHistory', owner, 'remove', [old.toString()]); }
+		} else {
+			await this.workspaces.removeRecentlyOpened([URI.parse(project.uri)]);
+		}
 	}
 
 	private async runFolderBotAction(project: LaunchpadProject, action: string): Promise<void> {
-		const owner = this.account?.workspaceOwner;
-		const current = () => !this._store.isDisposed && this.projectScopeReady() && this.start.state?.platform && owner === this.account?.workspaceOwner;
+		const scope = this.projectScope();
+		const current = () => scope.current() && !!this.start.state?.platform;
 		const uri = this.localUri(URI.parse(project.uri));
 		if (!current() || !uri || uri.query || uri.fragment || project.builtin) { return; }
 		try {
-			const result = await this.commands.executeCommand<{ workspace?: string }>('studio.runFolderBotAction', uri.toString(), action, owner ?? null);
+			const result = await this.commands.executeCommand<{ workspace?: string }>('studio.runFolderBotAction', uri.toString(), action, scope.owner ?? null);
 			if (!result?.workspace || !current()) { return; }
 			const workspace = this.hostUri(URI.parse(result.workspace));
 			if (workspace && !workspace.query && !workspace.fragment && workspace.path.endsWith('.code-workspace')) {
-				await this.host.openWindow([{ workspaceUri: workspace }], { forceNewWindow: true });
+				await this.host.openWorkspaceInNewTab({ workspaceUri: workspace }, current);
 			}
 		} catch (error) { if (current()) { this.notifications.error(error); } }
 	}
 
 	private async removeProject(project: LaunchpadProject): Promise<void> {
-		if (project.builtin || project.managed || !this.projectScopeReady()) { return; }
+		const { owner, current } = this.projectScope();
+		if (project.builtin || project.managed || !current()) { return; }
 		const uri = URI.parse(project.uri);
-		const owner = this.account?.workspaceOwner;
 		const record = { ...(this.recent.get(project.uri) ?? { kind: project.kind, label: project.name, lastOpened: 0 }),
 			uri: owner && uri.scheme === Schemas.vscodeRemote && uri.authority === this.authority
 				? uri.with({ scheme: Schemas.file, authority: '' }).toString() : project.uri };
-		if (await this.commands.executeCommand<boolean>('studio.removeRecentProject', record, owner ?? null) && !owner && !this.account?.workspaceOwner) {
+		if (await this.commands.executeCommand<boolean>('studio.removeRecentProject', record, owner ?? null) && !owner && current()) {
 			await this.workspaces.removeRecentlyOpened([URI.parse(project.uri)]);
 		}
 	}

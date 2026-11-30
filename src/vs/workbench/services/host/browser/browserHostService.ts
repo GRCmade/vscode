@@ -499,6 +499,11 @@ export class BrowserHostService extends Disposable implements IHostService {
 		});
 	}
 
+	/** Unlike openWindow, lets the caller commit changes only after the browser accepts the new tab. */
+	openWorkspaceInNewTab(workspace: NonNullable<IWorkspace>, current: () => boolean): Promise<boolean> {
+		return this.openProvidedWorkspace(workspace, { reuse: false, payload: this.preservePayload(false) }, current);
+	}
+
 	private async doOpen(workspace: IWorkspace, options?: IWorkspaceOpenOptions): Promise<void> {
 		if (options?.reuse && (this.environmentService.options?.studioLaunchpad || options.studioProjectEntry)) {
 			options = { ...options, reuse: false };
@@ -524,25 +529,30 @@ export class BrowserHostService extends Disposable implements IHostService {
 			await this.handleExpectedShutdown(ShutdownReason.LOAD);
 		}
 
-		const opened = await this.workspaceProvider.open(workspace, options);
-		if (!opened) {
-			await this.dialogService.prompt({
-				type: Severity.Warning,
-				message: workspace ?
-					localize('unableToOpenExternalWorkspace', "The browser blocked opening a new tab or window for '{0}'. Press 'Retry' to try again.", this.getRecentLabel(workspace)) :
-					localize('unableToOpenExternal', "The browser blocked opening a new tab or window. Press 'Retry' to try again."),
-				custom: {
-					markdownDetails: [{ markdown: new MarkdownString(localize('unableToOpenWindowDetail', "Please allow pop-ups for this website in your [browser settings]({0}).", 'https://aka.ms/allow-vscode-popup'), true) }]
-				},
-				buttons: [
-					{
-						label: localize({ key: 'retry', comment: ['&& denotes a mnemonic'] }, "&&Retry"),
-						run: () => this.workspaceProvider.open(workspace, options)
-					}
-				],
-				cancelButton: true
-			});
-		}
+		await this.openProvidedWorkspace(workspace, options);
+	}
+
+	private async openProvidedWorkspace(workspace: IWorkspace, options?: IWorkspaceOpenOptions, current = () => true): Promise<boolean> {
+		if (!current()) { return false; }
+		if (await this.workspaceProvider.open(workspace, options)) { return true; }
+		if (!current()) { return false; }
+		const { result } = await this.dialogService.prompt<boolean>({
+			type: Severity.Warning,
+			message: workspace ?
+				localize('unableToOpenExternalWorkspace', "The browser blocked opening a new tab or window for '{0}'. Press 'Retry' to try again.", this.getRecentLabel(workspace)) :
+				localize('unableToOpenExternal', "The browser blocked opening a new tab or window. Press 'Retry' to try again."),
+			custom: {
+				markdownDetails: [{ markdown: new MarkdownString(localize('unableToOpenWindowDetail', "Please allow pop-ups for this website in your [browser settings]({0}).", 'https://aka.ms/allow-vscode-popup'), true) }]
+			},
+			buttons: [
+				{
+					label: localize({ key: 'retry', comment: ['&& denotes a mnemonic'] }, "&&Retry"),
+					run: () => current() && this.workspaceProvider.open(workspace, options)
+				}
+			],
+			cancelButton: true
+		});
+		return result === true;
 	}
 
 	async toggleFullScreen(targetWindow: Window): Promise<void> {

@@ -49,7 +49,7 @@ export interface StudioStartState {
 		projectName?: string; description?: string;
 		entries?: { entryId: string; name: string; type: string; primary: boolean }[];
 		distribution?: 'source' | 'release' | 'download'; artwork?: { cover?: { name: string; mtime: number }; entries?: string[]; files?: string[] } }[];
-	pending: { id: string; name: string; directory: string; status: string; stage?: string; error?: string }[];
+	pending: { id: string; name: string; directory: string; status: string; stage?: string; error?: string; dependenciesInstalled?: boolean }[];
 	busy: boolean;
 	installing?: string;
 	canCreate: boolean;
@@ -229,7 +229,9 @@ export class StudioStartView extends Disposable {
 			const setup = append(this.content, $('.studio-start-setup'));
 			const active = installing === project.id;
 			const status = active ? project.stage === 'registration' ? 'registering' : project.stage === 'validation' ? 'validating' : 'installing'
-				: project.status === 'cancelled' ? 'cancelled' : project.stage === 'registration' ? 'registrationFailed' : project.stage === 'validation' ? 'validationFailed' : 'installFailed';
+				: project.status === 'cancelled' ? 'cancelled'
+					: !project.dependenciesInstalled || project.stage === 'dependencies' ? 'installFailed'
+						: project.stage === 'registration' ? 'registrationFailed' : project.stage === 'validation' ? 'validationFailed' : 'installFailed';
 			const statusLine = append(setup, $('p.studio-start-setup-status', { role: 'status' }));
 			append(statusLine, $(active ? 'span.codicon.codicon-loading.codicon-modifier-spin' : 'span.codicon.codicon-warning', { 'aria-hidden': 'true' }));
 			append(statusLine, $('span', undefined, `${project.name} · ${text(status)}`));

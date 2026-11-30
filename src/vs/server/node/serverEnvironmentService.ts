@@ -9,10 +9,11 @@ import { NativeEnvironmentService } from '../../platform/environment/node/enviro
 import { OPTIONS, OptionDescriptions } from '../../platform/environment/node/argv.js';
 import { refineServiceDecorator } from '../../platform/instantiation/common/instantiation.js';
 import { IEnvironmentService, INativeEnvironmentService } from '../../platform/environment/common/environment.js';
+import { IProductService } from '../../platform/product/common/productService.js';
 import { memoize } from '../../base/common/decorators.js';
 import { URI } from '../../base/common/uri.js';
 import { joinPath } from '../../base/common/resources.js';
-import { join } from '../../base/common/path.js';
+import { join, resolve } from '../../base/common/path.js';
 import { ProtocolConstants } from '../../base/parts/ipc/common/ipc.net.js';
 
 export const agentHostBridgeConnectionTokenEnvironmentVariable = 'VSCODE_AGENT_HOST_BRIDGE_CONNECTION_TOKEN';
@@ -269,6 +270,12 @@ export interface IServerEnvironmentService extends INativeEnvironmentService {
 }
 
 export class ServerEnvironmentService extends NativeEnvironmentService implements IServerEnvironmentService {
+	constructor(args: ServerParsedArgs, productService: IProductService) {
+		// server.main has already resolved the remote host's data directory.
+		const serverData = args['user-data-dir'];
+		super(args, productService, serverData ? resolve(serverData) : undefined);
+	}
+
 	@memoize
 	override get userRoamingDataHome(): URI { return this.appSettingsHome; }
 	@memoize

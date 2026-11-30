@@ -9,9 +9,20 @@ import * as os from 'os';
 import { join } from '../../../base/common/path.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/common/utils.js';
 import { getRandomTestPath } from '../../../base/test/node/testUtils.js';
+import { NativeEnvironmentService } from '../../../platform/environment/node/environmentService.js';
+import product from '../../../platform/product/common/product.js';
+import { ServerEnvironmentService, ServerParsedArgs } from '../../node/serverEnvironmentService.js';
 
 suite('server.main directory creation', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+
+	test('Studio server data does not go through the desktop path restriction', () => {
+		const branded = { ...product, nameShort: 'SteamHarness', _serviceBrand: undefined };
+		const directory = join(os.tmpdir(), 'studio-web', 'data');
+		const args = { _: [], 'user-data-dir': directory } as ServerParsedArgs;
+		assert.strictEqual(new ServerEnvironmentService(args, branded).userDataPath, directory);
+		assert.throws(() => new NativeEnvironmentService(args, branded), /stores desktop data/);
+	});
 
 	test('should create nested directories with recursive option', function () {
 		this.timeout(10000);

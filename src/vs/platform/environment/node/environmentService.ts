@@ -12,12 +12,12 @@ import { IProductService } from '../../product/common/productService.js';
 
 export class NativeEnvironmentService extends AbstractNativeEnvironmentService {
 
-	constructor(args: NativeParsedArgs, productService: IProductService) {
+	constructor(args: NativeParsedArgs, productService: IProductService, resolvedUserDataDir?: string) {
 		const homeDir = homedir();
 		super(args, {
 			homeDir,
 			tmpDir: tmpdir(),
-			userDataDir: getUserDataPath(args, productService.nameShort),
+			userDataDir: resolvedUserDataDir ?? getUserDataPath(args, productService.nameShort),
 		}, productService);
 	}
 }

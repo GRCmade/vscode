@@ -77,6 +77,8 @@ export class StudioWebLaunchpad extends Disposable {
 	private readonly refreshInbox = this._register(new RunOnceScheduler(() => void this.readInbox(), 160));
 	private readonly refreshNotices = this._register(new RunOnceScheduler(() => void this.readNotices(), 160));
 	private readonly projectRefresh = this._register(new RunOnceScheduler(() => void this.refreshProjects().catch(error => this.notifications.error(error)), 100));
+	private readonly builtinRefresh = this._register(new RunOnceScheduler(() => void this.refreshBuiltins(), 100));
+	private builtinReading = false;
 	private account?: LaunchpadAccount;
 	private accountRevision = 0;
 	private inbox?: LaunchpadInbox;
@@ -264,16 +266,12 @@ export class StudioWebLaunchpad extends Disposable {
 		this._register(workspaces.onDidChangeRecentlyOpened(changed));
 		this._register(start.onDidChange(changed));
 		this._register(addDisposableListener(mainWindow, 'focus', () => { changed(); this.refreshProfile(); }));
-		const builtins = this._register(new RunOnceScheduler(() => run(this.refreshBuiltins(builtins)), 100));
-		const loadBuiltins = () => {
-			if (start.state && !document.hidden && !builtins.isScheduled()) { builtins.schedule(); }
-		};
-		this._register(addDisposableListener(document, 'visibilitychange', loadBuiltins));
-		this._register(start.onDidChange(() => { if (!this.builtinProjects) { loadBuiltins(); } }));
+		this._register(addDisposableListener(document, 'visibilitychange', () => this.scheduleBuiltins()));
+		this._register(start.onDidChange(() => { if (!this.builtinProjects) { this.scheduleBuiltins(); } }));
 		this.view.element.focus({ preventScroll: true });
 		updatePlatform();
 		visible();
-		loadBuiltins();
+		this.scheduleBuiltins();
 		changed();
 	}
 
@@ -283,8 +281,11 @@ export class StudioWebLaunchpad extends Disposable {
 		const changed = this.account?.signedIn !== account?.signedIn || this.account?.scopeKey !== account?.scopeKey;
 		if (this.account?.workspaceOwner !== account?.workspaceOwner) {
 			++this.revision; this.projects = undefined; this.recent.clear(); this.projectRefresh.schedule();
+			this.builtinProjects = undefined;
+			this.builtinRefresh.cancel();
 		}
 		this.account = account;
+		if (!this.builtinProjects) { this.scheduleBuiltins(); }
 		if (changed) {
 			++this.inboxRevision; ++this.noticeRevision;
 			this.inbox = undefined; this.socialUnread = false;
@@ -394,15 +395,28 @@ export class StudioWebLaunchpad extends Disposable {
 		this.paint();
 	}
 
-	private async refreshBuiltins(scheduler: RunOnceScheduler): Promise<void> {
-		const result = await this.commands.executeCommand<{ projects: LaunchpadProject[]; pending?: boolean }>('studio.internalListBuiltinProjects').catch(() => undefined);
-		if (this._store.isDisposed || !result) { return; }
-		this.builtinProjects = result.projects.flatMap(project => {
-			const uri = this.hostUri(URI.parse(project.uri));
-			return uri ? [{ ...project, uri: uri.toString(), builtin: true as const }] : [];
-		});
-		this.paint();
-		if (result.pending && !document.hidden) { scheduler.schedule(1500); }
+	private scheduleBuiltins(): void {
+		if (this.projectScopeReady() && !document.hidden && !this.builtinReading && !this.builtinRefresh.isScheduled()) { this.builtinRefresh.schedule(); }
+	}
+
+	private async refreshBuiltins(): Promise<void> {
+		if (!this.projectScopeReady() || document.hidden || this._store.isDisposed) { return; }
+		const owner = this.account?.workspaceOwner;
+		this.builtinReading = true;
+		try {
+			const result = await this.commands.executeCommand<{ projects: LaunchpadProject[]; pending?: boolean }>('studio.internalListBuiltinProjects');
+			if (this._store.isDisposed || owner !== this.account?.workspaceOwner || !this.projectScopeReady() || !result) { return; }
+			this.builtinProjects = result.projects.flatMap(project => {
+				const uri = this.hostUri(URI.parse(project.uri));
+				return uri && project.kind === 'folder' && project.distribution === 'release' ? [{ ...project, uri: uri.toString(), builtin: true as const }] : [];
+			});
+			this.paint();
+			if (result.pending && !document.hidden) { this.builtinRefresh.schedule(1500); }
+		} catch { /* An inactive or changing extension host will publish its scope again. */ }
+		finally {
+			this.builtinReading = false;
+			if (!this._store.isDisposed && owner !== this.account?.workspaceOwner) { this.scheduleBuiltins(); }
+		}
 	}
 
 	private paint(): void {

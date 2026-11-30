@@ -11,7 +11,8 @@ import { ConsoleLogInAutomationLogger } from '../../platform/log/browser/log.js'
 import { Disposable, DisposableStore, toDisposable } from '../../base/common/lifecycle.js';
 import { BrowserWorkbenchEnvironmentService, IBrowserWorkbenchEnvironmentService } from '../services/environment/browser/environmentService.js';
 import { Workbench } from './workbench.js';
-import { initializeStudioReleaseProject } from './parts/studioMode.js';
+import { initializeStudioReleaseProject, studioModeState } from './parts/studioMode.js';
+import { parseStudioReleaseProject } from '../../platform/window/common/studioReleaseProject.js';
 import { RemoteFileSystemProviderClient } from '../services/remote/common/remoteFileSystemProviderClient.js';
 import { IWorkbenchEnvironmentService } from '../services/environment/common/environmentService.js';
 import { IProductService } from '../../platform/product/common/productService.js';
@@ -50,7 +51,7 @@ import { ILifecycleService, WillShutdownEvent } from '../services/lifecycle/comm
 import { Event } from '../../base/common/event.js';
 import { Action2, MenuId, registerAction2 } from '../../platform/actions/common/actions.js';
 import { IInstantiationService, ServicesAccessor } from '../../platform/instantiation/common/instantiation.js';
-import { localize, localize2 } from '../../nls.js';
+import { getNLSLanguage, localize, localize2 } from '../../nls.js';
 import { Categories } from '../../platform/action/common/actionCommonCategories.js';
 import { IDialogService } from '../../platform/dialogs/common/dialogs.js';
 import { IHostService } from '../services/host/browser/host.js';
@@ -136,8 +137,17 @@ export class BrowserMain extends Disposable {
 		// Init services and wait for DOM to be ready in parallel
 		const [services] = await Promise.all([this.initServices(), domContentLoaded(getWindow(this.domElement))]);
 
-		if (this.configuration.studioWeb && this.configuration.studioProjectEntry) {
-			initializeStudioReleaseProject(undefined, true, this.configuration.studioProjectEntry);
+		if (this.configuration.studioWeb && !this.configuration.studioIm && !this.configuration.studioLaunchpad) {
+			const workspace = this.configuration.workspaceProvider?.workspace;
+			const folder = workspace && isFolderToOpen(workspace) ? workspace.folderUri : undefined;
+			const fileService = services.serviceCollection.get(IFileService) as IFileService;
+			const read = (folder: URI, name: string) => fileService.readFile(joinPath(folder, name), { limits: { size: 2_000_000 } }).then(file => file.value.toString(), () => undefined);
+			const manifest = folder?.scheme === Schemas.vscodeRemote && folder.authority === this.configuration.remoteAuthority
+				? await read(folder, 'steamharness.release.json') : undefined;
+			const project = folder && manifest ? await read(folder, 'steamharness.json') : undefined;
+			const release = folder && project && manifest
+				? parseStudioReleaseProject(folder.with({ scheme: Schemas.file, authority: '' }).toString(), project, manifest, getNLSLanguage()) : undefined;
+			initializeStudioReleaseProject(release, !!this.configuration.studioProjectEntry, this.configuration.studioProjectEntry);
 		}
 
 		// Create Workbench
@@ -290,7 +300,7 @@ export class BrowserMain extends Disposable {
 	protected createWorkbench(domElement: HTMLElement, serviceCollection: ServiceCollection, logService: ILogService): IBrowserMainWorkbench {
 		const studioWeb = this.configuration.studioWeb && this.configuration.remoteAuthority;
 		const extraClasses = studioWeb && this.configuration.studioIm ? ['studio-web-im-window'] : studioWeb && this.configuration.studioLaunchpad
-			? ['studio-launchpad-window', 'studio-web-launchpad-window', 'lp-no-native-bar'] : undefined;
+			? ['studio-launchpad-window', 'studio-web-launchpad-window', 'lp-no-native-bar'] : studioWeb && studioModeState.state.releaseOnly ? ['studio-steam-mode'] : undefined;
 		return new Workbench(domElement, extraClasses ? { extraClasses } : undefined, serviceCollection, logService);
 	}
 

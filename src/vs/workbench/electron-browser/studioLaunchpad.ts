@@ -7,9 +7,9 @@ import { DataTransfers } from '../../base/browser/dnd.js';
 import { addDisposableListener, DragAndDropObserver } from '../../base/browser/dom.js';
 import { mainWindow } from '../../base/browser/window.js';
 import { RunOnceScheduler, Throttler } from '../../base/common/async.js';
-import { CancellationTokenSource } from '../../base/common/cancellation.js';
+import { mountStudioBotManagement } from '../browser/studioBotManagementView.js';
 import { Event } from '../../base/common/event.js';
-import { Disposable, DisposableStore, toDisposable } from '../../base/common/lifecycle.js';
+import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
 import { ResourceSet } from '../../base/common/map.js';
 import { Schemas } from '../../base/common/network.js';
 import { basenameOrAuthority, extUriBiasedIgnorePathCase } from '../../base/common/resources.js';
@@ -153,33 +153,7 @@ export class StudioLaunchpad extends Disposable {
 			create: () => run(commands.executeCommand('studio.createProject')),
 			importProjects: () => run(this.pickProjectsToImport()),
 			project: (project, entryId) => run(this.openProject(project, entryId)),
-			mountBotManagement: (kind, project, entryId, modal) => {
-				const { surface, title } = modal;
-				const lifetime = modal.lifetime.add(new DisposableStore());
-				const fail = (reason?: 'untrusted') => { modal.fail(reason); lifetime.dispose(); };
-				const viewType = 'studio.launchpadBotManagement';
-				const source = new CancellationTokenSource();
-				lifetime.add(toDisposable(() => source.dispose(true)));
-				const webview = lifetime.add(webviews.createWebviewElement({ providedViewType: viewType, title, options: {}, contentOptions: {}, extension: undefined }));
-				webview.setContextKeyService(lifetime.add(contextKeys.createScoped(surface)));
-				webview.state = JSON.stringify({ kind, uri: project.uri, projectId: project.projectId, entryId, owner: this.account?.workspaceOwner ?? null });
-				const deadline = lifetime.add(new RunOnceScheduler(() => fail(), 15_000));
-				lifetime.add(webview.onFatalError(() => fail()));
-				lifetime.add(webview.onMessage(({ message }) => {
-					if (lifetime.isDisposed) { return; }
-					if (message?.type === 'ready' && deadline.isScheduled()) {
-						deadline.cancel(); modal.ready(); webview.focus();
-					} else if (message?.type === 'unavailable' && deadline.isScheduled()) {
-						fail(message.status === 'untrusted' ? 'untrusted' : undefined);
-					} else if (message?.type === 'close') { modal.close(); }
-				}));
-				webview.mountTo(surface, mainWindow);
-				deadline.schedule();
-				void webviewViews.resolve(viewType, { title, webview, onDidChangeVisibility: Event.None, onDispose: webview.onDidDispose,
-					dispose: () => { if (!lifetime.isDisposed) { modal.close(); } },
-					show: preserveFocus => { if (!preserveFocus && !lifetime.isDisposed) { webview.focus(); } },
-				}, source.token).catch(() => { if (!lifetime.isDisposed) { fail(); } });
-			},
+			mountBotManagement: (kind, project, entryId, modal) => mountStudioBotManagement(kind, { uri: project.uri, projectId: project.projectId, entryId, owner: this.account?.workspaceOwner ?? null }, modal, webviews, webviewViews, contextKeys),
 			openBotCredentials: (project, entryId) => {
 				if (project.uri.startsWith('file:')) { run(commands.executeCommand('studio.internalOpenBotCredentials', { uri: project.uri, projectId: project.projectId, entryId }, this.account?.workspaceOwner ?? null)); }
 			},

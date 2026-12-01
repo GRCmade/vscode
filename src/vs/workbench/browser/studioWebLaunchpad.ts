@@ -5,6 +5,8 @@
 
 import { addDisposableListener } from '../../base/browser/dom.js';
 import { mainWindow } from '../../base/browser/window.js';
+import { mountStudioBotManagement } from './studioBotManagementView.js';
+import { IContextKeyService } from '../../platform/contextkey/common/contextkey.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
 import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
 import { Schemas } from '../../base/common/network.js';
@@ -116,6 +118,7 @@ export class StudioWebLaunchpad extends Disposable {
 		@IClipboardService clipboard: IClipboardService,
 		@IContextMenuService contextMenu: IContextMenuService,
 		@IHoverService hoverService: IHoverService,
+		@IContextKeyService contextKeys: IContextKeyService,
 		@IWebviewService webviews: IWebviewService,
 		@IWebviewViewService webviewViews: IWebviewViewService,
 		@IProductService product: IProductService,
@@ -131,6 +134,12 @@ export class StudioWebLaunchpad extends Disposable {
 			importProjects: () => run(this.importFolders()),
 			project: project => run(this.openProject(project, project.builtin ? {} : undefined)),
 			runProject: (project, entryId) => run(this.openProject(project, { entryId })),
+			canMountBotManagement: (kind, project) => kind === 'settings' && !!this.localUri(URI.parse(project.uri)),
+			mountBotManagement: (kind, project, entryId, modal) => {
+				const uri = this.localUri(URI.parse(project.uri));
+				if (!uri || kind !== 'settings') { modal.fail(); return; }
+				mountStudioBotManagement(kind, { uri: uri.toString(), projectId: project.projectId, entryId, owner: this.account?.workspaceOwner ?? null }, modal, webviews, webviewViews, contextKeys);
+			},
 			canOpenBotCredentials: project => !!this.localUri(URI.parse(project.uri)),
 			openBotCredentials: (project, entryId) => {
 				const uri = this.localUri(URI.parse(project.uri));

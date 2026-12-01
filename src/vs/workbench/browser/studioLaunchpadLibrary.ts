@@ -33,7 +33,8 @@ export interface LibraryActions {
 	importProjects(): void;
 	project(p: LaunchpadProject, entryId?: string): void;
 	runProject?(p: LaunchpadProject, entryId?: string): void;
-	mountBotManagement?(kind: 'artifacts' | 'memory', project: LaunchpadProject, entryId: string | undefined, modal: LibraryBotModal): void;
+	canMountBotManagement?(kind: Exclude<ProjectBotAction, 'credentials'>, project: LaunchpadProject): boolean;
+	mountBotManagement?(kind: Exclude<ProjectBotAction, 'credentials'>, project: LaunchpadProject, entryId: string | undefined, modal: LibraryBotModal): void;
 	openBotCredentials?(p: LaunchpadProject, entryId?: string): void;
 	canOpenBotCredentials?(p: LaunchpadProject): boolean;
 	remove(p: LaunchpadProject): void;
@@ -475,9 +476,9 @@ export class LaunchpadLibrary extends Disposable {
 			secondaryActions.append(bot.group, im.group);
 			const entryBots = (selected.entries ?? []).filter(entry => entry.type === 'bot');
 			const botEntries = entryBots.length ? entryBots : selected.projectType === 'bot' ? [undefined] : [];
-			const localManagement = !!this.actions.mountBotManagement && selected.uri.startsWith('file:');
+			const panels = (['artifacts', 'memory', 'settings'] as const).filter(kind => this.actions.mountBotManagement && (this.actions.canMountBotManagement?.(kind, selected) ?? selected.uri.startsWith('file:')));
 			const credentials = this.actions.openBotCredentials && (this.actions.canOpenBotCredentials?.(selected) ?? selected.uri.startsWith('file:'));
-			const canManageBot = (localManagement || credentials) && !selected.missing && botEntries.length > 0;
+			const canManageBot = (panels.length || credentials) && !selected.missing && botEntries.length > 0;
 			const label = projectBotManagementLabel(t);
 			const management = canManageBot && selected.managed ? this.detailActionGroup(selected, label, 'settings-gear', true) : undefined;
 			if (canManageBot) {
@@ -494,7 +495,7 @@ export class LaunchpadLibrary extends Disposable {
 						open.setAttribute('aria-haspopup', 'dialog');
 						controls.append(open);
 					};
-					if (localManagement) { add('artifacts'); add('memory'); }
+					for (const kind of panels) { add(kind); }
 					if (credentials) { add('credentials'); }
 				}
 				secondaryActions.append(group);

@@ -265,16 +265,15 @@ export class StudioWebLaunchpad extends Disposable {
 			}
 		}));
 		this._register(CommandsRegistry.registerCommand('studio.internalLibraryProjectCategoryChanged', () => this.projectRefresh.schedule()));
-		let platform = false;
+		let platform: boolean | undefined;
 		const updatePlatform = () => {
-			if (platform !== !!start.state?.platform) {
-				platform = !!start.state?.platform;
+			if (start.state && platform !== start.state.platform) {
+				platform = start.state.platform;
 				const revision = ++this.accountRevision;
-				if (platform) {
-					void commands.executeCommand<LaunchpadMenuAccount>('studio.internalGetAccountMenuState').then(account => {
-						if (revision === this.accountRevision && !this._store.isDisposed) { this.setAccount(account); }
-					}, () => undefined);
-				} else { this.setAccount(); }
+				// Managed Web uses the host's local project history even without platform sign-in.
+				void commands.executeCommand<LaunchpadMenuAccount>('studio.internalGetAccountMenuState').then(account => {
+					if (revision === this.accountRevision && !this._store.isDisposed) { this.setAccount(account); }
+				}, () => undefined);
 			}
 			this.paint();
 		};

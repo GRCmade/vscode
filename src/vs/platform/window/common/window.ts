@@ -98,6 +98,8 @@ interface IOpenedWindow {
 
 export interface IOpenedMainWindow extends IOpenedWindow {
 	readonly workspace?: IAnyWorkspaceIdentifier;
+	/** null while the window loads or resolves its account; undefined for an unscoped window. */
+	readonly studioWorkspaceOwner?: string | null;
 	readonly dirty: boolean;
 	readonly iconPath?: URI;
 }

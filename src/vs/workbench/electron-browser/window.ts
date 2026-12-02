@@ -80,6 +80,7 @@ import { DynamicWorkbenchSecurityConfiguration } from '../common/configuration.j
 import { nativeHoverDelegate } from '../../platform/hover/browser/hover.js';
 import { WINDOW_ACTIVE_BORDER, WINDOW_INACTIVE_BORDER } from '../common/theme.js';
 import { IContextMenuService } from '../../platform/contextview/browser/contextView.js';
+import { IStudioStartService } from '../browser/parts/editor/studioStart.js';
 
 export class NativeWindow extends BaseWindow {
 
@@ -130,6 +131,7 @@ export class NativeWindow extends BaseWindow {
 		@IUtilityProcessWorkerWorkbenchService private readonly utilityProcessWorkerWorkbenchService: IUtilityProcessWorkerWorkbenchService,
 		@IHostService hostService: IHostService,
 		@IContextMenuService contextMenuService: IContextMenuService,
+		@IStudioStartService private readonly studioStart: IStudioStartService,
 	) {
 		super(mainWindow, undefined, hostService, nativeEnvironmentService, contextMenuService, layoutService);
 
@@ -694,13 +696,29 @@ export class NativeWindow extends BaseWindow {
 		}
 	}
 
+	private trackStudioWorkspaceOwner(): void {
+		if (this.nativeEnvironmentService.window.isStudioLaunchpad || this._store.isDisposed) { return; }
+		let reported = false;
+		let publishedOwner: string | null | undefined;
+		this._register(Event.runAndSubscribe(this.studioStart.onDidChange, () => {
+			const state = this.studioStart.state;
+			if (!state) { return; }
+			const owner = state.workspaceRestoring ? null : state.workspaceOwner;
+			if (!reported || owner !== publishedOwner) {
+				reported = true;
+				publishedOwner = owner;
+				void this.nativeHostService.setStudioWorkspaceOwner(owner).catch(error => this.logService.warn('Could not update Studio window ownership', error));
+			}
+		}));
+	}
+
 	protected create(): void {
 
 		// Handle open calls
 		this.setupOpenHandlers();
 
 		// Notify some services about lifecycle phases
-		this.lifecycleService.when(LifecyclePhase.Ready).then(() => this.nativeHostService.notifyReady());
+		this.lifecycleService.when(LifecyclePhase.Ready).then(() => this.nativeHostService.notifyReady()).then(() => this.trackStudioWorkspaceOwner());
 		this.lifecycleService.when(LifecyclePhase.Restored).then(() => {
 			this.sharedProcessService.notifyRestored();
 			this.utilityProcessWorkerWorkbenchService.notifyRestored();

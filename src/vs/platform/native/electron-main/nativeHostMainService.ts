@@ -39,7 +39,7 @@ import { IColorScheme, IOpenedAuxiliaryWindow, IOpenedMainWindow, IOpenEmptyWind
 import { studioEntryForOpenables } from '../../window/common/studioProjectWindow.js';
 import type { IStudioTrayNotifications } from '../../windows/common/studioTrayNotifications.js';
 import { defaultBrowserWindowOptions, IWindowsMainService, OpenContext } from '../../windows/electron-main/windows.js';
-import { openWithProjectWindowChoice } from '../../windows/electron-main/studioProjectWindow.js';
+import { findStudioProjectWindow, openWithProjectWindowChoice } from '../../windows/electron-main/studioProjectWindow.js';
 import { isWorkspaceIdentifier, toWorkspaceIdentifier } from '../../workspace/common/workspace.js';
 import { IWorkspacesManagementMainService } from '../../workspaces/electron-main/workspacesManagementMainService.js';
 import { VSBuffer } from '../../../base/common/buffer.js';
@@ -65,6 +65,7 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
 	declare readonly _serviceBrand: undefined;
 
 	private readonly gpuCompositingState: GPUCompositingState;
+	private readonly studioWorkspaceOwners = new WeakMap<ICodeWindow, string | null>();
 
 	constructor(
 		@IWindowsMainService private readonly windowsMainService: IWindowsMainService,
@@ -86,6 +87,9 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
 		super();
 
 		this.gpuCompositingState = this._register(new GPUCompositingState(gpuProcessMainService));
+		this._register(this.lifecycleMainService.onWillLoadWindow(({ window }) => {
+			if (this.studioWorkspaceOwners.has(window)) { this.updateStudioWorkspaceOwner(window, null); }
+		}));
 
 		// Events
 		{
@@ -233,6 +237,7 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
 		const mainWindows = this.windowsMainService.getWindows().map(window => ({
 			id: window.id,
 			workspace: window.openedWorkspace ?? toWorkspaceIdentifier(window.backupPath, window.isExtensionDevelopmentHost),
+			studioWorkspaceOwner: window.isReady ? this.studioWorkspaceOwners.get(window) : null,
 			title: window.win?.getTitle() ?? '',
 			filename: window.getRepresentedFilename(),
 			dirty: window.isDocumentEdited(),
@@ -290,6 +295,27 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
 	async openStudioLaunchpadStore(): Promise<boolean> {
 		if (!this.windowsMainService.hasStudioLaunchpad) { return false; }
 		await this.windowsMainService.openStudioLaunchpad(false, 'store');
+		return true;
+	}
+
+	async setStudioWorkspaceOwner(windowId: number | undefined, owner: string | null | undefined): Promise<void> {
+		if (owner !== null && owner !== undefined && (typeof owner !== 'string' || (owner !== 'local' && !/^[a-f0-9]{64}$/.test(owner)))) { return; }
+		const window = windowId === undefined ? undefined : this.windowsMainService.getWindowById(windowId);
+		if (window?.isReady && !window.isStudioLaunchpad) { this.updateStudioWorkspaceOwner(window, owner); }
+	}
+
+	private updateStudioWorkspaceOwner(window: ICodeWindow, owner: string | null | undefined): void {
+		if (owner === this.studioWorkspaceOwners.get(window)) { return; }
+		if (owner === undefined) { this.studioWorkspaceOwners.delete(window); }
+		else { this.studioWorkspaceOwners.set(window, owner); }
+		this.windowsMainService.getWindows().find(candidate => candidate.isStudioLaunchpad && candidate.isReady)?.send('vscode:studioProjectWindowsChanged');
+	}
+
+	async focusStudioProjectWindow(windowId: number | undefined, uri: URI, owner: string | undefined, preferredWindowId?: number): Promise<boolean> {
+		if (windowId === undefined || !this.windowsMainService.getWindowById(windowId)?.isStudioLaunchpad) { return false; }
+		const window = findStudioProjectWindow(this.windowsMainService.getWindows(), this.studioWorkspaceOwners, uri, owner, preferredWindowId);
+		if (!window) { return false; }
+		window.focus({ mode: FocusMode.Force });
 		return true;
 	}
 

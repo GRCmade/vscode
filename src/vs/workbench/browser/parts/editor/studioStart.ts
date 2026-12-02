@@ -65,6 +65,8 @@ export interface IStudioStartService {
 	readonly _serviceBrand: undefined;
 	readonly state: StudioStartState | undefined;
 	readonly onDidChange: Event<void>;
+	readonly setupLogs: ReadonlyMap<string, string>;
+	readonly onDidChangeSetupLog: Event<string>;
 	setVisible(id: string, visible: boolean): Promise<void> | void;
 }
 
@@ -72,6 +74,9 @@ class StudioStartService extends Disposable implements IStudioStartService {
 	declare readonly _serviceBrand: undefined;
 	private readonly change = this._register(new Emitter<void>());
 	readonly onDidChange = this.change.event;
+	private readonly setupLogChange = this._register(new Emitter<string>());
+	readonly onDidChangeSetupLog = this.setupLogChange.event;
+	readonly setupLogs = new Map<string, string>();
 	private readonly visible = new Set<string>();
 	state: StudioStartState | undefined;
 
@@ -83,7 +88,19 @@ class StudioStartService extends Disposable implements IStudioStartService {
 				return;
 			}
 			this.state = state;
+			const pending = new Set(state.pending.map(project => project.id));
+			for (const id of this.setupLogs.keys()) {
+				if (!pending.has(id)) { this.setupLogs.delete(id); }
+			}
 			this.change.fire();
+		}));
+		// Keep raw output out of the shared launchpad state and do not rerender it for log updates.
+		this._register(CommandsRegistry.registerCommand('studio.internalUpdateProjectSetupLog', (_accessor, id: string, log: string) => {
+			if (typeof log !== 'string' || !this.state?.pending.some(project => project.id === id)) { return; }
+			const output = log.slice(-200_000);
+			if (output === this.setupLogs.get(id)) { return; }
+			this.setupLogs.set(id, output);
+			this.setupLogChange.fire(id);
 		}));
 		this._register(CommandsRegistry.registerCommand('studio.internalGetStartVisibility', () => this.visible.has('launchpad')));
 	}
@@ -117,6 +134,7 @@ export class StudioStartView extends Disposable {
 	private readonly usageBridge: ProjectUsageBridge;
 	private readonly readRuntimeDependencies: StudioRuntimeDependencyReader;
 	private readonly projectViews = new Map<string, { usage: StudioProjectUsage; runtimeDependencies: ReturnType<typeof projectRuntimeDependencyView> }>();
+	private readonly setupLogViews = new Map<string, HTMLPreElement>();
 	private usageOwner?: string;
 	private renderKey = '';
 	private intersecting = false;
@@ -147,6 +165,7 @@ export class StudioStartView extends Disposable {
 		this._register({ dispose: () => observer.disconnect() });
 		this._register(addDisposableListener(this.element.ownerDocument, 'visibilitychange', () => this.publishVisibility()));
 		this._register(service.onDidChange(() => this.render()));
+		this._register(service.onDidChangeSetupLog(id => this.updateSetupLog(id)));
 		this.render();
 	}
 
@@ -202,6 +221,40 @@ export class StudioStartView extends Disposable {
 		return button;
 	}
 
+	private renderSetupLog(parent: HTMLElement, id: string, text: (key: string) => string, scrollTop: number | undefined): void {
+		const labelId = `${this.id}-setup-log-${id}`;
+		append(parent, $('h2.studio-start-setup-log-heading', { id: labelId }, text('installationLog')));
+		let log = this.setupLogViews.get(id);
+		if (!log) {
+			log = $<HTMLPreElement>('pre.studio-start-setup-log', { tabindex: '0', role: 'region', 'aria-labelledby': labelId });
+			log.dataset.key = `setup-log:${id}`;
+			this.setupLogViews.set(id, log);
+		}
+		log.dataset.empty = text('noInstallationOutput');
+		append(parent, log);
+		this.updateSetupLog(id);
+		log.scrollTop = scrollTop ?? log.scrollHeight;
+	}
+
+	private updateSetupLog(id: string): void {
+		const log = this.setupLogViews.get(id);
+		if (!log) { return; }
+		const output = this.service.setupLogs.get(id) ?? '';
+		const previous = log.textContent ?? '';
+		if (previous === output) { return; }
+		const follow = this.followsOutput(log);
+		if (log.firstChild && output.startsWith(previous)) {
+			(log.firstChild as Text).appendData(output.slice(previous.length));
+		} else {
+			log.textContent = output;
+		}
+		if (follow) { log.scrollTop = log.scrollHeight; }
+	}
+
+	private followsOutput(log: HTMLPreElement): boolean {
+		return log.scrollHeight - log.scrollTop - log.clientHeight < 8;
+	}
+
 	private render(): void {
 		const state = this.service.state;
 		this.element.classList.toggle('loading', !state);
@@ -220,6 +273,12 @@ export class StudioStartView extends Disposable {
 		this.pruneUsage(new Set(details.map(projectUsageKey)));
 		const active = this.element.ownerDocument.activeElement;
 		const focusKey = this.content.contains(active) ? (active as HTMLElement | null)?.dataset.key : undefined;
+		const setupIds = new Set(pending.map(project => project.id));
+		const logPositions = new Map<string, number>();
+		for (const [id, log] of this.setupLogViews) {
+			if (!setupIds.has(id)) { this.setupLogViews.delete(id); }
+			else if (!this.followsOutput(log)) { logPositions.set(id, log.scrollTop); }
+		}
 		this.contentDisposables.clear();
 		clearNode(this.content);
 		const text = (key: string): string => labels[key] ?? key;
@@ -240,9 +299,11 @@ export class StudioStartView extends Disposable {
 				append(details, $('summary', undefined, text('details')));
 				append(details, $('pre', undefined, project.error));
 			}
-			const actions = append(setup, $('.studio-start-project-actions'));
-			if (!active) { append(actions, this.button(text('retry'), 'refresh', 'studio.retryProjectSetup', project.id)).disabled = busy; }
-			append(actions, this.button(text('installationLog'), 'output', 'studio.showProjectSetupLog', project.id));
+			if (!active) {
+				const actions = append(setup, $('.studio-start-project-actions'));
+				append(actions, this.button(text('retry'), 'refresh', 'studio.retryProjectSetup', project.id)).disabled = busy;
+			}
+			this.renderSetupLog(setup, project.id, text, logPositions.get(project.id));
 		}
 		if (!projects.length && !pending.length) {
 			const empty = append(this.content, $('.studio-start-empty'));
@@ -253,7 +314,7 @@ export class StudioStartView extends Disposable {
 		const root = append(this.content, $('.studio-start-current'));
 		for (const project of details) { this.renderProject(root, project, !!platform, text); }
 		this.publishVisibility();
-		if (focusKey) { Array.from(root.querySelectorAll<HTMLElement>('[data-key]')).find(node => node.dataset.key === focusKey)?.focus({ preventScroll: true }); }
+		if (focusKey) { Array.from(this.content.querySelectorAll<HTMLElement>('[data-key]')).find(node => node.dataset.key === focusKey)?.focus({ preventScroll: true }); }
 	}
 
 	private renderProject(root: HTMLElement, project: StudioOverviewProject & { lastOpened?: number }, platform: boolean, text: (key: string) => string): void {
@@ -296,6 +357,7 @@ export class StudioStartView extends Disposable {
 
 	override dispose(): void {
 		this.pruneUsage(new Set());
+		this.setupLogViews.clear();
 		this.service.setVisible(this.id, false);
 		this.element.remove();
 		super.dispose();

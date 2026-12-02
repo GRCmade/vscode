@@ -10,8 +10,8 @@
 	color:var(--vscode-editor-foreground); background:var(--vscode-editor-background);
 	font:13px/1.5 var(--vscode-font-family); letter-spacing:0; user-select:text; overflow-wrap:anywhere;
 }
-.studio-start, .studio-start-setup-error pre { scrollbar-width:thin; scrollbar-color:transparent transparent; }
-.studio-start:hover, .studio-start-setup-error pre:hover { scrollbar-color:var(--vscode-scrollbarSlider-background) transparent; }
+.studio-start, .studio-start-setup-error pre, .studio-start-setup-log { scrollbar-width:thin; scrollbar-color:transparent transparent; }
+.studio-start:hover, .studio-start-setup-error pre:hover, .studio-start-setup-log:hover { scrollbar-color:var(--vscode-scrollbarSlider-background) transparent; }
 .monaco-workbench .studio-start[tabindex]:focus { outline:none; }
 .studio-start-inner { box-sizing:border-box; max-width:1000px; padding:28px 36px 36px; margin:0 auto; }
 .studio-start-heading { margin:0 0 24px; color:var(--vscode-descriptionForeground); font-size:13px; font-weight:600; }
@@ -43,6 +43,15 @@
 .studio-start-setup-error { margin:4px 0; }
 .studio-start-setup-error summary { cursor:pointer; }
 .studio-start-setup-error pre { max-height:160px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
+.studio-start-setup-log-heading { margin:10px 0 4px; font-size:12px; font-weight:600; }
+.studio-start-setup-log {
+	box-sizing:border-box; min-width:0; min-height:7em; max-height:clamp(9em, 56vh, 36em); margin:0; padding:8px 10px;
+	overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; border-radius:4px;
+	background:var(--vscode-textCodeBlock-background,var(--vscode-editor-background));
+	font:var(--vscode-editor-font-size,13px)/1.5 var(--vscode-editor-font-family,monospace);
+}
+.studio-start-setup-log:empty::before { content:attr(data-empty); color:var(--vscode-descriptionForeground); }
+.studio-start .studio-start-setup-log:focus-visible { outline:1px solid var(--vscode-focusBorder); outline-offset:-1px; }
 .studio-start-empty { display:flex; align-items:center; gap:10px; color:var(--vscode-descriptionForeground); }
 @container (max-width:600px) {
 	.studio-start-inner { padding:20px; }

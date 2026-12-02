@@ -279,7 +279,7 @@ export function workbenchInstantiationService(
 	)));
 
 	instantiationService.stub(IProductService, TestProductService);
-	instantiationService.stub(IStudioStartService, { _serviceBrand: undefined, state: undefined, onDidChange: Event.None, setVisible() { } });
+	instantiationService.stub(IStudioStartService, { _serviceBrand: undefined, state: undefined, onDidChange: Event.None, setupLogs: new Map(), onDidChangeSetupLog: Event.None, setVisible() { } });
 	instantiationService.stub(IEditorWorkerService, new TestEditorWorkerService());
 	instantiationService.stub(IWorkingCopyService, disposables.add(new TestWorkingCopyService()));
 	const environmentService = overrides?.environmentService ? overrides.environmentService(instantiationService) : TestEnvironmentService;

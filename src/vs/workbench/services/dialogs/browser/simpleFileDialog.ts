@@ -914,7 +914,9 @@ export class SimpleFileDialog extends Disposable implements ISimpleFileDialog {
 		let stat: IFileStatWithPartialMetadata | undefined;
 		let statDirname: IFileStatWithPartialMetadata | undefined;
 		try {
-			statDirname = await this.fileService.stat(resources.dirname(uri));
+			if (this.requiresTrailing) {
+				statDirname = await this.fileService.stat(resources.dirname(uri));
+			}
 			stat = await this.fileService.stat(uri);
 		} catch (e) {
 			// do nothing
@@ -948,8 +950,7 @@ export class SimpleFileDialog extends Disposable implements ISimpleFileDialog {
 		} else { // open
 			if (!stat) {
 				// For a folder-only picker, offer to create the folder if a writable ancestor exists.
-				if (this.allowFolderSelection && !this.allowFileSelection
-					&& await this.canCreateFolder(uri, statDirname)) {
+				if (this.allowFolderSelection && !this.allowFileSelection && await this.canCreateFolder(uri)) {
 					const message = nls.localize('remoteFileDialog.validateCreateDirectoryOpen', 'The folder {0} does not exist. Would you like to create it?', resources.basename(uri));
 					const shouldCreate = await this.yesNoPrompt(uri, message);
 					if (!shouldCreate) {
@@ -982,8 +983,7 @@ export class SimpleFileDialog extends Disposable implements ISimpleFileDialog {
 		return true;
 	}
 
-	private async canCreateFolder(uri: URI, parentStat?: IFileStatWithPartialMetadata): Promise<boolean> {
-		const immediateParent = resources.dirname(uri);
+	private async canCreateFolder(uri: URI): Promise<boolean> {
 		let candidate = uri;
 		while (true) {
 			const name = resources.basename(candidate);
@@ -997,7 +997,7 @@ export class SimpleFileDialog extends Disposable implements ISimpleFileDialog {
 			}
 
 			try {
-				const stat = parentStat && resources.isEqual(parent, immediateParent) ? parentStat : await this.fileService.stat(parent);
+				const stat = await this.fileService.stat(parent);
 				return stat.isDirectory && !stat.readonly;
 			} catch (e) {
 				if (toFileSystemProviderErrorCode(e instanceof Error ? e : undefined) !== FileSystemProviderErrorCode.FileNotFound) {

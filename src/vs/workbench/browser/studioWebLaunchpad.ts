@@ -7,8 +7,8 @@ import { addDisposableListener } from '../../base/browser/dom.js';
 import { mainWindow } from '../../base/browser/window.js';
 import { mountStudioBotManagement } from './studioBotManagementView.js';
 import { IContextKeyService } from '../../platform/contextkey/common/contextkey.js';
-import { RunOnceScheduler } from '../../base/common/async.js';
-import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
+import { RunOnceScheduler, Throttler } from '../../base/common/async.js';
+import { Disposable, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
 import { Schemas } from '../../base/common/network.js';
 import { basenameOrAuthority } from '../../base/common/resources.js';
 import { URI } from '../../base/common/uri.js';
@@ -83,9 +83,14 @@ export class StudioWebLaunchpad extends Disposable {
 	private readonly settings: StudioLaunchpadSettings;
 	private readonly refreshInbox = this._register(new RunOnceScheduler(() => void this.readInbox(), 160));
 	private readonly refreshNotices = this._register(new RunOnceScheduler(() => void this.readNotices(), 160));
-	private readonly projectRefresh = this._register(new RunOnceScheduler(() => void this.refreshProjects().catch(error => this.notifications.error(error)), 100));
+	private readonly projectReads = this._register(new MutableDisposable<Throttler>());
+	private readonly projectRefresh = this._register(new RunOnceScheduler(() => {
+		const reads = this.projectReads.value ?? (this.projectReads.value = new Throttler());
+		void reads.queue(() => this.refreshProjects()).catch(error => { if (reads === this.projectReads.value) { this.notifications.error(error); } });
+	}, 100));
 	private readonly builtinRefresh = this._register(new RunOnceScheduler(() => void this.refreshBuiltins(), 100));
 	private builtinReading = false;
+	private builtinSettled = false;
 	private account?: LaunchpadAccount;
 	private accountRevision = 0;
 	private inbox?: LaunchpadInbox;
@@ -221,7 +226,7 @@ export class StudioWebLaunchpad extends Disposable {
 			this.view.element.remove();
 		}));
 
-		const changed = () => { ++this.revision; this.projectRefresh.schedule(); };
+		const changed = () => { ++this.revision; this.projectRefresh.schedule(this.projects ? undefined : 0); };
 		const visible = () => {
 			const isVisible = !document.hidden && !this.view.element.hidden;
 			const activation = start.setVisible('launchpad', isVisible);
@@ -285,7 +290,13 @@ export class StudioWebLaunchpad extends Disposable {
 		this._register(toDisposable(() => mainWindow.clearInterval(activityPoll)));
 
 		this._register(workspaces.onDidChangeRecentlyOpened(changed));
-		this._register(start.onDidChange(changed));
+		let projectState: string | undefined;
+		const changedProjects = () => {
+			const state = start.state;
+			const key = JSON.stringify([state?.platform, state?.workspaceOwner, state?.workspaceRestoring, state?.recent]);
+			if (key !== projectState) { projectState = key; changed(); }
+		};
+		this._register(start.onDidChange(changedProjects));
 		this._register(addDisposableListener(mainWindow, 'focus', () => { changed(); this.refreshProfile(); }));
 		this._register(addDisposableListener(document, 'visibilitychange', () => this.scheduleBuiltins()));
 		this._register(start.onDidChange(() => { if (!this.builtinProjects) { this.scheduleBuiltins(); } }));
@@ -293,7 +304,7 @@ export class StudioWebLaunchpad extends Disposable {
 		updatePlatform();
 		visible();
 		this.scheduleBuiltins();
-		changed();
+		changedProjects();
 	}
 
 	private setAccount(state?: LaunchpadMenuAccount): void {
@@ -301,11 +312,13 @@ export class StudioWebLaunchpad extends Disposable {
 			scopeKey: state.scopeKey, workspaceOwner: state.workspaceOwner, storeScopeKey: state.storeScopeKey, statusLabel: state.statusLabel, signedIn: state.status === 'authenticated' };
 		const changed = this.account?.signedIn !== account?.signedIn || this.account?.scopeKey !== account?.scopeKey;
 		if (this.account?.workspaceOwner !== account?.workspaceOwner) {
+			this.projectReads.clear(); // A slow old host read must not block the next account.
 			++this.projectScopeRevision;
-			++this.revision; this.projects = undefined; this.recent.clear(); this.projectRefresh.schedule();
+			++this.revision; this.projects = undefined; this.recent.clear(); this.projectRefresh.schedule(0);
 			this.libraryExtras = undefined;
 			this.missingProjects.clear();
 			this.builtinProjects = undefined;
+			this.builtinSettled = false;
 			this.builtinRefresh.cancel();
 		}
 		this.account = account;
@@ -406,13 +419,23 @@ export class StudioWebLaunchpad extends Disposable {
 		});
 		const extras = state?.platform && this.commands.executeCommand<LibraryExtras>('studio.listLibraryExtraProjects', hostUris, owner ?? null).catch(() => undefined);
 		for (const project of projects.values()) {
-			if (!owner && project.kind === 'folder' && (!this.projects || !project.artwork)) {
+			if (state && project.kind === 'folder' && !project.artwork && !project.projectType && !project.distribution) {
 				uninspected.set(URI.parse(project.uri).with({ scheme: Schemas.file, authority: '' }).toString(), project);
 			}
 		}
+		// Resolve missing declarations alongside visibility/alias checks, not after the whole catalogue.
+		const detection = uninspected.size ? this.commands.executeCommand<(LaunchpadProjectMetadata & { uri: string })[]>('studio.internalDetectProjectTypes', [...uninspected.keys()]).catch(() => undefined) : undefined;
 		const result = extras ? await extras : undefined;
 		if (!current()) { return; }
 		const managed = state?.platform ? result ?? this.libraryExtras : undefined;
+		if (state?.platform && !managed) {
+			// Never render a generated workspace as an ordinary project while its owning catalogue is unavailable.
+			for (const [key, project] of projects) {
+				if (project.kind === 'workspace' && /\/(?:folder-bots|globalStorage\/studio\.studio-workstation)\//i.test(URI.parse(key).path)) {
+					projects.delete(key); recent.delete(key);
+				}
+			}
+		}
 		for (const raw of managed?.hiddenUris ?? []) {
 			const uri = this.hostUri(URI.parse(raw))?.toString();
 			if (uri) { projects.delete(uri); recent.delete(uri); }
@@ -424,22 +447,41 @@ export class StudioWebLaunchpad extends Disposable {
 				projects.set(uri.toString(), { ...project, uri: uri.toString(), parentUri: parent.toString() });
 			}
 		}
-		if (state && uninspected.size) {
-			const detected = await this.commands.executeCommand<(LaunchpadProjectMetadata & { uri: string })[]>('studio.internalDetectProjectTypes', [...uninspected.keys()]).catch(() => undefined);
+		const publish = (rows: LaunchpadProject[]) => {
+			this.libraryExtras = managed;
+			this.recent = recent;
+			this.projectOwner = owner;
+			this.projects = rows;
+			this.paint();
+		};
+		if (detection) {
+			const pending = new Set([...uninspected.values()].filter(p => projects.get(p.uri) === p));
+			const known = [...projects.values()].filter(p => !pending.has(p));
+			if (known.length && !this.projects?.length) { publish(known); }
+			const detected = await detection;
 			if (!current()) { return; }
 			for (const { uri, projectName, ...metadata } of detected ?? []) {
 				const project = uninspected.get(uri);
-				if (project && projects.get(project.uri) === project) {
+				if (project && projects.get(project.uri) === project && (metadata.artwork || metadata.projectType || metadata.distribution)) {
 					projects.set(project.uri, { ...project, ...metadata, name: projectName ?? project.name });
 				}
 			}
+			const previous = new Map(this.projects?.map(p => [p.uri, p]));
+			let incomplete = false;
+			for (const project of pending) {
+				if (projects.get(project.uri) !== project) { continue; }
+				incomplete = true;
+				const saved = previous.get(project.uri);
+				if (saved) { projects.set(project.uri, saved); } else { projects.delete(project.uri); }
+			}
+			if (incomplete && !document.hidden) { this.projectRefresh.schedule(5000); }
+			if (!projects.size && pending.size) {
+				// No declaration was readable: don't replace the pending shelf with an authoritative empty state.
+				this.projects = undefined; this.paint(); return;
+			}
 		}
 		for (const key of this.missingProjects) { if (!projects.has(key)) { this.missingProjects.delete(key); } }
-		this.libraryExtras = managed;
-		this.recent = recent;
-		this.projectOwner = owner;
-		this.projects = [...projects.values()];
-		this.paint();
+		publish([...projects.values()]);
 	}
 
 	private scheduleBuiltins(): void {
@@ -452,14 +494,16 @@ export class StudioWebLaunchpad extends Disposable {
 		this.builtinReading = true;
 		try {
 			const result = await this.commands.executeCommand<{ projects: LaunchpadProject[]; pending?: boolean }>('studio.internalListBuiltinProjects');
-			if (this._store.isDisposed || owner !== this.account?.workspaceOwner || !this.projectScopeReady() || !result) { return; }
+			if (this._store.isDisposed || owner !== this.account?.workspaceOwner || !this.projectScopeReady()) { return; }
+			this.builtinSettled = !result?.pending;
+			if (!result) { this.paint(); return; }
 			this.builtinProjects = result.projects.flatMap(project => {
 				const uri = this.hostUri(URI.parse(project.uri));
 				return uri && project.kind === 'folder' && project.distribution === 'release' ? [{ ...project, uri: uri.toString(), builtin: true as const }] : [];
 			});
 			this.paint();
 			if (result.pending && !document.hidden) { this.builtinRefresh.schedule(1500); }
-		} catch { /* An inactive or changing extension host will publish its scope again. */ }
+		} catch { if (!this._store.isDisposed && owner === this.account?.workspaceOwner) { this.builtinSettled = true; this.paint(); } }
 		finally {
 			this.builtinReading = false;
 			if (!this._store.isDisposed && owner !== this.account?.workspaceOwner) { this.scheduleBuiltins(); }
@@ -472,7 +516,7 @@ export class StudioWebLaunchpad extends Disposable {
 		const builtins = new Set(this.builtinProjects?.map(project => project.uri));
 		this.view.update({ windows: [], recent: recent?.filter(project => !builtins.has(project.uri)).map(project =>
 			this.missingProjects.has(project.uri) ? { ...project, missing: true } : project) ?? [], builtinProjects: this.builtinProjects,
-			libraryLoading: recent === undefined,
+			libraryLoading: recent === undefined || !!state && !recent.length && !this.builtinProjects?.length && !this.builtinSettled,
 			platform: !!state?.platform, account: this.account, inbox: this.inbox, canCreate: !!state?.canCreate && !state.busy,
 			notices: this.notices.list(), notificationUnread: this.socialUnread || this.notices.hasUnread(), dismissedSocialNoticeIds: this.notices.dismissedSocialNoticeIds });
 	}

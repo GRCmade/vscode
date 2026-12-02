@@ -6,9 +6,9 @@
 import { DataTransfers } from '../../base/browser/dnd.js';
 import { addDisposableListener, DragAndDropObserver } from '../../base/browser/dom.js';
 import { mainWindow } from '../../base/browser/window.js';
-import { RunOnceScheduler, Throttler } from '../../base/common/async.js';
+import { raceTimeout, RunOnceScheduler, Throttler } from '../../base/common/async.js';
 import { mountStudioBotManagement } from '../browser/studioBotManagementView.js';
-import { Event } from '../../base/common/event.js';
+import { Emitter, Event } from '../../base/common/event.js';
 import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
 import { ResourceSet } from '../../base/common/map.js';
 import { Schemas } from '../../base/common/network.js';
@@ -50,6 +50,7 @@ import type { StudioNotificationInbox } from '../browser/studioNotificationInbox
 import { IWebviewViewService } from '../contrib/webviewView/browser/webviewViewService.js';
 import { IWorkbenchLayoutService, Parts } from '../services/layout/browser/layoutService.js';
 import { removeStudioLaunchpadSplash } from './studioLaunchpadSplash.js';
+import { type LibraryPreviewScope, type LibrarySnapshot, StudioLibrarySnapshot, validPreviewScope } from './studioLibrarySnapshot.js';
 import { LaunchpadInbox, LaunchpadProject, LaunchpadState, StudioLaunchpadView } from '../browser/studioLaunchpadView.js';
 import { LaunchpadApp, LaunchpadAppView, StudioChatWindow } from './studioChatWindow.js';
 import { InboxAction, LaunchpadDirectory, LaunchpadMenuAccount, SocialResult, StudioNotice, studioNoticeTitle } from '../browser/studioLaunchpadProfile.js';
@@ -74,6 +75,17 @@ export class StudioLaunchpad extends Disposable {
 	private recent: LaunchpadProject[] = [];
 	private startVisibilitySettled = false;
 	private hasProjectSnapshot = false;
+	private readonly cache: StudioLibrarySnapshot;
+	private previewScope?: LibraryPreviewScope;
+	private blockedOwner?: string;
+	private preview?: LibrarySnapshot;
+	private presentedPreview?: LibrarySnapshot;
+	private previewEpoch = 0;
+	private readonly scopeChange = this._register(new Emitter<void>());
+	private readonly previewOpens = new Set<string>();
+	private builtinPending = true;
+	private readonly saveLibrary = this._register(new RunOnceScheduler(() => this.rememberLibrary(), 150));
+	private latestLibrary?: { scope: LibraryPreviewScope; data: LibrarySnapshot };
 	private managedWorkspaceUris = new Set<string>();
 	private builtinWorkspaceUris = new Set<string>();
 	private readonly savedProjects = new Map<string, LaunchpadProjectMetadata & { name?: string; lastOpened?: number }>();
@@ -132,6 +144,8 @@ export class StudioLaunchpad extends Disposable {
 		@IQuickInputService quickInput: IQuickInputService,
 	) {
 		super();
+		this.cache = new StudioLibrarySnapshot(storage);
+		this._register(storage.onWillSaveState(() => this.rememberLibrary()));
 		this.chat = this._register(new StudioChatWindow(auxiliaryWindows, webviews, opener, native, contextMenu,
 			(conversation, user) => this.openInbox(conversation, user).catch(error => { notifications.error(error); return false; }),
 			(key, link, isCurrent) => this.openProjectLink(key, link, isCurrent)));
@@ -156,8 +170,9 @@ export class StudioLaunchpad extends Disposable {
 			workspace: () => run(dialogs.pickWorkspaceAndOpen({ forceNewWindow: true })),
 			create: () => run(commands.executeCommand('studio.createProject')),
 			importProjects: () => run(this.pickProjectsToImport()),
-			project: (project, entryId) => run(entryId === undefined && project.windowId !== undefined ? this.switchToProjectWindow(project) : this.openProject(project, entryId)),
-			runProject: (project, entryId) => run(this.openProject(project, entryId)),
+			project: (project, entryId) => { if (!this.previewOpens.has(`${this.previewEpoch}:${project.uri}`)) { run(entryId === undefined && project.windowId !== undefined ? this.switchToProjectWindow(project) : this.openProject(project, entryId)); } },
+			openPreview: project => this.openPreviewProject(project).catch(error => { notifications.error(error); }),
+			runProject: (project, entryId) => { if (!this.previewOpens.has(`${this.previewEpoch}:${project.uri}`)) { run(this.openProject(project, entryId)); } },
 			mountBotManagement: (kind, project, entryId, modal) => mountStudioBotManagement(kind, { uri: project.uri, projectId: project.projectId, entryId, owner: this.account?.workspaceOwner ?? null }, modal, webviews, webviewViews, contextKeys),
 			openBotCredentials: (project, entryId) => {
 				if (project.uri.startsWith('file:')) { run(commands.executeCommand('studio.internalOpenBotCredentials', { uri: project.uri, projectId: project.projectId, entryId }, this.account?.workspaceOwner ?? null)); }
@@ -310,8 +325,30 @@ export class StudioLaunchpad extends Disposable {
 		};
 		ipcRenderer.on('vscode:studioTrayNotificationAction', onTrayNotificationAction);
 		this._register(toDisposable(() => ipcRenderer.removeListener('vscode:studioTrayNotificationAction', onTrayNotificationAction)));
-		let platform = false, accountRevision = 0;
+		let platform: boolean | undefined, accountRevision = 0, hintRevision = 0;
+		const setPreview = (hint?: LibraryPreviewScope | null, repaint = true) => {
+			if (this._store.isDisposed) { return; }
+			const scope = validPreviewScope(hint) ? hint : undefined;
+			if (scope?.key !== this.previewScope?.key) {
+				++this.previewEpoch;
+				this.blockedOwner = scope ? undefined : this.previewScope?.owner;
+				this.latestLibrary = undefined;
+				this.preview = scope && this.cache.read(scope);
+			}
+			this.previewScope = scope;
+			if (repaint) { this.paint(); }
+		};
+		this._register(CommandsRegistry.registerCommand('studio.internalSetLibraryPreviewScope', (_accessor, hint?: LibraryPreviewScope) => { ++hintRevision; setPreview(hint); }));
+		const initialHint = hintRevision;
+		void commands.executeCommand<LibraryPreviewScope>('studio.internalGetLibraryPreviewScope').then(hint => {
+			if (initialHint === hintRevision) { setPreview(hint); }
+		}, () => undefined);
 		const setAccount = (state?: LaunchpadMenuAccount) => {
+			// A real account transition wins even if a previous local-session read is in flight.
+			if (state && this.previewScope && ((state.scopeKey && state.scopeKey !== this.previewScope.owner) ||
+				(state.status === 'expired' || state.status === 'signed-out' && (!this.start.state?.workspaceRestoring || this.account?.signedIn)) && this.previewScope.owner !== 'local')) {
+				++hintRevision; setPreview(undefined, false);
+			}
 			const workspaceChanged = state?.workspaceOwner !== this.account?.workspaceOwner;
 			const scopeChanged = state?.scopeKey !== this.account?.scopeKey || (state?.status === 'authenticated') !== !!this.account?.signedIn;
 			if (scopeChanged) {
@@ -326,8 +363,9 @@ export class StudioLaunchpad extends Disposable {
 				scopeKey: state.scopeKey, workspaceOwner: state.workspaceOwner, storeScopeKey: state.storeScopeKey, statusLabel: state.statusLabel, signedIn: state.status === 'authenticated' };
 			if (workspaceChanged) {
 				++this.windowRevision; ++this.libraryCategoryRevision; this.hasProjectSnapshot = false;
-				this.recent = []; this.libraryExtras = undefined; this.missing.clear(); this.savedProjects.clear();
+				this.recent = []; this.libraryExtras = undefined; this.builtinProjects = undefined; this.builtinPending = true; this.missing.clear(); this.savedProjects.clear();
 				this.refreshProjects.schedule();
+				this.refreshBuiltins.schedule();
 			}
 			if (scopeChanged) {
 				this.scheduleLibraryCategory();
@@ -337,7 +375,7 @@ export class StudioLaunchpad extends Disposable {
 			}
 		};
 		this._register(commands.onDidExecuteCommand(({ commandId, args }) => {
-			if (commandId === 'studio.internalUpdateAccountMenuState' && platform) {
+			if (commandId === 'studio.internalUpdateAccountMenuState' && platform !== undefined) {
 				++accountRevision;
 				setAccount(args[0] as LaunchpadMenuAccount);
 				this.paint();
@@ -346,15 +384,13 @@ export class StudioLaunchpad extends Disposable {
 		const updateStart = () => {
 			if (start.state && !this.builtinProjects && !this.refreshBuiltins.isScheduled()) { this.refreshBuiltins.schedule(); }
 			this.scheduleLibraryCategory();
-			if (platform !== !!start.state?.platform) {
+			if (start.state && platform !== !!start.state.platform) {
 				platform = !!start.state?.platform;
 				const revision = ++accountRevision;
 				setAccount();
-				if (platform) {
-					void commands.executeCommand<LaunchpadMenuAccount>('studio.internalGetAccountMenuState').then(state => {
-						if (revision === accountRevision && !this._store.isDisposed) { setAccount(state); this.paint(); }
-					}, () => undefined);
-				}
+				void commands.executeCommand<LaunchpadMenuAccount>('studio.internalGetAccountMenuState').then(state => {
+					if (revision === accountRevision && !this._store.isDisposed) { setAccount(state); this.paint(); }
+				}, () => undefined);
 				this.refreshInbox.schedule();
 			}
 			this.paint();
@@ -399,6 +435,54 @@ export class StudioLaunchpad extends Disposable {
 		updateStart();
 		removeStudioLaunchpadSplash(mainWindow.document);
 		run(this.readProjects());
+	}
+
+	private rememberLibrary(): void {
+		const latest = this.latestLibrary;
+		this.latestLibrary = undefined;
+		if (latest && latest.scope.key === this.previewScope?.key) {
+			this.cache.write(latest.scope, latest.data.recent, latest.data.builtins);
+			this.preview = this.cache.read(latest.scope);
+		}
+	}
+
+	override dispose(): void {
+		++this.previewEpoch; this.scopeChange.fire(); this.rememberLibrary();
+		super.dispose();
+	}
+
+	private async openPreviewProject(card: LaunchpadProject): Promise<void> {
+		const scope = this.previewScope, epoch = this.previewEpoch;
+		if (!validPreviewScope(scope) || !this.presentedPreview || ![...this.presentedPreview.recent, ...this.presentedPreview.builtins].includes(card)) { return; }
+		const current = () => epoch === this.previewEpoch && !this._store.isDisposed && validPreviewScope(this.previewScope);
+		const ready = () => this.projectScopeReady() && this.account?.workspaceOwner === scope.owner;
+		const key = `${epoch}:${card.uri}`;
+		if (this.previewOpens.has(key)) { return; }
+		this.previewOpens.add(key);
+		try {
+			// Wait only for verified identity, never for the all-project or native-window scan.
+			const settled = () => ready() || !current() || this.projectScopeReady() && !!this.account?.workspaceOwner;
+			if (!settled()) {
+				const wait = Event.toPromise(Event.filter(this.scopeChange.event, settled));
+				await raceTimeout(wait, 30_000, () => wait.cancel());
+			}
+			if (!current()) { return; }
+			if (!ready()) { throw new Error(this.language.startsWith('zh') ? '暂时无法确认项目所属账号，请稍后重试。' : 'Could not verify the project account. Try again shortly.'); }
+			if (card.managed) { await this.openProject(card, undefined, undefined, current); return; }
+			if (card.kind === 'workspace') {
+				const uri = URI.parse(card.uri), roots = await this.readManagedWorkspaceRoots();
+				if (!current() || !ready() || roots.some(root => extUriBiasedIgnorePathCase.isEqualOrParent(uri, root))) { return; }
+			}
+			const project = await this.commands.executeCommand<LaunchpadProject | null | undefined>('studio.internalResolveLibraryPreviewProject', scope.owner, card.uri, !!card.builtin);
+			if (!current() || !ready()) { return; }
+			if (project?.uri === card.uri) { await this.openProject(project, undefined, undefined, current); }
+			else if (project === null && this.preview) {
+				this.preview = { recent: this.preview.recent.filter(p => p.uri !== card.uri), builtins: this.preview.builtins.filter(p => p.uri !== card.uri) };
+				this.latestLibrary = undefined;
+				this.cache.write(scope, this.preview.recent, this.preview.builtins);
+				this.paint(); this.refreshProjects.schedule();
+			}
+		} finally { this.previewOpens.delete(key); }
 	}
 
 	private showHome(): void {
@@ -526,16 +610,16 @@ export class StudioLaunchpad extends Disposable {
 		}
 	}
 
-	private async openProject(project: LaunchpadProject, entryId?: string, conversationId?: string): Promise<void> {
-		if (!this.projectScopeReady()) { return; }
+	private async openProject(project: LaunchpadProject, entryId?: string, conversationId?: string, current = () => true): Promise<void> {
+		if (!current() || !this.projectScopeReady()) { return; }
 		const owner = this.account?.workspaceOwner;
 		if (project.builtin) {
-			await this.openBuiltinProject(project, entryId);
+			await this.openBuiltinProject(project, entryId, current);
 			return;
 		}
 		if (project.managed) {
-			const result = await this.commands.executeCommand<{ workspace?: string } | undefined>('studio.runFolderBotAction', project.uri, 'open-folder-bot');
-			if (result?.workspace && owner === this.account?.workspaceOwner && this.projectScopeReady()) { await this.openManagedWorkspace(result.workspace); }
+			const result = await this.commands.executeCommand<{ workspace?: string } | undefined>('studio.runFolderBotAction', project.uri, 'open-folder-bot', owner);
+			if (current() && result?.workspace && owner === this.account?.workspaceOwner && this.projectScopeReady()) { await this.openManagedWorkspace(result.workspace, undefined, current); }
 			return;
 		}
 		const uri = URI.parse(project.uri);
@@ -543,8 +627,8 @@ export class StudioLaunchpad extends Disposable {
 			let present: boolean;
 			try { const stat = await this.files.stat(uri); present = project.kind === 'folder' ? stat.isDirectory : stat.isFile; }
 			catch (error) { if (!(error instanceof Error) || toFileOperationResult(error) !== FileOperationResult.FILE_NOT_FOUND) { throw error; } present = false; }
-			if (owner !== this.account?.workspaceOwner) { return; }
-			if (!present) { await this.locateProject(project); return; }
+			if (!current() || owner !== this.account?.workspaceOwner) { return; }
+			if (!present) { await this.locateProject(project, current); return; }
 		}
 		let distribution = project.distribution;
 		if (!conversationId && !distribution && !project.artwork && project.kind === 'folder') {
@@ -552,11 +636,11 @@ export class StudioLaunchpad extends Disposable {
 			const [metadata] = await this.commands.executeCommand<LaunchpadProjectMetadata[]>('studio.internalDetectProjectTypes', [project.uri]).catch(() => []) ?? [];
 			distribution = metadata?.distribution;
 		}
-		if (this._store.isDisposed || owner !== this.account?.workspaceOwner || !this.projectScopeReady()) { return; }
+		if (!current() || this._store.isDisposed || owner !== this.account?.workspaceOwner || !this.projectScopeReady()) { return; }
 		const runEntry = project.kind === 'folder' && (!!distribution || entryId !== undefined || !!conversationId);
 		if (!runEntry) {
 			if (await this.native.focusStudioProjectWindow(uri, owner, project.windowId)) { return; }
-			if (this._store.isDisposed || owner !== this.account?.workspaceOwner || !this.projectScopeReady()) { return; }
+			if (!current() || this._store.isDisposed || owner !== this.account?.workspaceOwner || !this.projectScopeReady()) { return; }
 		}
 		this.missing.delete(project.uri);
 		await this.native.openWindow([project.kind === 'workspace' ? { workspaceUri: uri } : { folderUri: uri }], {
@@ -564,7 +648,7 @@ export class StudioLaunchpad extends Disposable {
 		});
 	}
 
-	private async openBuiltinProject(project: LaunchpadProject, entryId?: string): Promise<void> {
+	private async openBuiltinProject(project: LaunchpadProject, entryId?: string, current = () => true): Promise<void> {
 		if (this.openingBuiltins.has(project.uri)) { return; }
 		this.openingBuiltins.add(project.uri);
 		const owner = this.account?.workspaceOwner;
@@ -573,15 +657,15 @@ export class StudioLaunchpad extends Disposable {
 			const read = (name: string) => this.files.readFile(URI.joinPath(uri, name), { limits: { size: 2_000_000 } }).then(file => file.value.toString());
 			const release = await Promise.all([read('steamharness.json'), read('steamharness.release.json')])
 				.then(([declaration, manifest]) => parseStudioReleaseProject(project.uri, declaration, manifest, this.language), () => undefined);
-			if (this._store.isDisposed || owner !== this.account?.workspaceOwner || !this.projectScopeReady()) { return; }
+			if (!current() || this._store.isDisposed || owner !== this.account?.workspaceOwner || !this.projectScopeReady()) { return; }
 			if (!release) { throw new Error(this.language.startsWith('zh') ? '内置项目的发行文件不可用，请重新构建或修复 Studio。' : 'The built-in project release is unavailable. Rebuild or repair Studio.'); }
 			if (entryId === undefined && await this.native.focusStudioProjectWindow(uri, owner)) { return; }
-			if (this._store.isDisposed || owner !== this.account?.workspaceOwner || !this.projectScopeReady()) { return; }
+			if (!current() || this._store.isDisposed || owner !== this.account?.workspaceOwner || !this.projectScopeReady()) { return; }
 			await this.native.openWindow([{ folderUri: uri }], { forceNewWindow: true, noRecentEntry: true, studioProjectEntry: { entryId } });
 		} finally { this.openingBuiltins.delete(project.uri); }
 	}
 
-	private async openManagedWorkspace(value: string, conversationId?: string): Promise<void> {
+	private async openManagedWorkspace(value: string, conversationId?: string, current = () => true): Promise<void> {
 		const uri = URI.parse(value);
 		if (uri.scheme !== 'file' || uri.query || uri.fragment || !uri.path.endsWith('.code-workspace') || this.openingManaged.has(value)) { return; }
 		this.openingManaged.add(value);
@@ -592,7 +676,7 @@ export class StudioLaunchpad extends Disposable {
 				return;
 			}
 			if (!this.projectScopeReady() || await this.native.focusStudioProjectWindow(uri, owner)) { return; }
-			if (this._store.isDisposed || owner !== this.account?.workspaceOwner || !this.projectScopeReady()) { return; }
+			if (!current() || this._store.isDisposed || owner !== this.account?.workspaceOwner || !this.projectScopeReady()) { return; }
 			await this.native.openWindow([{ workspaceUri: uri }], { forceNewWindow: true });
 		} finally { this.openingManaged.delete(value); }
 	}
@@ -613,22 +697,22 @@ export class StudioLaunchpad extends Disposable {
 		else { await this.workspaces.removeRecentlyOpened([URI.parse(uri)]); }
 	}
 
-	private async locateProject(project: LaunchpadProject): Promise<void> {
+	private async locateProject(project: LaunchpadProject, current = () => true): Promise<void> {
 		const owner = this.account?.workspaceOwner;
 		const zh = this.language.startsWith('zh');
 		this.missing.add(project.uri); this.paint();
 		const { response } = await this.native.showMessageBox({ type: 'warning', message: zh ? '找不到项目' : 'Project not found', detail: project.path,
 			buttons: zh ? ['重新定位…', '移除打开记录…', '取消'] : ['Locate…', 'Remove record…', 'Cancel'], cancelId: 2, noLink: true });
-		if (owner !== this.account?.workspaceOwner) { return; }
+		if (!current() || owner !== this.account?.workspaceOwner) { return; }
 		if (response === 1) { await this.removeProject(project); return; }
 		if (response !== 0) { return; }
 		const folder = project.kind === 'folder';
 		const [uri] = await this.dialogs.showOpenDialog({ title: zh ? '重新定位项目' : 'Locate project', canSelectFolders: folder, canSelectFiles: !folder,
 			canSelectMany: false, filters: folder ? undefined : [{ name: zh ? '工作区' : 'Workspace', extensions: ['code-workspace'] }] }) ?? [];
-		if (!uri || owner !== this.account?.workspaceOwner) { return; }
+		if (!current() || !uri || owner !== this.account?.workspaceOwner) { return; }
 		await this.native.openWindow([folder ? { folderUri: uri } : { workspaceUri: uri }], { forceNewWindow: true, noRecentEntry: !!owner });
 		this.missing.delete(project.uri);
-		if (owner === this.account?.workspaceOwner && uri.toString() !== project.uri) { await this.removeHistory(project.uri, owner); }
+		if (current() && owner === this.account?.workspaceOwner && uri.toString() !== project.uri) { await this.removeHistory(project.uri, owner); }
 	}
 
 	private async readManagedWorkspaceRoots(): Promise<URI[]> {
@@ -704,11 +788,14 @@ export class StudioLaunchpad extends Disposable {
 
 	private async readBuiltins(): Promise<void> {
 		await this.builtinReads.queue(async () => {
+			const owner = this.account?.workspaceOwner, epoch = this.previewEpoch;
 			const result = await this.commands.executeCommand<BuiltinLibrary | undefined>('studio.internalListBuiltinProjects').catch(() => undefined);
-			if (!result || this._store.isDisposed) { return; }
+			if (!result || this._store.isDisposed || owner !== this.account?.workspaceOwner || epoch !== this.previewEpoch) { return; }
+			const pendingChanged = this.builtinPending !== !!result.pending;
+			this.builtinPending = !!result.pending;
 			const projects = result.projects.filter(p => p.kind === 'folder' && p.distribution === 'release' && p.uri.startsWith('file:'))
 				.map(p => ({ ...p, builtin: true as const }));
-			if (JSON.stringify(projects) !== JSON.stringify(this.builtinProjects)) { this.builtinProjects = projects; this.paint(); }
+			if (pendingChanged || JSON.stringify(projects) !== JSON.stringify(this.builtinProjects)) { this.builtinProjects = projects; this.paint(); }
 			if (result.pending && !document.hidden) { this.refreshBuiltins.schedule(1500); }
 		});
 	}
@@ -718,7 +805,7 @@ export class StudioLaunchpad extends Disposable {
 		const history = this.projectHistory();
 		const windows = this.windows.filter(window => window.studioWorkspaceOwner === this.account?.workspaceOwner);
 		const folders = [...new Set([...history, ...windows].filter(p => p.kind === 'folder' && p.uri.startsWith('file:')).map(p => p.uri))];
-		const extra = await this.commands.executeCommand<LibraryExtras>('studio.listLibraryExtraProjects', folders).catch(() => undefined);
+		const extra = await this.commands.executeCommand<LibraryExtras>('studio.listLibraryExtraProjects', folders, this.account?.workspaceOwner).catch(() => undefined);
 		if (revision !== this.libraryCategoryRevision) { return; }
 		if (extra && JSON.stringify(extra) !== JSON.stringify(this.libraryExtras)) { this.libraryExtras = extra; this.paint(); }
 		if (!this.account?.signedIn) { return; }
@@ -852,7 +939,9 @@ export class StudioLaunchpad extends Disposable {
 		const state = this.start.state;
 		const owner = this.account?.workspaceOwner;
 		const historyRows = this.projectHistory();
-		const loading = !this.projectScopeReady() || !owner && !this.hasProjectSnapshot;
+		const scope = this.previewScope;
+		const wrongScope = scope ? owner !== scope.owner || !validPreviewScope(scope) : !!this.blockedOwner && this.blockedOwner === owner;
+		const loading = wrongScope || !this.projectScopeReady() || !owner && !this.hasProjectSnapshot;
 		const windows = loading ? [] : this.windows.filter(window => window.studioWorkspaceOwner === owner);
 		const projects = this.libraryExtras?.projects ?? [];
 		const extra = new Map(projects.map(project => [project.uri, project]));
@@ -880,10 +969,22 @@ export class StudioLaunchpad extends Disposable {
 		const history = new Map(historyRows.filter(visible).map(row => [row.uri, row]));
 		for (const row of projects) { if (!history.has(row.uri)) { history.set(row.uri, row); } }
 		const builtinProjects = this.builtinProjects?.map(row => ({ ...row, windowId: live.get(row.uri)?.windowId }));
-		this.view.update({ windows: windows.filter(visible).map(row => enrich(row)), recent: [...history.values()].map(row => enrich(row, live.get(row.uri))), canCreate: !!state?.canCreate && !state.busy,
-			libraryLoading: loading,
+		const recent = [...history.values()].map(row => enrich(row, live.get(row.uri)));
+		const cached = validPreviewScope(scope) ? this.preview : undefined;
+		// Don't replace a known Bot with a generic folder between history and the declaration scan.
+		const pendingTypes = new Set(recent.filter(p => p.kind === 'folder' && !p.artwork && !p.projectType && !p.distribution).map(p => p.uri));
+		const preview = cached && (loading || !this.hasProjectSnapshot || this.builtinPending && cached.builtins.length > 0 ||
+			cached.recent.some(p => (p.projectType || p.distribution) && pendingTypes.has(p.uri) || p.managed && state?.platform && !this.libraryExtras)) ? cached : undefined;
+		this.presentedPreview = preview;
+		if (scope && !loading && !preview && this.hasProjectSnapshot) {
+			this.latestLibrary = { scope, data: { recent, builtins: builtinProjects ?? [] } };
+			this.saveLibrary.schedule();
+		}
+		this.view.update({ windows: preview || loading ? [] : windows.filter(visible).map(row => enrich(row)), recent: preview?.recent ?? (loading ? [] : recent), canCreate: !!state?.canCreate && !state.busy,
+			libraryLoading: loading && !preview, libraryPreview: !!preview,
 			platform: !!state?.platform, account: this.account, inbox: this.inbox, notices: this.notices.list(), notificationUnread: this.socialUnread || this.notices.hasUnread(),
 			dismissedSocialNoticeIds: this.notices.dismissedSocialNoticeIds,
-			libraryCategory: this.libraryCategory, builtinProjects });
+			libraryCategory: preview || loading ? undefined : this.libraryCategory, builtinProjects: preview?.builtins ?? (loading ? undefined : builtinProjects) });
+		this.scopeChange.fire();
 	}
 }

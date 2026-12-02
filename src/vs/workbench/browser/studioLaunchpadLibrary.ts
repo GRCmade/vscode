@@ -32,6 +32,7 @@ export interface LibraryActions {
 	create(): void;
 	importProjects(): void;
 	project(p: LaunchpadProject, entryId?: string): void;
+	openPreview?(p: LaunchpadProject): Promise<void>;
 	runProject?(p: LaunchpadProject, entryId?: string): void;
 	canMountBotManagement?(kind: Exclude<ProjectBotAction, 'credentials'>, project: LaunchpadProject): boolean;
 	mountBotManagement?(kind: Exclude<ProjectBotAction, 'credentials'>, project: LaunchpadProject, entryId: string | undefined, modal: LibraryBotModal): void;
@@ -81,6 +82,7 @@ export class LaunchpadLibrary extends Disposable {
 	private signature?: string;
 	private actionScope = '';
 	private actionRevision = 0;
+	private preview = false;
 	private readonly detailActionStates = new Map<DetailActionSource, DetailActionState>();
 	private readonly runningActions = new Set<string>();
 	private updateDetailActions?: () => void;
@@ -142,11 +144,11 @@ export class LaunchpadLibrary extends Disposable {
 		this.element.append(rail, this.shelf);
 	}
 
-	update(recent: LaunchpadProject[], windows: LaunchpadProject[], canCreate: boolean, actionScope: string, category?: LibraryProjectCategory, builtinProjects: LaunchpadProject[] = [], loading = false): void {
-		this.createButton.disabled = loading || !canCreate;
-		this.importButton.disabled = loading;
+	update(recent: LaunchpadProject[], windows: LaunchpadProject[], canCreate: boolean, actionScope: string, category?: LibraryProjectCategory, builtinProjects: LaunchpadProject[] = [], loading = false, preview = false): void {
+		this.createButton.disabled = loading || preview || !canCreate;
+		this.importButton.disabled = loading || preview;
 		const wasLoading = !this.loading.hidden;
-		if (actionScope !== this.actionScope || loading && !wasLoading) {
+		if (preview !== this.preview || actionScope !== this.actionScope || loading && !wasLoading) {
 			++this.actionRevision;
 			this.detailActionStates.clear();
 			this.updateDetailActions = undefined;
@@ -154,6 +156,7 @@ export class LaunchpadLibrary extends Disposable {
 			this.activeProjects.clear();
 		}
 		this.actionScope = actionScope;
+		this.preview = preview;
 		if (wasLoading !== loading) {
 			this.loading.hidden = !loading;
 			if (loading) {
@@ -166,7 +169,7 @@ export class LaunchpadLibrary extends Disposable {
 			} else { this.content.removeAttribute('aria-busy'); }
 		}
 		if (loading) { this.signature = ''; return; }
-		const signature = JSON.stringify([recent, windows, actionScope, category, builtinProjects]); if (signature === this.signature) { return; }
+		const signature = JSON.stringify([recent, windows, actionScope, category, builtinProjects, preview]); if (signature === this.signature) { return; }
 		this.signature = signature; this.history = new Set(recent.map(p => p.uri));
 		this.category = category;
 		this.linkedProjects = new Set(category?.projectUris);
@@ -187,7 +190,11 @@ export class LaunchpadLibrary extends Disposable {
 			}
 		}
 		if (this.pendingSelection && this.projects.has(this.pendingSelection)) { this.show(this.pendingSelection); }
-		else if (this.selected && !this.projects.has(this.selected)) { this.show(); } else { this.render(); }
+		else if (this.selected && !this.projects.has(this.selected)) { this.show(); }
+		else {
+			const rail = this.index.scrollTop, shelf = this.shelf.scrollTop;
+			this.render(); this.index.scrollTop = rail; this.shelf.scrollTop = shelf;
+		}
 	}
 
 	resetFilters(): void {
@@ -216,7 +223,11 @@ export class LaunchpadLibrary extends Disposable {
 			if (revision === this.actionRevision && this.loading.hidden && this.projects.has(p.uri)) { run(); }
 		} });
 		const items: IAction[] = [action('details', t('View details', '查看详情'), () => this.show(p.uri)),
-			action('open', this.actions.openLabel?.(p) ?? openProjectLabel(p, t), () => this.actions.project(p))];
+			action('open', this.preview ? t('Open project', '打开项目') : this.actions.openLabel?.(p) ?? openProjectLabel(p, t), () => this.preview ? this.actions.openPreview?.(p) : this.actions.project(p))];
+		if (this.preview) {
+			this.actions.contextMenu.showContextMenu({ getAnchor: () => point ?? origin, getActions: () => items, autoSelectFirstItem: !point });
+			return;
+		}
 		items.push(new Separator());
 		if (this.actions.reveal && p.uri.startsWith('file:') && !p.missing) { items.push(action('reveal', t('Show in file manager', '在文件管理器中显示'), () => this.actions.reveal?.(p))); }
 		items.push(action('copyPath', t('Copy path', '复制路径'), () => this.actions.copyPath(p)));
@@ -256,7 +267,7 @@ export class LaunchpadLibrary extends Disposable {
 	}
 
 	async refreshActivity(): Promise<void> {
-		if (!this.actions.readActivity || this.readingActivity || !this.projects.size) { return; }
+		if (this.preview || !this.actions.readActivity || this.readingActivity || !this.projects.size) { return; }
 		const projects = this.projects;
 		const scope = this.actionScope;
 		const candidates = [...projects.values()].filter(p => !p.missing && (p.projectId || p.managed))
@@ -453,6 +464,20 @@ export class LaunchpadLibrary extends Disposable {
 		const restoreFocus = () => { if (focus) { Array.from(this.element.querySelectorAll<HTMLElement>('[data-key]')).find(b => b.dataset.key === focus)?.focus({ preventScroll: true }); } };
 		this.updateIndexStatuses();
 		if (selected) {
+			if (this.preview) {
+				this.projectUsage();
+				this.runtimeDependencies = undefined;
+				const open = button(t('Open project', '打开项目'), 'open-in-window', async () => {
+					if (open.disabled) { return; }
+					open.disabled = true; open.setAttribute('aria-busy', 'true');
+					try { await this.actions.openPreview?.(selected); }
+					finally { open.disabled = false; open.removeAttribute('aria-busy'); }
+				}, 'studio-project-action lp-primary');
+				open.dataset.key = 'open:' + selected.uri;
+				this.content.replaceChildren(projectDetails(selected, t, { actions: [open] }));
+				restoreFocus();
+				return;
+			}
 			const canRun = !!selected.distribution && !selected.missing;
 			const runProject = (entryId?: string) => {
 				if (this.actions.runProject) { this.actions.runProject(selected, entryId); }

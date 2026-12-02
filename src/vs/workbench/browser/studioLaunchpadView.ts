@@ -24,6 +24,7 @@ export interface LaunchpadState {
 	dismissedSocialNoticeIds?: ReadonlySet<string>;
 	libraryCategory?: LibraryProjectCategory;
 	libraryLoading?: boolean;
+	libraryPreview?: boolean;
 }
 interface LaunchpadActions extends LibraryActions, StoreActions {
 	open(): void; workspace(): void; settings(): void;
@@ -154,7 +155,7 @@ export class StudioLaunchpadView extends Disposable {
 		const key = event.key.toLowerCase(); if (key !== 'f1' && (!(event.ctrlKey || event.metaKey) || !['p', 'f', 'o'].includes(key) || (event.shiftKey && key !== 'p'))) { return; }
 		event.preventDefault(); event.stopImmediatePropagation(); if (key === 'o') { this.openOptions(this.commandCenter); } else { this.search.show(key === 'f1' || event.shiftKey); }
 	}
-	get canDropProject(): boolean { return !this.element.hidden && !this.state?.libraryLoading && !this.picker.dialog.open && !this.search.isOpen && !this.library.hasBotModal; }
+	get canDropProject(): boolean { return !this.element.hidden && !this.state?.libraryLoading && !this.state?.libraryPreview && !this.picker.dialog.open && !this.search.isOpen && !this.library.hasBotModal; }
 	setProjectDropActive(active: boolean): void { this.drop.hidden = !active; }
 	setVisible(visible: boolean): void {
 		if (!visible) { this.library.closeBotModal(); }
@@ -189,7 +190,7 @@ export class StudioLaunchpadView extends Disposable {
 	showImportedProjects(singleUri?: string): void { this.library.resetFilters(); this.select('library', singleUri); }
 	update(state: LaunchpadState): void {
 		const previous = this.state; this.state = state;
-		if (state.libraryLoading) { this.setProjectDropActive(false); }
+		if (state.libraryLoading || state.libraryPreview) { this.setProjectDropActive(false); }
 		this.consoleButton.hidden = !state.platform;
 		this.accountButton.hidden = !this.profile && !(this.actions.account && state.platform);
 		if (previous?.account?.scopeKey !== state.account?.scopeKey || previous?.account?.signedIn !== state.account?.signedIn) { this.closePicker(); }
@@ -199,7 +200,7 @@ export class StudioLaunchpadView extends Disposable {
 		const preview = notice ? `${notice.title}${notice.detail ? `: ${notice.detail}` : ''}` : '';
 		if (this.noticeContent.textContent !== preview) { this.noticeContent.textContent = this.latestNotice.title = preview; }
 		this.bell.classList.toggle('lp-has-unread', state.notificationUnread);
-		this.library.update(state.recent, state.windows, state.canCreate, state.platform && state.account?.signedIn ? state.account.scopeKey ?? 'signed-in' : '', state.libraryCategory, state.builtinProjects, state.libraryLoading);
+		this.library.update(state.recent, state.windows, state.canCreate, state.platform && state.account?.signedIn ? state.account.scopeKey ?? 'signed-in' : '', state.libraryCategory, state.builtinProjects, state.libraryLoading, state.libraryPreview);
 		this.updateStoreVisibility();
 		this.profile?.update(this.active === 'profile', state.platform, state.account, state.inbox, state.notices, state.notificationUnread, state.dismissedSocialNoticeIds);
 		this.picker.update();

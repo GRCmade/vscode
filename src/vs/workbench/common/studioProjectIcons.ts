@@ -33,6 +33,11 @@ const projectCardGlyphs: Record<string, { background: string; paths: readonly st
 	] },
 });
 
+/** Tile color when the workbench supplies a type's built-in avatar. */
+export function studioProjectCardBackground(projectType: string | undefined): string | undefined {
+	return projectType ? projectCardGlyphs[projectType]?.background : undefined;
+}
+
 /** Self-contained Lucide project glyph as a data URI, shared by native image surfaces. */
 export function studioProjectCardIcon(projectType: string | undefined): string | undefined {
 	const glyph = projectType ? projectCardGlyphs[projectType] : undefined;

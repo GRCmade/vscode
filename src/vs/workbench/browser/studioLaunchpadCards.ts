@@ -6,7 +6,8 @@
 import { encodeBase64 } from '../../base/common/buffer.js';
 import { URI } from '../../base/common/uri.js';
 import type { IFileService } from '../../platform/files/common/files.js';
-import { projectTypeMark, type StudioProjectDetails } from '../browser/studioProjectDetails.js';
+import { studioProjectCardBackground } from '../common/studioProjectIcons.js';
+import { projectMark, projectTypeMark, type StudioProjectDetails } from '../browser/studioProjectDetails.js';
 import { element, icon, picture, type StudioLabel } from '../browser/studioUiElements.js';
 
 export { edition, glyph, projectMark, typeLabel } from '../browser/studioProjectDetails.js';
@@ -14,6 +15,7 @@ export { picture } from '../browser/studioUiElements.js';
 
 export interface LibraryArtwork {
 	cover?: { name: string; mtime: number };
+	accentColor?: string;
 	entries?: string[];
 	files?: string[];
 	entryTypes?: string[];
@@ -56,7 +58,7 @@ export function projectCoverReader(files: IFileService, allowed: (uri: URI) => b
 }
 
 export interface StoreListing {
-	id: string; name: string; description?: string; version?: string; projectType?: string; avatarUrl?: string; images?: string[]; entries?: string[]; entryTypes?: string[];
+	id: string; name: string; description?: string; version?: string; projectType?: string; avatarUrl?: string; accentColor?: string; images?: string[]; entries?: string[]; entryTypes?: string[];
 }
 
 export interface StoreListingDetails extends StoreListing {
@@ -64,7 +66,11 @@ export interface StoreListingDetails extends StoreListing {
 }
 
 export function storeArtwork(p: StoreListing, cover?: string | Promise<string | undefined>): HTMLElement {
-	return artwork(p.id, { entries: p.entries?.length ? p.entries : p.avatarUrl ? [p.avatarUrl] : [], entryTypes: p.entryTypes }, projectTypeMark(p.projectType, icon('extensions')), cover);
+	return artwork({ accentColor: p.accentColor, entries: p.entries?.length ? p.entries : p.avatarUrl ? [p.avatarUrl] : [], entryTypes: p.entryTypes }, projectTypeMark(p.projectType, icon('extensions')), p.projectType, cover);
+}
+
+export function libraryArtwork(p: LaunchpadProject, cover?: Promise<string | undefined>): HTMLElement {
+	return artwork(p.artwork, projectMark(p), p.avatarUrl?.startsWith('data:image/') ? undefined : p.projectType, cover);
 }
 
 export function openProjectLabel(p: LaunchpadProject, t: StudioLabel): string {
@@ -79,20 +85,25 @@ export function openProjectLabel(p: LaunchpadProject, t: StudioLabel): string {
 }
 
 /** Use real entry identities or file names; never fetch a URL supplied by a local manifest. */
-export function artwork(key: string, art: LibraryArtwork | undefined, fallback: HTMLElement, cover?: string | Promise<string | undefined>): HTMLElement {
+function artwork(art: LibraryArtwork | undefined, fallback: HTMLElement, fallbackType: string | undefined, cover?: string | Promise<string | undefined>): HTMLElement {
 	const surface = element('span', 'lp-artwork'); surface.setAttribute('aria-hidden', 'true');
-	let hash = 0; for (const ch of key) { hash = (31 * hash + ch.charCodeAt(0)) | 0; }
-	surface.dataset.ink = String(Math.abs(hash) % 5);
 	const stack = element('span', 'lp-art-stack');
 	const marks = art?.entries?.filter(src => src.startsWith('data:image/')).slice(0, 3).map(src => picture(src));
+	let accent = art?.accentColor;
 	if (marks?.length) { stack.append(...marks); }
-	else if (art?.entryTypes?.length) { stack.append(...art.entryTypes.slice(0, 3).map(type => projectTypeMark(type, icon('extensions')))); }
-	else if (art?.files?.length) {
+	else if (art?.entryTypes?.length) {
+		accent ??= studioProjectCardBackground(art.entryTypes[0]);
+		stack.append(...art.entryTypes.slice(0, 3).map(type => projectTypeMark(type, icon('extensions'))));
+	} else if (art?.files?.length) {
 		for (const filename of art.files.slice(0, 3)) {
 			const sheet = element('span', 'lp-art-file'); sheet.title = filename;
 			sheet.append(icon('file'), element('small', '', (filename.split('.').pop() || filename).slice(0, 6)), element('span', 'lp-file-lines')); stack.append(sheet);
 		}
-	} else { stack.append(fallback); }
+	} else {
+		accent ??= studioProjectCardBackground(fallbackType);
+		stack.append(fallback);
+	}
+	if (typeof accent === 'string' && /^#[\da-f]{6}$/i.test(accent)) { surface.style.setProperty('--lp-art-accent', accent); }
 	surface.append(stack);
 	if (cover) {
 		void Promise.resolve(cover).then(src => {

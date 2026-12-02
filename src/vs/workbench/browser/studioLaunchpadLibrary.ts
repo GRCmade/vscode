@@ -15,7 +15,7 @@ import { studioBotIcon } from '../common/studioProjectIcons.js';
 import { projectDetails, type StudioRuntimeDependencyReader } from './studioProjectDetails.js';
 import { projectBotAction, projectBotManagementLabel, projectDetailActionGroup, projectRuntimeDependencyView, type ProjectBotAction } from './studioProjectDetailsView.js';
 import { projectUsageKey, StudioProjectUsage, type ProjectUsageBridge } from './studioProjectUsage.js';
-import { artwork, edition, LaunchpadProject, openProjectLabel, projectMark, typeLabel } from './studioLaunchpadCards.js';
+import { edition, LaunchpadProject, libraryArtwork, openProjectLabel, projectMark, typeLabel } from './studioLaunchpadCards.js';
 import { button, element, icon, LaunchpadLabel } from './studioLaunchpadPicker.js';
 
 export interface LibraryProjectCategory {
@@ -547,7 +547,7 @@ export class LaunchpadLibrary extends Disposable {
 			for (const p of projects) {
 				const item = element('article', 'lp-library-item');
 				const b = button('', '', () => this.show(p.uri), 'lp-library-card'); b.dataset.key = group + ':' + p.uri; b.title = p.path;
-				const art = artwork(p.uri, p.artwork, projectMark(p), p.artwork?.cover && this.actions.cover(p));
+				const art = libraryArtwork(p, p.artwork?.cover && this.actions.cover(p));
 				const meta = element('span', 'lp-caption'); meta.append(element('strong', 'lp-ellipsis', p.name));
 				const tags = element('span', 'lp-card-tags'); tags.append(element('span', 'lp-edition', edition(p, t)));
 				if (p.projectType) { tags.append(element('small', '', typeLabel(p.projectType, t))); }

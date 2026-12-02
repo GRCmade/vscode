@@ -3,13 +3,15 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { isWeb, isWindows } from '../../../base/common/platform.js';
+import { isWeb, isWindows, language } from '../../../base/common/platform.js';
 import { PolicyCategory } from '../../../base/common/policy.js';
 import { localize } from '../../../nls.js';
 import { ConfigurationScope, Extensions as ConfigurationExtensions, IConfigurationRegistry } from '../../configuration/common/configurationRegistry.js';
 import { Registry } from '../../registry/common/platform.js';
 
 const configurationRegistry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
+const updateModeDescription = language === 'zh-cn' ? "选择何时检查更新。" : localize('studio.updateMode', "Choose when the application checks for updates.");
+const automaticUpdatesDescription = language === 'zh-cn' ? "定期自动检查更新。" : localize('studio.automaticUpdates', "Check for updates automatically and periodically.");
 configurationRegistry.registerConfiguration({
 	id: 'update',
 	order: 15,
@@ -21,20 +23,20 @@ configurationRegistry.registerConfiguration({
 			enum: ['none', 'manual', 'start', 'default'],
 			default: 'default',
 			scope: ConfigurationScope.APPLICATION,
-			description: localize('updateMode', "Configure whether you receive automatic updates. The updates are fetched from a Microsoft online service."),
+			description: updateModeDescription,
 			tags: ['usesOnlineServices'],
 			enumDescriptions: [
 				localize('none', "Disable updates."),
 				localize('manual', "Disable automatic background update checks. Updates will be available if you manually check for updates."),
 				localize('start', "Check for updates only on startup. Disable automatic background update checks."),
-				localize('default', "Enable automatic update checks. Code will check for updates automatically and periodically.")
+				automaticUpdatesDescription
 			],
 			policy: {
 				name: 'UpdateMode',
 				category: PolicyCategory.Update,
 				minimumVersion: '1.67',
 				localization: {
-					description: { key: 'updateMode', value: localize('updateMode', "Configure whether you receive automatic updates. The updates are fetched from a Microsoft online service."), },
+					description: { key: 'studio.updateMode', value: updateModeDescription },
 					enumDescriptions: [
 						{
 							key: 'none',
@@ -49,8 +51,8 @@ configurationRegistry.registerConfiguration({
 							value: localize('start', "Check for updates only on startup. Disable automatic background update checks."),
 						},
 						{
-							key: 'default',
-							value: localize('default', "Enable automatic update checks. Code will check for updates automatically and periodically."),
+							key: 'studio.automaticUpdates',
+							value: automaticUpdatesDescription,
 						}
 					]
 				},
@@ -60,7 +62,7 @@ configurationRegistry.registerConfiguration({
 			type: 'string',
 			default: 'default',
 			scope: ConfigurationScope.APPLICATION,
-			description: localize('updateMode', "Configure whether you receive automatic updates. The updates are fetched from a Microsoft online service."),
+			description: updateModeDescription,
 			deprecationMessage: localize('deprecated', "This setting is deprecated, please use '{0}' instead.", 'update.mode')
 		},
 		'update.enableWindowsBackgroundUpdates': {
@@ -68,14 +70,14 @@ configurationRegistry.registerConfiguration({
 			default: true,
 			scope: ConfigurationScope.APPLICATION,
 			title: localize('enableWindowsBackgroundUpdatesTitle', "Enable Background Updates"),
-			description: localize('enableWindowsBackgroundUpdates', "Enable to download and install new VS Code versions in the background."),
+			description: language === 'zh-cn' ? "在后台下载并安装更新。" : localize('studio.enableWindowsBackgroundUpdates', "Download and install updates in the background."),
 			included: isWindows && !isWeb
 		},
 		'update.showReleaseNotes': {
 			type: 'boolean',
 			default: true,
 			scope: ConfigurationScope.APPLICATION,
-			description: localize('showReleaseNotes', "Show Release Notes after an update. The Release Notes are fetched from a Microsoft online service."),
+			description: language === 'zh-cn' ? "安装更新后显示发布说明。" : localize('studio.showReleaseNotes', "Show release notes after installing an update."),
 			tags: ['usesOnlineServices'],
 			agentsWindow: { default: false, readOnly: true },
 		},

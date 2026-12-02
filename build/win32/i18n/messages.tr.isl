@@ -7,4 +7,6 @@ RunAfter=Kurulumdan sonra %1 uygulamasını çalıştır.
 Other=Diğer:
 SourceFile=%1 Kaynak Dosyası
 OpenWithCodeContextMenu=%1 İle Aç
-UpdatingVisualStudioCode=Visual Studio Code güncelleniyor...
+UpdatingApplication=%1 güncelleniyor...
+UserInstallerElevated=Bu yükleyici %1 uygulamasını yalnızca geçerli Windows kullanıcısı için yükler. Yüklemeyi iptal edip yükleyiciyi yönetici ayrıcalıkları olmadan yeniden çalıştırmanız önerilir.%n%nYine de devam etmek istiyor musunuz?
+ExistingSystemInstallation=%1 uygulaması tüm kullanıcılar için zaten yüklü. Geçerli kullanıcı için yüklemeye devam etmeden önce bu sürümü kaldırmanız önerilir.%n%nYine de devam etmek istiyor musunuz?

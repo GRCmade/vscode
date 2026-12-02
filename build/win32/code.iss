@@ -8,10 +8,16 @@
 AppId={#AppId}
 AppName={#NameLong}
 AppVerName={#NameVersion}
-AppPublisher=Microsoft Corporation
-AppPublisherURL=https://code.visualstudio.com/
-AppSupportURL=https://code.visualstudio.com/
-AppUpdatesURL=https://code.visualstudio.com/
+AppPublisher={#Publisher}
+#if PublisherUrl != ""
+AppPublisherURL={#PublisherUrl}
+#endif
+#if SupportUrl != ""
+AppSupportURL={#SupportUrl}
+#endif
+#if UpdatesUrl != ""
+AppUpdatesURL={#UpdatesUrl}
+#endif
 DefaultGroupName={#NameLong}
 AllowNoIcons=yes
 OutputDir={#OutputDir}
@@ -1382,7 +1388,7 @@ begin
 
   #if "user" == InstallTarget
     if not WizardSilent() and IsAdmin() then begin
-      if MsgBox('This User Installer is not meant to be run as an Administrator. If you would like to install VS Code for all users in this system, download the System Installer instead from https://code.visualstudio.com. Are you sure you want to continue?', mbError, MB_OKCANCEL) = IDCANCEL then begin
+      if MsgBox(ExpandConstant('{cm:UserInstallerElevated,{#NameLong}}'), mbError, MB_OKCANCEL) = IDCANCEL then begin
         Result := False;
       end;
     end;
@@ -1399,7 +1405,7 @@ begin
       RegKey := 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\' + copy('{#IncompatibleTargetAppId}', 2, 38) + '_is1';
 
       if RegKeyExists({#IncompatibleArchRootKey}, RegKey) then begin
-        if MsgBox('{#NameShort} is already installed on this system for all users. We recommend first uninstalling that version before installing this one. Are you sure you want to continue the installation?', mbConfirmation, MB_YESNO) = IDNO then begin
+        if MsgBox(ExpandConstant('{cm:ExistingSystemInstallation,{#NameLong}}'), mbConfirmation, MB_YESNO) = IDNO then begin
           Result := False;
         end;
       end;
@@ -1864,7 +1870,7 @@ begin
       if not SessionEndFileExists() and not CancelFileExists() then begin
         StopTunnelServiceIfNeeded();
         Log('Invoking inno_updater for background update');
-        Exec(ExpandConstant('{app}\{#VersionedResourcesFolder}\tools\inno_updater.exe'), '"' + GetExtendedLengthPath(ExpandConstant('{app}\{#ExeBasename}.exe')) + '" ' + BoolToStr(LockFileExists()) + ' "' + ExpandConstant('{cm:UpdatingVisualStudioCode}') + '"', '', SW_SHOW, ewWaitUntilTerminated, UpdateResultCode);
+        Exec(ExpandConstant('{app}\{#VersionedResourcesFolder}\tools\inno_updater.exe'), '"' + GetExtendedLengthPath(ExpandConstant('{app}\{#ExeBasename}.exe')) + '" ' + BoolToStr(LockFileExists()) + ' "' + ExpandConstant('{cm:UpdatingApplication,{#NameLong}}') + '"', '', SW_SHOW, ewWaitUntilTerminated, UpdateResultCode);
         DeleteFile(ExpandConstant('{app}\updating_version'));
         Log('inno_updater completed successfully');
         #if "system" == InstallTarget

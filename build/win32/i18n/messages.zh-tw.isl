@@ -7,4 +7,6 @@ RunAfter=安裝後執行 %1
 Other=其他:
 SourceFile=%1 來源檔案
 OpenWithCodeContextMenu=以 %1 開啟
-UpdatingVisualStudioCode=正在更新 Visual Studio Code...
+UpdatingApplication=正在更新 %1…
+UserInstallerElevated=此安裝程式只會為目前的 Windows 使用者安裝 %1。建議取消安裝，再按兩下安裝程式，不要以系統管理員身分執行。%n%n仍要繼續安裝嗎？
+ExistingSystemInstallation=這部電腦已為所有使用者安裝 %1。建議先解除安裝該版本，再為目前的使用者安裝。%n%n仍要繼續安裝嗎？

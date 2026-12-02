@@ -7,4 +7,6 @@ RunAfter=%1 nach der Installation ausführen
 Other=Andere:
 SourceFile=%1-Quelldatei
 OpenWithCodeContextMenu=Mit %1 öffnen
-UpdatingVisualStudioCode=Visual Studio Code wird aktualisiert...
+UpdatingApplication=%1 wird aktualisiert...
+UserInstallerElevated=Dieses Installationsprogramm installiert %1 nur für das aktuelle Windows-Benutzerkonto. Brechen Sie die Installation am besten ab und starten Sie das Installationsprogramm erneut ohne Administratorrechte.%n%nTrotzdem fortfahren?
+ExistingSystemInstallation=%1 ist bereits für alle Benutzer installiert. Deinstallieren Sie diese Version am besten, bevor Sie %1 für das aktuelle Benutzerkonto installieren.%n%nTrotzdem fortfahren?

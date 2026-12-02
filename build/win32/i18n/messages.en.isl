@@ -14,4 +14,6 @@ RunAfter=Run %1 after installation
 Other=Other:
 SourceFile=%1 Source File
 OpenWithCodeContextMenu=Open w&ith %1
-UpdatingVisualStudioCode=Updating Visual Studio Code...
+UpdatingApplication=Updating %1...
+UserInstallerElevated=This installer installs %1 for the current Windows user only. We recommend canceling and running it again without administrator privileges.%n%nContinue anyway?
+ExistingSystemInstallation=%1 is already installed for all users. We recommend uninstalling that version before installing this one for the current user.%n%nContinue anyway?

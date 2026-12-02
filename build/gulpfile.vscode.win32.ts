@@ -81,10 +81,15 @@ function buildWin32Setup(arch: string, target: string): task.CallbackTask {
 		const productJson = JSON.parse(fs.readFileSync(originalProductJsonPath, 'utf8'));
 		productJson['target'] = target;
 		const version: string = productJson.studioVersion ?? pkg.version;
+		const installer = (product as typeof product & { win32Installer?: { publisher?: string; publisherUrl?: string; supportUrl?: string; updatesUrl?: string } }).win32Installer;
 
 		const definitions: Record<string, unknown> = {
 			NameLong: product.nameLong,
 			NameShort: product.nameShort,
+			Publisher: installer?.publisher ?? product.nameLong,
+			PublisherUrl: installer?.publisherUrl ?? '',
+			SupportUrl: installer?.supportUrl ?? '',
+			UpdatesUrl: installer?.updatesUrl ?? '',
 			DirName: product.win32DirName,
 			Version: version,
 			RawVersion: version.replace(/-\w+$/, ''),

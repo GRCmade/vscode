@@ -7,4 +7,6 @@ RunAfter=インストール後に %1 を実行する
 Other=その他:
 SourceFile=%1 ソース ファイル
 OpenWithCodeContextMenu=%1 で開く
-UpdatingVisualStudioCode=Visual Studio Code を更新しています...
+UpdatingApplication=%1 を更新しています...
+UserInstallerElevated=このインストーラーは、現在の Windows ユーザーにのみ %1 をインストールします。インストールをキャンセルし、管理者権限を使わずにインストーラーを起動し直すことをおすすめします。%n%nこのまま続行しますか？
+ExistingSystemInstallation=%1 はすでにすべてのユーザーにインストールされています。現在のユーザーにインストールする前に、そのバージョンをアンインストールすることをおすすめします。%n%nこのまま続行しますか？

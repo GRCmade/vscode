@@ -7,11 +7,12 @@ import { addDisposableListener } from '../../base/browser/dom.js';
 import { Disposable } from '../../base/common/lifecycle.js';
 import type { IQuickInputService } from '../../platform/quickinput/common/quickInput.js';
 import { STEAMHARNESS_ICON_DATA_URI } from '../common/studioBranding.js';
-import { glyph, LaunchpadProject, picture, StoreListing } from './studioLaunchpadCards.js';
+import { glyph, LaunchpadProject, picture } from './studioLaunchpadCards.js';
 import { LaunchpadLibrary, LibraryActions, LibraryProjectCategory } from './studioLaunchpadLibrary.js';
 import { button, element, icon, LaunchpadLabel, LaunchpadOption, LaunchpadPicker, LaunchpadSearch } from './studioLaunchpadPicker.js';
 import { avatar, InboxAction, LaunchpadAccount, LaunchpadInbox, LaunchpadProfile, ProfileActions, StudioNotice } from './studioLaunchpadProfile.js';
 import { LaunchpadStore, StoreActions } from './studioLaunchpadStore.js';
+import { StudioLaunchpadStoreFrame } from './studioLaunchpadStoreFrame.js';
 import { StudioLaunchpadUpdate, type LaunchpadVersion } from './studioLaunchpadUpdate.js';
 import { projectAvatarSource } from './studioProjectDetails.js';
 
@@ -19,7 +20,7 @@ export type { LaunchpadProject, LaunchpadAccount, LaunchpadInbox };
 export interface LaunchpadState {
 	windows: LaunchpadProject[]; recent: LaunchpadProject[]; platform: boolean; canCreate: boolean;
 	builtinProjects?: LaunchpadProject[];
-	account?: LaunchpadAccount; inbox?: LaunchpadInbox; store?: { items: StoreListing[] }; notices: StudioNotice[]; notificationUnread: boolean;
+	account?: LaunchpadAccount; inbox?: LaunchpadInbox; notices: StudioNotice[]; notificationUnread: boolean;
 	dismissedSocialNoticeIds?: ReadonlySet<string>;
 	libraryCategory?: LibraryProjectCategory;
 	libraryLoading?: boolean;
@@ -29,7 +30,6 @@ interface LaunchpadActions extends LibraryActions, StoreActions {
 	account?(): void;
 	profile?: ProfileActions & { readNotice(id: string): void };
 	resource(id: 'docs' | 'github' | 'server'): void;
-	openStore(): void;
 }
 type Tab = 'store' | 'library' | 'community' | 'profile';
 
@@ -48,13 +48,14 @@ export class StudioLaunchpadView extends Disposable {
 	private readonly picker: LaunchpadPicker;
 	private readonly search: LaunchpadSearch;
 	private readonly store: LaunchpadStore;
+	private readonly storePage = element('div', 'lp-store-page');
 	private readonly library: LaunchpadLibrary;
 	private readonly profile?: LaunchpadProfile;
 	private readonly t: LaunchpadLabel;
 	private active: Tab = 'library';
 	private state?: LaunchpadState;
 
-	constructor(language: string, private readonly actions: LaunchpadActions, quickInput: IQuickInputService, release?: LaunchpadVersion) {
+	constructor(language: string, private readonly actions: LaunchpadActions, quickInput: IQuickInputService, private readonly onlineStore?: StudioLaunchpadStoreFrame, release?: LaunchpadVersion) {
 		super();
 		const zh = language.toLowerCase().startsWith('zh'), t = this.t = (en, cn) => zh ? cn : en;
 		this.picker = new LaunchpadPicker(t);
@@ -93,20 +94,26 @@ export class StudioLaunchpadView extends Disposable {
 		const navigation = element('div', 'lp-navigation'); this.tabs.setAttribute('role', 'tablist'); this.tabs.setAttribute('aria-label', t('Launchpad navigation', '启动台导航'));
 		for (const [id, name] of [['store', t('Store', '商店')], ['library', t('Library', '仓库')], ['community', t('Community', '社区')], ['profile', t('My Studio', '我的')]] as const) {
 			if (id === 'profile' && !actions.profile) { continue; }
-			const b = button(name, '', () => id === 'store' ? actions.openStore() : this.select(id)); b.id = `lp-tab-${id}`; b.dataset.tab = id; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', `lp-page-${id}`); this.tabs.append(b);
+			const b = button(name, '', () => this.select(id)); b.id = `lp-tab-${id}`; b.dataset.tab = id; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', `lp-page-${id}`); this.tabs.append(b);
 		}
 		this.tabs.addEventListener('keydown', e => {
 			const buttons = Array.from(this.tabs.querySelectorAll('button')), i = buttons.indexOf(document.activeElement as HTMLButtonElement);
 			if (i < 0 || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) { return; }
-			e.preventDefault(); const next = buttons[e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : (i + (e.key === 'ArrowLeft' ? -1 : 1) + buttons.length) % buttons.length]; next.focus(); if (next.dataset.tab === 'store') actions.openStore(); else this.select(next.dataset.tab as Tab);
+			e.preventDefault(); const next = buttons[e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : (i + (e.key === 'ArrowLeft' ? -1 : 1) + buttons.length) % buttons.length]; next.focus(); this.select(next.dataset.tab as Tab);
 		});
 		navigation.append(this.tabs);
 		this.library = this._register(new LaunchpadLibrary(t, actions));
 		this._register(addDisposableListener(this.element.ownerDocument, 'visibilitychange', () => this.updateLibraryVisibility()));
 		this.store = this._register(new LaunchpadStore(t, actions));
+		this.storePage.append(this.store.element);
+		if (onlineStore) {
+			this._register(onlineStore);
+			onlineStore.element.hidden = true;
+			this.storePage.append(onlineStore.element);
+		}
 		if (actions.profile) { this.profile = this._register(new LaunchpadProfile(t, actions.profile, actions.profile.readNotice, this.picker)); }
 		const community = element('div', 'lp-community'); community.append(icon('organization'), element('h1', '', t('Community', '社区')), element('p', '', t('Coming soon', '暂未开放')));
-		for (const [id, page] of [['store', this.store.element], ['library', this.library.element], ['community', community], ['profile', this.profile?.element]] as const) {
+		for (const [id, page] of [['store', this.storePage], ['library', this.library.element], ['community', community], ['profile', this.profile?.element]] as const) {
 			if (!page) { continue; }
 			page.id = `lp-page-${id}`; page.setAttribute('role', 'tabpanel'); page.setAttribute('aria-labelledby', `lp-tab-${id}`); this.panels.append(page);
 		}
@@ -154,9 +161,20 @@ export class StudioLaunchpadView extends Disposable {
 		this.element.hidden = !visible;
 		this.drop.hidden = true;
 		this.updateLibraryVisibility();
+		this.updateStoreVisibility();
 	}
 	private updateLibraryVisibility(): void {
 		this.library.setVisible(this.active === 'library' && !this.element.hidden && !this.element.ownerDocument.hidden);
+	}
+	private updateStoreVisibility(): void {
+		const online = !!this.state?.platform;
+		const visible = this.active === 'store' && !this.element.hidden && !!this.state;
+		this.store.element.hidden = online;
+		if (this.onlineStore) {
+			this.onlineStore.element.hidden = !online;
+			this.onlineStore.setVisible(visible && online);
+		}
+		this.store.update(visible && !online);
 	}
 	setInboxActionBusy(action: InboxAction, busy: boolean): void { this.profile?.setInboxActionBusy(action, busy); }
 	focusSettings(): void { this.settingsButton.focus({ preventScroll: true }); }
@@ -182,7 +200,7 @@ export class StudioLaunchpadView extends Disposable {
 		if (this.noticeContent.textContent !== preview) { this.noticeContent.textContent = this.latestNotice.title = preview; }
 		this.bell.classList.toggle('lp-has-unread', state.notificationUnread);
 		this.library.update(state.recent, state.windows, state.canCreate, state.platform && state.account?.signedIn ? state.account.scopeKey ?? 'signed-in' : '', state.libraryCategory, state.builtinProjects, state.libraryLoading);
-		this.store.update(this.active === 'store', state.platform, state.account?.scopeKey ?? state.account?.storeScopeKey, state.store?.items ?? []);
+		this.updateStoreVisibility();
 		this.profile?.update(this.active === 'profile', state.platform, state.account, state.inbox, state.notices, state.notificationUnread, state.dismissedSocialNoticeIds);
 		this.picker.update();
 		this.search.update();

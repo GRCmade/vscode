@@ -75,6 +75,9 @@
 .studio-launchpad .lp-tabs [aria-selected=true] { color: var(--lp-accent); border-color: currentColor; }
 .lp-panels { position: relative; min-height: 0; min-width: 0; background: var(--lp-bg); overflow: hidden; }
 .lp-panels > * { height: 100%; min-width: 0; }
+.lp-builtin-catalog, .lp-store-frame, .lp-store-frame-anchor { height: 100%; }
+.lp-store-frame { position: relative; }
+.lp-store-frame-status { position: absolute; inset: 0; display: flex; flex-wrap: wrap; align-content: center; align-items: center; justify-content: center; gap: 8px; padding: var(--lp-pad); color: var(--lp-muted); }
 .lp-scroll { overflow: auto; scrollbar-width: thin; scrollbar-color: transparent transparent; }
 .lp-scroll:hover,.lp-scroll:focus-within { scrollbar-color: var(--vscode-scrollbarSlider-background) transparent; }
 .lp-library { display: grid; grid-template-columns: clamp(168px,21%,270px) minmax(0,1fr); }

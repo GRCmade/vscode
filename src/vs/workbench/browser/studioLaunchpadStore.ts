@@ -5,21 +5,19 @@
 
 import { RunOnceScheduler } from '../../base/common/async.js';
 import { Disposable, MutableDisposable } from '../../base/common/lifecycle.js';
-import { storeArtwork, StoreListing, StoreListingDetails, typeLabel } from './studioLaunchpadCards.js';
+import { storeArtwork, StoreListing, typeLabel } from './studioLaunchpadCards.js';
 import { button, element, icon, LaunchpadLabel } from './studioLaunchpadPicker.js';
 import { LaunchpadStoreDetails } from './studioLaunchpadStoreDetails.js';
 
 export interface CatalogRequest { query: string; type: string; page: number }
 export interface CatalogPage { items: StoreListing[]; total: number; pageSize: number }
 export interface StoreActions {
-	catalog(request: CatalogRequest, platform: boolean): Promise<CatalogPage>;
-	listingDetails(id: string): Promise<StoreListingDetails>;
-	storeImage(src: string): Promise<string | undefined>;
-	getListing(id: string, platform: boolean): void;
+	catalog(request: CatalogRequest): Promise<CatalogPage>;
+	createExample(id: string): void;
 }
 
 export class LaunchpadStore extends Disposable {
-	readonly element = element('div', 'lp-store-page');
+	readonly element = element('div', 'lp-builtin-catalog');
 	private readonly catalog = element('div', 'lp-store-content lp-scroll');
 	private readonly details = this._register(new MutableDisposable<LaunchpadStoreDetails>());
 	private origin?: HTMLButtonElement;
@@ -34,12 +32,9 @@ export class LaunchpadStore extends Disposable {
 	private type = '';
 	private page = 1;
 	private generation = 0;
-	private scope?: string;
-	private platform = false;
 	private loaded = false;
 	private featured = 0;
 	private data?: CatalogPage;
-	private recommendations: StoreListing[] = [];
 
 	constructor(private readonly t: LaunchpadLabel, private readonly actions: StoreActions) {
 		super();
@@ -54,25 +49,18 @@ export class LaunchpadStore extends Disposable {
 		this.catalog.append(bar, this.heading, this.gallery, this.status, this.results, this.pager); this.element.append(this.catalog);
 	}
 
-	update(visible: boolean, platform: boolean, server: string | undefined, recommendations: StoreListing[]): void {
-		const key = `${platform}:${server ?? ''}`;
-		if (this.scope !== key) {
-			this.showCatalog(false); this.debounce.cancel();
-			++this.generation; this.scope = key; this.platform = platform; this.loaded = false; this.data = undefined; this.page = 1; this.featured = 0;
-			this.results.replaceChildren(); this.gallery.replaceChildren(); this.pager.replaceChildren();
-		}
-		if (JSON.stringify(recommendations) !== JSON.stringify(this.recommendations)) { this.recommendations = recommendations; this.renderFeature(); }
+	update(visible: boolean): void {
 		if (visible && !this.loaded) { void this.load(); }
 	}
 
 	private async load(): Promise<void> {
 		this.debounce.cancel(); const generation = ++this.generation; this.loaded = true;
 		const t = this.t;
-		this.heading.textContent = this.platform ? t('Agent Store', 'Agent 商店') : t('Built-in catalog', '内置目录');
+		this.heading.textContent = t('Built-in catalog', '内置目录');
 		for (const b of this.categories.querySelectorAll('button')) { b.setAttribute('aria-pressed', String(b.dataset.id === this.type)); }
 		this.catalog.setAttribute('aria-busy', 'true'); this.status.textContent = this.data ? '' : t('Loading catalog…', '正在读取目录…');
 		try {
-			const data = await this.actions.catalog({ query: this.search.value.trim(), type: this.type, page: this.page }, this.platform);
+			const data = await this.actions.catalog({ query: this.search.value.trim(), type: this.type, page: this.page });
 			if (generation !== this.generation) { return; }
 			if (!data || !Array.isArray(data.items) || !(data.pageSize > 0)) { throw new Error(); }
 			this.data = data; this.render();
@@ -83,7 +71,7 @@ export class LaunchpadStore extends Disposable {
 	}
 
 	private showDetails(p: StoreListing, origin: HTMLButtonElement): void {
-		const view = new LaunchpadStoreDetails(this.t, p, this.platform, this.actions, () => this.showCatalog(true));
+		const view = new LaunchpadStoreDetails(this.t, p, this.actions, () => this.showCatalog(true));
 		this.details.value = view; this.origin = origin; this.catalog.hidden = true; this.element.append(view.element); view.title.focus({ preventScroll: true });
 	}
 
@@ -98,13 +86,12 @@ export class LaunchpadStore extends Disposable {
 	}
 
 	private cover(p: StoreListing): HTMLElement {
-		const src = p.images?.[0];
-		return storeArtwork(p, src && this.platform ? this.actions.storeImage(src) : src);
+		return storeArtwork(p, p.images?.[0]);
 	}
 
 	private renderFeature(): void {
 		const t = this.t;
-		const offers = this.recommendations.length ? this.recommendations.map(item => this.data?.items.find(p => p.id === item.id) ?? item) : this.data?.items ?? [];
+		const offers = this.data?.items ?? [];
 		const p = offers[this.featured % (offers.length || 1)];
 		this.gallery.hidden = !p || !!this.search.value || !!this.type || this.page !== 1;
 		if (!p || this.gallery.hidden) { this.gallery.onclick = null; this.gallery.replaceChildren(); return; }

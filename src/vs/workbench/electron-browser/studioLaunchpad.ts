@@ -54,7 +54,8 @@ import { LaunchpadInbox, LaunchpadProject, LaunchpadState, StudioLaunchpadView }
 import { LaunchpadApp, LaunchpadAppView, StudioChatWindow } from './studioChatWindow.js';
 import { InboxAction, LaunchpadDirectory, LaunchpadMenuAccount, SocialResult, StudioNotice, studioNoticeTitle } from '../browser/studioLaunchpadProfile.js';
 import { CatalogPage } from '../browser/studioLaunchpadStore.js';
-import { LaunchpadProjectMetadata, StoreListingDetails, projectCoverReader } from '../browser/studioLaunchpadCards.js';
+import { StudioLaunchpadStoreFrame } from '../browser/studioLaunchpadStoreFrame.js';
+import { LaunchpadProjectMetadata, projectCoverReader } from '../browser/studioLaunchpadCards.js';
 import type { LibraryDetailAction, LibraryProjectCategory } from '../browser/studioLaunchpadLibrary.js';
 import { StudioLaunchpadSettings } from '../browser/studioLaunchpadSettings.js';
 import '../browser/media/studioLaunchpad.css';
@@ -147,6 +148,8 @@ export class StudioLaunchpad extends Disposable {
 			}
 		}
 		const run = (action: Promise<unknown>) => { void action.catch(error => notifications.error(error)); };
+		const storeFrame = new StudioLaunchpadStoreFrame((en, zh) => this.language.startsWith('zh') ? zh : en,
+			() => run(commands.executeCommand('studio.openStoreInBrowser')), webviews, webviewViews);
 		this.view = this._register(new StudioLaunchpadView(this.language, {
 			open: () => run(dialogs.pickFolderAndOpen({ forceNewWindow: true })),
 			workspace: () => run(dialogs.pickWorkspaceAndOpen({ forceNewWindow: true })),
@@ -182,10 +185,8 @@ export class StudioLaunchpad extends Disposable {
 					if (result?.chatUser) { await this.openInbox(undefined, result.chatUser, undefined, project.name); }
 				} catch (error) { notifications.error(error); }
 			},
-			catalog: async (request, platform) => { const page = await commands.executeCommand<CatalogPage>(platform ? 'studio.getStoreCatalog' : 'studio.getLocalCatalog', request); if (!page) { throw new Error('Catalog unavailable'); } return page; },
-			listingDetails: async id => { const item = await commands.executeCommand<StoreListingDetails>('studio.getStoreListingDetails', id); if (!item) { throw new Error('Project details unavailable'); } return item; },
-			storeImage: async src => src.startsWith('http:') ? commands.executeCommand<string | undefined>('studio.readLocalStoreImage', src) : src,
-			getListing: (id, platform) => run(commands.executeCommand(platform ? 'studio.getStoreListing' : 'studio.createExample', id)),
+			catalog: async request => { const page = await commands.executeCommand<CatalogPage>('studio.getLocalCatalog', request); if (!page) { throw new Error('Catalog unavailable'); } return page; },
+			createExample: id => run(commands.executeCommand('studio.createExample', id)),
 			profile: {
 				contextMenu,
 				signIn: () => run(commands.executeCommand('studio.launchpadSignIn')),
@@ -217,8 +218,7 @@ export class StudioLaunchpad extends Disposable {
 				readAllNotices: () => this.markAllNoticesRead(),
 			},
 			resource: id => run(id === 'github' ? opener.open(URI.parse('https://github.com/steamharness/steamharness'), { openExternal: true }) : commands.executeCommand('studio.openLaunchpadResource', id)),
-			openStore: () => run(commands.executeCommand('studio.openStore')),
-		}, quickInput, {
+		}, quickInput, storeFrame, {
 			version: product.studioVersion,
 			openAbout: () => run(commands.executeCommand('studio.openSettings', { section: 'about', target: 'user' })),
 			updater: product.updateUrl ? updates : undefined,
@@ -871,7 +871,7 @@ export class StudioLaunchpad extends Disposable {
 		const builtinProjects = this.builtinProjects?.map(row => ({ ...row, windowId: live.get(row.uri)?.windowId }));
 		this.view.update({ windows: windows.filter(visible).map(row => enrich(row)), recent: [...history.values()].map(row => enrich(row, live.get(row.uri))), canCreate: !!state?.canCreate && !state.busy,
 			libraryLoading: loading,
-			platform: !!state?.platform, account: this.account, store: state?.recommendations, inbox: this.inbox, notices: this.notices.list(), notificationUnread: this.socialUnread || this.notices.hasUnread(),
+			platform: !!state?.platform, account: this.account, inbox: this.inbox, notices: this.notices.list(), notificationUnread: this.socialUnread || this.notices.hasUnread(),
 			dismissedSocialNoticeIds: this.notices.dismissedSocialNoticeIds,
 			libraryCategory: this.libraryCategory, builtinProjects });
 	}

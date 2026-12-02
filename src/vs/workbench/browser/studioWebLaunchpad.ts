@@ -40,7 +40,8 @@ import { StudioLaunchpadSettings } from './studioLaunchpadSettings.js';
 import { projectUsageBridge } from './studioProjectUsage.js';
 import { projectRuntimeDependencyReader } from './studioProjectDetails.js';
 import { CatalogPage } from './studioLaunchpadStore.js';
-import { LaunchpadProjectMetadata, StoreListingDetails, projectCoverReader } from './studioLaunchpadCards.js';
+import { StudioLaunchpadStoreFrame } from './studioLaunchpadStoreFrame.js';
+import { LaunchpadProjectMetadata, projectCoverReader } from './studioLaunchpadCards.js';
 import type { LibraryDetailAction } from './studioLaunchpadLibrary.js';
 import { StudioNotificationInbox } from './studioNotificationInbox.js';
 import { openStudioWebIm } from './studioWebLaunchpadApp.js';
@@ -127,6 +128,7 @@ export class StudioWebLaunchpad extends Disposable {
 	) {
 		super();
 		const run = (operation: Promise<unknown>) => { void operation.catch(error => notifications.error(error)); };
+		const storeFrame = new StudioLaunchpadStoreFrame(studioLabel, () => run(commands.executeCommand('studio.openStoreInBrowser')), webviews, webviewViews);
 		this.view = this._register(new StudioLaunchpadView(getNLSLanguage() ?? 'en', {
 			open: () => run(this.pickAndOpen('folder')),
 			workspace: () => run(this.pickAndOpen('workspace')),
@@ -196,20 +198,13 @@ export class StudioWebLaunchpad extends Disposable {
 				},
 			},
 			resource: id => run(id === 'github' ? opener.open(URI.parse('https://github.com/steamharness/steamharness'), { openExternal: true }) : commands.executeCommand('studio.openLaunchpadResource', id)),
-			openStore: () => this.view.select('store'),
-			catalog: async (request, platform) => {
-				const page = await commands.executeCommand<CatalogPage>(platform ? 'studio.getStoreCatalog' : 'studio.getLocalCatalog', request);
+			catalog: async request => {
+				const page = await commands.executeCommand<CatalogPage>('studio.getLocalCatalog', request);
 				if (!page) { throw new Error('Catalog unavailable'); }
 				return page;
 			},
-			listingDetails: async id => {
-				const item = await commands.executeCommand<StoreListingDetails>('studio.getStoreListingDetails', id);
-				if (!item) { throw new Error('Project details unavailable'); }
-				return item;
-			},
-			storeImage: async src => src.startsWith('http:') ? commands.executeCommand<string | undefined>('studio.readLocalStoreImage', src) : src,
-			getListing: (id, platform) => run(commands.executeCommand(platform ? 'studio.getStoreListing' : 'studio.createExample', id)),
-		}, quickInput, {
+			createExample: id => run(commands.executeCommand('studio.createExample', id)),
+		}, quickInput, storeFrame, {
 			version: product.studioVersion,
 			openAbout: () => run(commands.executeCommand('studio.openSettings', { section: 'about', target: 'user' })),
 		}));
@@ -478,7 +473,7 @@ export class StudioWebLaunchpad extends Disposable {
 		this.view.update({ windows: [], recent: recent?.filter(project => !builtins.has(project.uri)).map(project =>
 			this.missingProjects.has(project.uri) ? { ...project, missing: true } : project) ?? [], builtinProjects: this.builtinProjects,
 			libraryLoading: recent === undefined,
-			platform: !!state?.platform, account: this.account, inbox: this.inbox, store: state?.recommendations, canCreate: !!state?.canCreate && !state.busy,
+			platform: !!state?.platform, account: this.account, inbox: this.inbox, canCreate: !!state?.canCreate && !state.busy,
 			notices: this.notices.list(), notificationUnread: this.socialUnread || this.notices.hasUnread(), dismissedSocialNoticeIds: this.notices.dismissedSocialNoticeIds });
 	}
 

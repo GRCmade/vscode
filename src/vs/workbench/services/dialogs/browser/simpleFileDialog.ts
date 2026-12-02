@@ -724,6 +724,11 @@ export class SimpleFileDialog extends Disposable implements ISimpleFileDialog {
 							return await this.updateItems(inputUriDirname, false, resources.basename(valueUri)) ? UpdateResult.UpdatedWithTrailing : UpdateResult.Updated;
 						}
 					}
+					if (stat?.isDirectory && resources.basename(valueUri) !== '.') {
+						this.badPath = undefined;
+						valueUri = this.tryAddTrailingSeparatorToDirectory(valueUri, stat);
+						return await this.updateItems(valueUri, true) ? UpdateResult.UpdatedWithTrailing : UpdateResult.Updated;
+					}
 				}
 			}
 		}

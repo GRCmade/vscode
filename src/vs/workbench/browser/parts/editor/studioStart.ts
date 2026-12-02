@@ -51,7 +51,7 @@ export interface StudioStartState {
 	recent: { uri: string; label: string; kind: string; lastOpened: number; current?: boolean; projectId?: string; projectType?: string; version?: string; avatarUrl?: string;
 		projectName?: string; description?: string;
 		entries?: { entryId: string; name: string; type: string; primary: boolean }[];
-		distribution?: 'source' | 'release' | 'download'; artwork?: { cover?: { name: string; mtime: number }; entries?: string[]; files?: string[] } }[];
+		distribution?: 'source' | 'release' | 'download'; artwork?: { cover?: { name: string; mtime: number }; accentColor?: string; entries?: string[]; files?: string[] } }[];
 	pending: { id: string; name: string; directory: string; status: string; stage?: string; error?: string; dependenciesInstalled?: boolean }[];
 	busy: boolean;
 	installing?: string;

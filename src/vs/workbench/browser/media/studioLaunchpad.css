@@ -152,13 +152,12 @@
 .lp-library-item:is(:hover,:focus-within) .lp-card-more { opacity: 1; }
 .lp-artwork {
 	/* Keep the tile's hue even for near-white or near-black tiles; let the theme supply the lightness of the cover. */
-	--ink: hsl(from var(--lp-art-accent,gray) h min(s,55) 48);
+	--sh-art-accent: var(--lp-art-accent,gray); --sh-art-base: var(--lp-side); --ink: var(--sh-art-ink);
 	--lp-art-surface: color-mix(in srgb,var(--ink) 22%,var(--lp-side));
 	--lp-art-outline: color-mix(in srgb,var(--lp-strong) 60%,var(--lp-art-surface));
 	display: grid; place-items: center; position: relative; isolation: isolate; overflow: hidden; width: 100%; aspect-ratio: 16/9;
-	background-color: var(--lp-art-surface); background-image: repeating-linear-gradient(128deg,transparent 0 30px,color-mix(in srgb,var(--ink) 8%,transparent) 30px 31px);
 }
-:is(.hc-black,.hc-light) .lp-artwork { --lp-art-surface: color-mix(in srgb,var(--ink) 12%,var(--lp-bg)); --lp-art-outline: var(--vscode-contrastBorder,var(--lp-strong)); background-image: none; }
+:is(.hc-black,.hc-light) .lp-artwork { --lp-art-surface: color-mix(in srgb,var(--ink) 12%,var(--lp-bg)); --lp-art-outline: var(--vscode-contrastBorder,var(--lp-strong)); background-image: none; background-color: var(--lp-art-surface); }
 .lp-art-stack { width: 43%; height: 58%; position: relative; display: grid; place-items: center; container-type: size; }
 .lp-art-stack > * { --lp-art-mark-size: min(54cqw,78cqh); grid-area: 1/1; width: var(--lp-art-mark-size); height: var(--lp-art-mark-size); border-radius: 12%; object-fit: contain; box-shadow: 0 2px 6px #0003; }
 .lp-art-stack > :is(img,.lp-art-file) { outline: var(--vscode-strokeThickness,1px) solid var(--lp-art-outline); }

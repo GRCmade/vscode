@@ -99,3 +99,5 @@
 .lp-project-details .studio-project-action.lp-primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground,#fff); padding-inline: 12px; }
 .lp-project-details .studio-project-action.lp-primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackground,var(--vscode-button-background)); }
 .lp-project-details .studio-project-action.lp-primary > .codicon { color: inherit; }
+
+.lp-published-badge { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--vscode-textLink-foreground); }

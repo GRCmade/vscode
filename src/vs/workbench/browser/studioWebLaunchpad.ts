@@ -170,6 +170,8 @@ export class StudioWebLaunchpad extends Disposable {
 			runDetailAction: (project, action) => this.runFolderBotAction(project, action),
 			usage: projectUsageBridge(commands, clipboard, storage, () => this.account?.workspaceOwner, value => this.localUri(URI.parse(value))?.toString() ?? value),
 			readRuntimeDependencies: projectRuntimeDependencyReader(commands, value => this.localUri(URI.parse(value))?.toString()),
+			readPublished: async ids => this.start.state?.platform ? commands.executeCommand('studio.internalReadPublishedProjects', ids) : undefined,
+			publishedCover: async key => this.start.state?.platform ? commands.executeCommand('studio.internalReadPublishedArtwork', key) : undefined,
 			readActivity: async projects => {
 				const local = new Map(projects.flatMap(row => {
 					const uri = this.localUri(URI.parse(row.uri));

@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import './media/studioProjectArtwork.css';
 import { encodeBase64 } from '../../base/common/buffer.js';
 import { URI } from '../../base/common/uri.js';
 import type { ICommandService } from '../../platform/commands/common/commands.js';
@@ -17,6 +18,7 @@ export { picture } from '../browser/studioUiElements.js';
 export interface LibraryArtwork {
 	cover?: { name: string; mtime: number };
 	accentColor?: string;
+	backgroundColor?: string;
 	entries?: string[];
 	files?: string[];
 	entryTypes?: string[];
@@ -24,6 +26,7 @@ export interface LibraryArtwork {
 
 export interface LaunchpadProject extends StudioProjectDetails {
 	pinnedAt?: number;
+	publishedCoverKey?: string;
 	artwork?: LibraryArtwork;
 	builtin?: true;
 	managed?: true;
@@ -92,7 +95,7 @@ export function openProjectLabel(p: LaunchpadProject, t: StudioLabel): string {
 
 /** Use real entry identities or file names; never fetch a URL supplied by a local manifest. */
 function artwork(art: LibraryArtwork | undefined, fallback: HTMLElement, fallbackType: string | undefined, cover?: string | Promise<string | undefined>): HTMLElement {
-	const surface = element('span', 'lp-artwork'); surface.setAttribute('aria-hidden', 'true');
+	const surface = element('span', 'lp-artwork sh-project-art'); surface.setAttribute('aria-hidden', 'true');
 	const stack = element('span', 'lp-art-stack');
 	const marks = art?.entries?.filter(src => src.startsWith('data:image/')).slice(0, 3).map(src => picture(src));
 	let accent = art?.accentColor;
@@ -110,6 +113,7 @@ function artwork(art: LibraryArtwork | undefined, fallback: HTMLElement, fallbac
 		stack.append(fallback);
 	}
 	if (typeof accent === 'string' && /^#[\da-f]{6}$/i.test(accent)) { surface.style.setProperty('--lp-art-accent', accent); }
+	if (art?.backgroundColor && /^#[\da-f]{6}$/i.test(art.backgroundColor)) { surface.style.setProperty('--sh-art-fill', art.backgroundColor); }
 	surface.append(stack);
 	if (cover) {
 		void Promise.resolve(cover).then(src => {

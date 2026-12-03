@@ -1,0 +1,40 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+export interface PublishedProject {
+	name: string;
+	avatarUrl: string;
+	accentColor: string;
+	backgroundColor?: string;
+	coverKey?: string;
+}
+export type PublishedProjects = Record<string, PublishedProject>;
+export type PublishedReader = (ids: readonly string[]) => Promise<PublishedProjects | undefined>;
+
+/** A transient presentation overlay. Never persist remote names or artwork into the scanned library. */
+export class PublishedProjectLookup {
+	private key = '';
+	private validUntil = 0;
+	private items: PublishedProjects = {};
+	private request = 0;
+	private changed?: () => void;
+	get(id?: string): PublishedProject | undefined { return id ? this.items[id] : undefined; }
+	update(ids: readonly string[], scope: string, read: PublishedReader | undefined, changed: () => void): void {
+		this.changed = changed;
+		const projects = [...new Set(ids)].sort();
+		const key = JSON.stringify([scope, projects]);
+		if (this.key === key && Date.now() < this.validUntil) { return; }
+		const previous = this.key;
+		this.key = key; this.validUntil = Date.now() + 30_000;
+		const request = ++this.request;
+		if (previous !== key) { this.items = {}; }
+		if (!read || !projects.length) { return; }
+		void read(projects).catch(() => undefined).then(result => {
+			if (request !== this.request) { return; }
+			this.items = result ?? {};
+			this.changed?.();
+		});
+	}
+}

@@ -15,6 +15,7 @@ import { InstantiationType, registerSingleton } from '../../../../platform/insta
 import { IProductService } from '../../../../platform/product/common/productService.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { STEAMHARNESS_ICON_DATA_URI } from '../../../common/studioBranding.js';
+import { PublishedProjectLookup, type PublishedProjects } from '../../studioPublishedProjects.js';
 import { projectDetails, projectRuntimeDependencyReader, type StudioProjectDetails, type StudioRuntimeDependencyReader } from '../../studioProjectDetails.js';
 import { projectRuntimeDependencyView } from '../../studioProjectDetailsView.js';
 import { projectUsageBridge, projectUsageKey, StudioProjectUsage, type ProjectUsageBridge } from '../../studioProjectUsage.js';
@@ -23,6 +24,7 @@ import './media/studioStart.css';
 type StudioOverviewFolder = Pick<StudioProjectDetails, 'uri' | 'name' | 'path'>;
 
 interface StudioOverviewProject {
+	published?: boolean;
 	uri: string;
 	projectId?: string;
 	distribution?: StudioProjectDetails['distribution'];
@@ -81,6 +83,8 @@ class StudioStartService extends Disposable implements IStudioStartService {
 	readonly onDidChangeSetupLog = this.setupLogChange.event;
 	readonly setupLogs = new Map<string, string>();
 	private readonly visible = new Set<string>();
+	private sourceState?: StudioStartState;
+	private readonly published = new PublishedProjectLookup();
 	state: StudioStartState | undefined;
 
 	constructor(@ICommandService private readonly commands: ICommandService) {
@@ -91,7 +95,15 @@ class StudioStartService extends Disposable implements IStudioStartService {
 				|| !Array.isArray(state.recent) || !Array.isArray(state.pending)) {
 				return;
 			}
-			this.state = state;
+			const present = () => ({...state, projects: state.projects.map(p => {
+				const info = this.published.get(p.projectId);
+				return info ? {...p, name:info.name, avatarUrl:info.avatarUrl, published:true} : p;
+			})});
+			this.published.update(state.platform ? state.projects.flatMap(p => p.projectId ? [p.projectId] : []) : [], state.workspaceOwner ?? '',
+				state.platform ? ids => this.commands.executeCommand<PublishedProjects>('studio.internalReadPublishedProjects', ids) : undefined,
+				() => { if (this.sourceState === state) { this.state = present(); this.change.fire(); } });
+			this.sourceState = state;
+			this.state = present();
 			const pending = new Set(state.pending.map(project => project.id));
 			for (const id of this.setupLogs.keys()) {
 				if (!pending.has(id)) { this.setupLogs.delete(id); }

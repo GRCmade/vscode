@@ -14,7 +14,8 @@ import { IContextMenuService } from '../../platform/contextview/browser/contextV
 import type { IHoverService } from '../../platform/hover/browser/hover.js';
 import { studioBotIcon } from '../common/studioProjectIcons.js';
 import { projectDetails, type StudioRuntimeDependencyReader } from './studioProjectDetails.js';
-import { projectBotAction, projectBotManagementLabel, projectDetailActionGroup, projectRuntimeDependencyView, type ProjectBotAction } from './studioProjectDetailsView.js';
+import { PublishedProjectLookup, type PublishedReader } from './studioPublishedProjects.js';
+import { publishedBadge, projectBotAction, projectBotManagementLabel, projectDetailActionGroup, projectRuntimeDependencyView, type ProjectBotAction } from './studioProjectDetailsView.js';
 import { projectUsageKey, StudioProjectUsage, type ProjectUsageBridge } from './studioProjectUsage.js';
 import { edition, LaunchpadProject, libraryArtwork, openProjectLabel, projectMark, typeLabel } from './studioLaunchpadCards.js';
 import { libraryVariants, type LibraryVariant } from './studioLaunchpadVariants.js';
@@ -31,6 +32,8 @@ type DetailActionSource = 'local' | 'account';
 interface DetailActionState { key: string; items: LibraryDetailAction[]; loading?: boolean }
 
 export interface LibraryActions {
+	readPublished?: PublishedReader;
+	publishedCover?(key: string): Promise<string | undefined>;
 	create(): void;
 	importProjects(): void;
 	project(p: LaunchpadProject, entryId?: string): void;
@@ -88,6 +91,8 @@ export class LaunchpadLibrary extends Disposable {
 	private readonly runningActions = new Set<string>();
 	private updateDetailActions?: () => void;
 	private projects = new Map<string, LaunchpadProject>();
+	private originals = new Map<string, LaunchpadProject>();
+	private readonly published = new PublishedProjectLookup();
 	private history = new Set<string>();
 	private selected?: string;
 	private pendingSelection?: string;
@@ -171,8 +176,8 @@ export class LaunchpadLibrary extends Disposable {
 				this.render();
 			} else { this.content.removeAttribute('aria-busy'); }
 		}
-		if (loading) { this.signature = ''; return; }
-		const signature = JSON.stringify([recent, windows, actionScope, workspaceOwner, category, builtinProjects, preview]); if (signature === this.signature) { return; }
+		if (loading) { this.published.update([], '', undefined, () => {}); this.originals.clear(); this.signature = ''; return; }
+		const signature = JSON.stringify([recent, windows, actionScope, workspaceOwner, category, builtinProjects, preview]); if (signature === this.signature) { this.readPublished(); return; }
 		this.signature = signature; this.history = new Set(recent.map(p => p.uri));
 		this.category = category;
 		this.linkedProjects = new Set(category?.projectUris);
@@ -186,7 +191,9 @@ export class LaunchpadLibrary extends Disposable {
 		this.projects = new Map(recent.map(p => [p.uri, p]));
 		for (const p of windows) { if (!this.projects.has(p.uri)) { this.projects.set(p.uri, p); } }
 		for (const p of builtinProjects) { this.projects.set(p.uri, p); }
-		this.variants = libraryVariants([...this.projects.values()].filter(p => !p.builtin), this.t);
+		this.originals = new Map(this.projects);
+		this.readPublished();
+		this.applyPublished();
 		for (const uri of this.activeProjects) {
 			const current = this.projects.get(uri), prior = previously.get(uri);
 			if (!current || current.missing || current.projectId !== prior?.projectId || current.distribution !== prior?.distribution || current.managed !== prior?.managed) {
@@ -199,6 +206,24 @@ export class LaunchpadLibrary extends Disposable {
 			const rail = this.index.scrollTop, shelf = this.shelf.scrollTop;
 			this.render(); this.index.scrollTop = rail; this.shelf.scrollTop = shelf;
 		}
+	}
+
+	private readPublished(): void {
+		this.published.update([...this.originals.values()].flatMap(p => !this.preview && !p.builtin && !p.managed && p.projectId ? [p.projectId] : []),
+			`${this.workspaceOwner ?? ''}/${this.actionScope}`, this.actions.readPublished, () => {
+				if (this._store.isDisposed) { return; }
+				this.applyPublished(); this.render();
+			});
+	}
+
+	private applyPublished(): void {
+		this.projects = new Map([...this.originals].map(([uri,p]) => {
+			const info = !p.builtin && !p.managed ? this.published.get(p.projectId) : undefined;
+			if (!info) { return [uri, p]; }
+			return [uri, { ...p, name: info.name, avatarUrl: info.avatarUrl, published: true, publishedCoverKey: info.coverKey,
+				artwork: { entries: [info.avatarUrl], accentColor: info.accentColor, backgroundColor: info.backgroundColor } }];
+		}));
+		this.variants = libraryVariants([...this.projects.values()].filter(p => !p.builtin), this.t);
 	}
 
 	resetFilters(): void {
@@ -432,6 +457,7 @@ export class LaunchpadLibrary extends Disposable {
 				b.append(caption);
 				b.setAttribute('aria-label', [p.name, variant.edition, variant.version, variant.location].filter(Boolean).join(' · '));
 			} else { b.append(element('span', 'lp-ellipsis', p.name)); }
+			if (p.published) { b.append(publishedBadge(document, this.t)); }
 			b.title = p.path; b.dataset.key = 'index:' + p.uri;
 			if (p.uri === this.selected) { b.setAttribute('aria-current', 'page'); }
 			this.bindMenu(b, p); return b;
@@ -660,9 +686,9 @@ export class LaunchpadLibrary extends Disposable {
 			for (const p of projects) {
 				const item = element('article', 'lp-library-item');
 				const b = button('', '', () => this.show(p.uri), 'lp-library-card'); b.dataset.key = group + ':' + p.uri; b.title = p.path;
-				const art = libraryArtwork(p, p.artwork?.cover && this.actions.cover(p));
+				const art = libraryArtwork(p, p.publishedCoverKey ? this.actions.publishedCover?.(p.publishedCoverKey) : p.artwork?.cover && this.actions.cover(p));
 				const meta = element('span', 'lp-caption'); meta.append(element('strong', 'lp-ellipsis', p.name));
-				const tags = element('span', 'lp-card-tags'); tags.append(element('span', 'lp-edition', edition(p, t)));
+				const tags = element('span', 'lp-card-tags'); if (p.published) { tags.append(publishedBadge(document, t)); } tags.append(element('span', 'lp-edition', edition(p, t)));
 				if (p.projectType) { tags.append(element('small', '', typeLabel(p.projectType, t))); }
 				if (p.windowId !== undefined || p.missing) { tags.append(element('small', 'lp-state', p.missing ? t('Not found', '路径失效') : p.dirty ? t('Unsaved', '未保存') : t('Open', '已打开'))); }
 				const variant = this.variants.get(p.uri);

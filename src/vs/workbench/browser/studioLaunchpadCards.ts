@@ -5,6 +5,7 @@
 
 import { encodeBase64 } from '../../base/common/buffer.js';
 import { URI } from '../../base/common/uri.js';
+import type { ICommandService } from '../../platform/commands/common/commands.js';
 import type { IFileService } from '../../platform/files/common/files.js';
 import { studioProjectCardBackground } from '../common/studioProjectIcons.js';
 import { projectMark, projectTypeMark, type StudioProjectDetails } from '../browser/studioProjectDetails.js';
@@ -22,6 +23,7 @@ export interface LibraryArtwork {
 }
 
 export interface LaunchpadProject extends StudioProjectDetails {
+	pinnedAt?: number;
 	artwork?: LibraryArtwork;
 	builtin?: true;
 	managed?: true;
@@ -29,6 +31,10 @@ export interface LaunchpadProject extends StudioProjectDetails {
 }
 
 export type LaunchpadProjectMetadata = Pick<LaunchpadProject, 'projectId' | 'projectType' | 'avatarUrl' | 'distribution' | 'artwork' | 'version' | 'entries' | 'description'> & { projectName?: string };
+
+export function setLibraryPinned(commands: ICommandService, owner: string | undefined, project: LaunchpadProject, uri: string, pinned: boolean, fromUri?: string): Promise<boolean | undefined> {
+	return commands.executeCommand<boolean>('studio.internalSetLibraryPinned', owner ?? null, { uri, label: project.name, kind: project.kind, lastOpened: project.lastOpened ?? 0, managed: project.managed }, pinned, fromUri);
+}
 
 export function projectCoverReader(files: IFileService, allowed: (uri: URI) => boolean = () => true): (project: LaunchpadProject) => Promise<string | undefined> {
 	const covers = new Map<string, Promise<string | undefined>>();

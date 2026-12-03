@@ -57,7 +57,7 @@ import { LaunchpadApp, LaunchpadAppView, StudioChatWindow } from './studioChatWi
 import { InboxAction, LaunchpadDirectory, LaunchpadMenuAccount, SocialResult, StudioNotice, studioNoticeTitle } from '../browser/studioLaunchpadProfile.js';
 import { CatalogPage } from '../browser/studioLaunchpadStore.js';
 import { StudioLaunchpadStoreFrame } from '../browser/studioLaunchpadStoreFrame.js';
-import { LaunchpadProjectMetadata, projectCoverReader } from '../browser/studioLaunchpadCards.js';
+import { LaunchpadProjectMetadata, projectCoverReader, setLibraryPinned } from '../browser/studioLaunchpadCards.js';
 import type { LibraryDetailAction, LibraryProjectCategory } from '../browser/studioLaunchpadLibrary.js';
 import { StudioLaunchpadSettings } from '../browser/studioLaunchpadSettings.js';
 import '../browser/media/studioLaunchpad.css';
@@ -180,6 +180,9 @@ export class StudioLaunchpad extends Disposable {
 				mountStudioCredentials(modal, key => commands.executeCommand('studio.internalOpenBotCredentials', { uri: project.uri, projectId: project.projectId, entryId }, this.account?.workspaceOwner ?? null, key));
 			},
 			remove: project => run(this.removeProject(project)),
+			setPinned: (project, pinned) => {
+				if (this.projectScopeReady()) { run(setLibraryPinned(commands, this.account?.workspaceOwner, project, project.uri, pinned)); }
+			},
 			reveal: project => run(native.showItemInFolder(project.managed ? project.path : URI.parse(project.uri).fsPath)),
 			copyPath: project => run(clipboard.writeText(project.path)), contextMenu, hoverService,
 			usage: projectUsageBridge(commands, clipboard, storage, () => this.account?.workspaceOwner),
@@ -695,8 +698,10 @@ export class StudioLaunchpad extends Disposable {
 	}
 
 	private async removeHistory(uri: string, owner: string | undefined): Promise<void> {
-		if (owner) { await this.commands.executeCommand('studio.internalEditWorkspaceHistory', owner, 'remove', [uri]); }
-		else { await this.workspaces.removeRecentlyOpened([URI.parse(uri)]); }
+		if (owner || this.start.state?.recent.some(row => row.uri === uri)) {
+			await this.commands.executeCommand('studio.internalEditWorkspaceHistory', owner ?? null, 'remove', [uri]);
+		}
+		if (!owner && owner === this.account?.workspaceOwner) { await this.workspaces.removeRecentlyOpened([URI.parse(uri)]); }
 	}
 
 	private async locateProject(project: LaunchpadProject, current = () => true): Promise<void> {
@@ -714,7 +719,10 @@ export class StudioLaunchpad extends Disposable {
 		if (!current() || !uri || owner !== this.account?.workspaceOwner) { return; }
 		await this.native.openWindow([folder ? { folderUri: uri } : { workspaceUri: uri }], { forceNewWindow: true, noRecentEntry: !!owner });
 		this.missing.delete(project.uri);
-		if (current() && owner === this.account?.workspaceOwner && uri.toString() !== project.uri) { await this.removeHistory(project.uri, owner); }
+		if (current() && owner === this.account?.workspaceOwner && uri.toString() !== project.uri) {
+			if (project.pinnedAt && !await setLibraryPinned(this.commands, owner, { ...project, name: basenameOrAuthority(uri) }, uri.toString(), true, project.uri)) { return; }
+			if (current() && owner === this.account?.workspaceOwner) { await this.removeHistory(project.uri, owner); }
+		}
 	}
 
 	private async readManagedWorkspaceRoots(): Promise<URI[]> {
@@ -932,9 +940,11 @@ export class StudioLaunchpad extends Disposable {
 		const owner = this.account?.workspaceOwner;
 		const state = this.start.state;
 		if (!this.projectScopeReady()) { return []; }
-		if (!owner) { return this.recent; }
-		return (state?.recent ?? []).flatMap(row => row.kind === 'folder' || row.kind === 'workspace'
+		const records = (state?.recent ?? []).flatMap<LaunchpadProject>(row => row.kind === 'folder' || row.kind === 'workspace'
 			? [{ ...row, kind: row.kind, name: row.projectName || row.label, path: URI.parse(row.uri).fsPath }] : []);
+		if (owner) { return records; }
+		const native = new Set(this.recent.map(row => row.uri));
+		return [...this.recent, ...records.filter(row => row.pinnedAt && !native.has(row.uri))];
 	}
 
 	private paint(): void {
@@ -950,20 +960,21 @@ export class StudioLaunchpad extends Disposable {
 		const hidden = new Set(this.libraryExtras?.hiddenUris);
 		const builtinUris = new Set(this.builtinProjects?.map(p => p.uri));
 		// Extension-owned workspaces need their library record, not a filename fallback.
-		const visible = (row: LaunchpadProject) => !builtinUris.has(row.uri) && !this.builtinWorkspaceUris.has(row.uri) && !hidden.has(row.uri) && (extra.has(row.uri) || !this.managedWorkspaceUris.has(row.uri));
 		const metadata = new Map(state?.workspaceOwner === owner ? state?.recent.map(row => [row.uri, row]) : undefined);
+		const visible = (row: LaunchpadProject) => !builtinUris.has(row.uri) && !this.builtinWorkspaceUris.has(row.uri) && !hidden.has(row.uri)
+			&& (extra.has(row.uri) || !metadata.get(row.uri)?.managed && !this.managedWorkspaceUris.has(row.uri));
 		const live = new Map<string, LaunchpadProject>();
 		for (const window of windows) {
 			if (!live.has(window.uri) || window.dirty) { live.set(window.uri, window); }
 		}
 		const enrich = (row: LaunchpadProject, window?: LaunchpadProject): LaunchpadProject => {
 			const managed = extra.get(row.uri);
-			if (managed) { return { ...managed, windowId: row.windowId ?? window?.windowId, dirty: row.dirty ?? window?.dirty }; }
 			const info = metadata.get(row.uri);
+			if (managed) { return { ...managed, pinnedAt: info?.pinnedAt, windowId: row.windowId ?? window?.windowId, dirty: row.dirty ?? window?.dirty }; }
 			const saved = this.savedProjects.get(row.uri);
 			// Once inspected, an absent field is authoritative (e.g. a plain folder replacing a release).
 			const details = info?.artwork ? info : { ...saved, ...info };
-			return { ...row, projectId: details.projectId, projectType: details.projectType, distribution: details.distribution,
+			return { ...row, pinnedAt: info?.pinnedAt, projectId: details.projectId, projectType: details.projectType, distribution: details.distribution,
 				artwork: details.artwork, entries: details.entries, avatarUrl: details.avatarUrl, version: details.version, description: details.description,
 				name: details.projectName || info?.label || saved?.name || row.name, lastOpened: info?.lastOpened ?? saved?.lastOpened,
 				windowId: row.windowId ?? window?.windowId, dirty: row.dirty ?? window?.dirty, missing: !window && row.windowId === undefined && this.missing.has(row.uri) };

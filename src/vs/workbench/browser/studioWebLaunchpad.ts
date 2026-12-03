@@ -42,7 +42,7 @@ import { projectUsageBridge } from './studioProjectUsage.js';
 import { projectRuntimeDependencyReader } from './studioProjectDetails.js';
 import { CatalogPage } from './studioLaunchpadStore.js';
 import { StudioLaunchpadStoreFrame } from './studioLaunchpadStoreFrame.js';
-import { LaunchpadProjectMetadata, projectCoverReader } from './studioLaunchpadCards.js';
+import { LaunchpadProjectMetadata, projectCoverReader, setLibraryPinned } from './studioLaunchpadCards.js';
 import type { LibraryDetailAction } from './studioLaunchpadLibrary.js';
 import { StudioNotificationInbox } from './studioNotificationInbox.js';
 import { openStudioWebIm } from './studioWebLaunchpadApp.js';
@@ -155,6 +155,11 @@ export class StudioWebLaunchpad extends Disposable {
 				mountStudioCredentials(modal, key => commands.executeCommand('studio.internalOpenBotCredentials', { uri: uri.toString(), projectId: project.projectId, entryId }, this.account?.workspaceOwner ?? null, key));
 			},
 			remove: project => run(this.removeProject(project)),
+			setPinned: (project, pinned) => {
+				const { owner, current } = this.projectScope();
+				const uri = this.pinUri(project.uri, owner);
+				if (current() && uri) { run(setLibraryPinned(commands, owner, project, uri, pinned)); }
+			},
 			canRemove: project => !project.managed,
 			copyPath: project => run(clipboard.writeText(project.path)),
 			detailActions: async (project, source) => {
@@ -404,12 +409,13 @@ export class StudioWebLaunchpad extends Disposable {
 			const key = uri.toString();
 			if (!projects.has(key)) {
 				recent.set(key, row);
+				if (row.managed) { continue; } // Only the active Bot catalogue can supply a managed workspace.
 				projects.set(key, { ...row, uri: key, kind: row.kind, name: row.projectName ?? row.label, path: this.labels.getUriLabel(uri) });
 			}
 		}
 		for (const row of history?.workspaces ?? []) {
 			const folder = isRecentFolder(row), uri = folder ? row.folderUri : row.workspace.configPath;
-			if (uri.scheme === Schemas.vscodeRemote && uri.authority === this.authority && !projects.has(uri.toString())) {
+			if (uri.scheme === Schemas.vscodeRemote && uri.authority === this.authority && !projects.has(uri.toString()) && !recent.get(uri.toString())?.managed) {
 				projects.set(uri.toString(), { uri: uri.toString(), kind: folder ? 'folder' : 'workspace', name: row.label ?? basenameOrAuthority(uri), path: this.labels.getUriLabel(uri) });
 			}
 		}
@@ -446,7 +452,7 @@ export class StudioWebLaunchpad extends Disposable {
 			if (!project.managed || project.kind !== 'workspace' || !project.parentUri) { continue; }
 			const uri = this.hostUri(URI.parse(project.uri)), parent = this.hostUri(URI.parse(project.parentUri));
 			if (uri && parent && !uri.query && !uri.fragment && uri.path.endsWith('.code-workspace')) {
-				projects.set(uri.toString(), { ...project, uri: uri.toString(), parentUri: parent.toString() });
+				projects.set(uri.toString(), { ...project, pinnedAt: recent.get(uri.toString())?.pinnedAt, uri: uri.toString(), parentUri: parent.toString() });
 			}
 		}
 		const publish = (rows: LaunchpadProject[]) => {
@@ -525,6 +531,11 @@ export class StudioWebLaunchpad extends Disposable {
 
 	private projectScopeReady(): boolean {
 		return isStudioProjectScopeReady(this.start.state, this.account?.workspaceOwner, this.startVisibilitySettled);
+	}
+
+	private pinUri(value: string, owner: string | undefined): string | undefined {
+		const local = this.localUri(URI.parse(value));
+		return local && (owner ? local.toString() : this.recent.get(value)?.uri ?? value);
 	}
 
 	private projectScope() {
@@ -614,12 +625,13 @@ export class StudioWebLaunchpad extends Disposable {
 			if (this.missingProjects.delete(project.uri)) { this.paint(); }
 			return;
 		}
-		if (owner) {
-			const old = this.localUri(URI.parse(project.uri));
-			if (old) { await this.commands.executeCommand('studio.internalEditWorkspaceHistory', owner, 'remove', [old.toString()]); }
-		} else {
-			await this.workspaces.removeRecentlyOpened([URI.parse(project.uri)]);
+		if (project.pinnedAt) {
+			const from = this.pinUri(project.uri, owner), to = this.pinUri(selected.toString(), owner);
+			if (!from || !to || !await setLibraryPinned(this.commands, owner, { ...project, name: basenameOrAuthority(selected) }, to, true, from) || !current()) { return; }
 		}
+		const old = this.pinUri(project.uri, owner);
+		if (old && (owner || this.recent.has(project.uri))) { await this.commands.executeCommand('studio.internalEditWorkspaceHistory', owner ?? null, 'remove', [old]); }
+		if (!owner && current()) { await this.workspaces.removeRecentlyOpened([URI.parse(project.uri)]); }
 	}
 
 	private async runFolderBotAction(project: LaunchpadProject, action: string): Promise<void> {
@@ -640,10 +652,8 @@ export class StudioWebLaunchpad extends Disposable {
 	private async removeProject(project: LaunchpadProject): Promise<void> {
 		const { owner, current } = this.projectScope();
 		if (project.builtin || project.managed || !current()) { return; }
-		const uri = URI.parse(project.uri);
 		const record = { ...(this.recent.get(project.uri) ?? { kind: project.kind, label: project.name, lastOpened: 0 }),
-			uri: owner && uri.scheme === Schemas.vscodeRemote && uri.authority === this.authority
-				? uri.with({ scheme: Schemas.file, authority: '' }).toString() : project.uri };
+			uri: this.pinUri(project.uri, owner) ?? project.uri };
 		if (await this.commands.executeCommand<boolean>('studio.removeRecentProject', record, owner ?? null) && !owner && current()) {
 			await this.workspaces.removeRecentlyOpened([URI.parse(project.uri)]);
 		}

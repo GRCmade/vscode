@@ -39,6 +39,7 @@ export interface LibraryActions {
 	openBotCredentials?(p: LaunchpadProject, entryId: string | undefined, modal: LibraryBotModal): void;
 	canOpenBotCredentials?(p: LaunchpadProject): boolean;
 	remove(p: LaunchpadProject): void;
+	setPinned?(p: LaunchpadProject, pinned: boolean): void;
 	canRemove?(p: LaunchpadProject): boolean;
 	reveal?(p: LaunchpadProject): void;
 	copyPath(p: LaunchpadProject): void;
@@ -76,6 +77,7 @@ export class LaunchpadLibrary extends Disposable {
 	private filter = 'all';
 	private signature?: string;
 	private actionScope = '';
+	private workspaceOwner?: string;
 	private actionRevision = 0;
 	private preview = false;
 	private readonly detailActionStates = new Map<DetailActionSource, DetailActionState>();
@@ -139,11 +141,11 @@ export class LaunchpadLibrary extends Disposable {
 		this.element.append(rail, this.shelf);
 	}
 
-	update(recent: LaunchpadProject[], windows: LaunchpadProject[], canCreate: boolean, actionScope: string, category?: LibraryProjectCategory, builtinProjects: LaunchpadProject[] = [], loading = false, preview = false): void {
+	update(recent: LaunchpadProject[], windows: LaunchpadProject[], canCreate: boolean, actionScope: string, category?: LibraryProjectCategory, builtinProjects: LaunchpadProject[] = [], loading = false, preview = false, workspaceOwner?: string): void {
 		this.createButton.disabled = loading || preview || !canCreate;
 		this.importButton.disabled = loading || preview;
 		const wasLoading = !this.loading.hidden;
-		if (preview !== this.preview || actionScope !== this.actionScope || loading && !wasLoading) {
+		if (preview !== this.preview || actionScope !== this.actionScope || workspaceOwner !== this.workspaceOwner || loading && !wasLoading) {
 			++this.actionRevision;
 			this.detailActionStates.clear();
 			this.updateDetailActions = undefined;
@@ -151,6 +153,7 @@ export class LaunchpadLibrary extends Disposable {
 			this.activeProjects.clear();
 		}
 		this.actionScope = actionScope;
+		this.workspaceOwner = workspaceOwner;
 		this.preview = preview;
 		if (wasLoading !== loading) {
 			this.loading.hidden = !loading;
@@ -164,7 +167,7 @@ export class LaunchpadLibrary extends Disposable {
 			} else { this.content.removeAttribute('aria-busy'); }
 		}
 		if (loading) { this.signature = ''; return; }
-		const signature = JSON.stringify([recent, windows, actionScope, category, builtinProjects, preview]); if (signature === this.signature) { return; }
+		const signature = JSON.stringify([recent, windows, actionScope, workspaceOwner, category, builtinProjects, preview]); if (signature === this.signature) { return; }
 		this.signature = signature; this.history = new Set(recent.map(p => p.uri));
 		this.category = category;
 		this.linkedProjects = new Set(category?.projectUris);
@@ -222,6 +225,10 @@ export class LaunchpadLibrary extends Disposable {
 		if (this.preview) {
 			this.actions.contextMenu.showContextMenu({ getAnchor: () => point ?? origin, getActions: () => items, autoSelectFirstItem: !point });
 			return;
+		}
+		if (!p.builtin && this.actions.setPinned) {
+			const pinned = !!p.pinnedAt;
+			items.push(action(pinned ? 'unpin' : 'pin', this.pinLabel(p), () => this.actions.setPinned!(p, !pinned)));
 		}
 		items.push(new Separator());
 		if (this.actions.reveal && p.uri.startsWith('file:') && !p.missing) { items.push(action('reveal', t('Show in file manager', '在文件管理器中显示'), () => this.actions.reveal?.(p))); }
@@ -373,12 +380,17 @@ export class LaunchpadLibrary extends Disposable {
 		return parent && !parent.parentUri ? parent : undefined;
 	}
 
+	private pinLabel(project: LaunchpadProject): string {
+		return project.pinnedAt ? this.t('Unpin', '取消固定') : this.t('Pin', '固定');
+	}
+
 	private renderIndex(rows: LaunchpadProject[], builtins: LaunchpadProject[], collapsed: Set<string>): void {
 		const roots = new Set(rows.map(p => p.uri));
 		const branches = new Map<string, LaunchpadProject[]>();
 		for (const p of rows) {
 			const parent = this.parentProject(p);
-			if (!parent) { continue; }
+			// Pins are individual shortcuts: neither a parent nor its instances are implicitly pinned.
+			if (!parent || p.pinnedAt || parent.pinnedAt) { continue; }
 			roots.delete(p.uri);
 			roots.add(parent.uri);
 			let children = branches.get(parent.uri);
@@ -390,24 +402,31 @@ export class LaunchpadLibrary extends Disposable {
 			if (p.uri === this.selected) { b.setAttribute('aria-current', 'page'); }
 			this.bindMenu(b, p); return b;
 		};
-		const items: HTMLElement[] = [];
-		if (builtins.length) {
-			const section = element('section', 'lp-index-builtin');
-			const label = element('h3', 'lp-index-builtin-title', this.t('Built-in projects', '内置项目'));
-			label.id = 'lp-index-builtin-title';
-			section.setAttribute('aria-labelledby', label.id);
-			section.append(label, ...builtins.map(row));
-			items.push(section);
-		}
-		for (const p of this.projects.values()) {
-			if (!roots.has(p.uri)) { continue; }
+		const lineFor = (p: LaunchpadProject, project = row(p)) => {
+			const line = element('div', 'lp-index-line'); line.append(project);
+			if (!this.preview && !p.builtin && this.actions.setPinned) {
+				const pin = button('', p.pinnedAt ? 'pinned' : 'pin', () => this.actions.setPinned!(p, !p.pinnedAt), 'lp-index-pin');
+				pin.dataset.key = 'pin:' + p.uri;
+				pin.title = `${this.pinLabel(p)}: ${p.name}`; pin.setAttribute('aria-label', pin.title);
+				pin.classList.toggle('lp-is-pinned', !!p.pinnedAt); line.append(pin);
+			}
+			return line;
+		};
+		const section = (group: 'builtin' | 'pinned', title: string, entries: HTMLElement[]) => {
+			const node = element('section', 'lp-index-' + group), label = element('h3', 'lp-index-section-title', title);
+			label.id = `lp-index-${group}-title`; node.setAttribute('aria-labelledby', label.id);
+			node.append(label, ...entries); return node;
+		};
+		let branchId = 0;
+		const branchFor = (p: LaunchpadProject) => {
 			const children = branches.get(p.uri);
-			if (!children) { items.push(row(p)); continue; }
-			const branch = element('div', 'lp-index-branch'), line = element('div', 'lp-index-line');
-			const group = element('div', 'lp-index-children'); group.id = 'lp-index-children-' + items.length;
+			if (!children) { return lineFor(p); }
+			const branch = element('div', 'lp-index-branch');
+			const group = element('div', 'lp-index-children'); group.id = 'lp-index-children-' + branchId++;
 			const project = row(p); project.id = group.id + '-parent';
+			const line = lineFor(p, project);
 			group.setAttribute('role', 'group'); group.setAttribute('aria-labelledby', project.id);
-			group.append(...children.map(row));
+			group.append(...children.map(child => lineFor(child)));
 			const toggle = button('', '', () => {
 				if (!collapsed.delete(p.uri)) { collapsed.add(p.uri); }
 				update();
@@ -421,9 +440,13 @@ export class LaunchpadLibrary extends Disposable {
 			};
 			toggle.dataset.key = 'branch:' + p.uri;
 			toggle.setAttribute('aria-controls', group.id);
-			update(); line.append(project, toggle); branch.append(line, group); items.push(branch);
-		}
-		this.index.replaceChildren(...items);
+			update(); line.append(toggle); branch.append(line, group); return branch;
+		};
+		const visibleRoots = [...this.projects.values()].filter(p => !p.builtin && roots.has(p.uri));
+		const pinned = visibleRoots.filter(p => p.pinnedAt).sort((a, b) => b.pinnedAt! - a.pinnedAt! || a.uri.localeCompare(b.uri));
+		this.index.replaceChildren(...(builtins.length ? [section('builtin', this.t('Built-in projects', '内置项目'), builtins.map(row))] : []),
+			...(pinned.length ? [section('pinned', this.t('Pinned', '已固定'), pinned.map(branchFor))] : []),
+			...visibleRoots.filter(p => !p.pinnedAt).map(branchFor));
 	}
 
 	private render(): void {

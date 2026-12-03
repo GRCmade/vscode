@@ -42,6 +42,7 @@ function cards(rows: LaunchpadProject[], budget: { left: number }, builtin: bool
 		if (typeof row.projectType === 'string') { card.projectType = row.projectType.slice(0, 64); }
 		if (typeof row.version === 'string') { card.version = row.version.slice(0, 128); }
 		if (Number.isFinite(row.lastOpened)) { card.lastOpened = row.lastOpened; }
+		if (!builtin && row.pinnedAt && Number.isSafeInteger(row.pinnedAt) && row.pinnedAt > 0) { card.pinnedAt = row.pinnedAt; }
 		if (row.artwork?.accentColor && /^#[\da-f]{6}$/i.test(row.artwork.accentColor)) { card.artwork = { accentColor: row.artwork.accentColor }; }
 		if (typeof row.avatarUrl === 'string' && row.avatarUrl.length < 8192 && row.avatarUrl.length < budget.left / 4 && row.avatarUrl.startsWith('data:image/')) { card.avatarUrl = row.avatarUrl; }
 		budget.left -= JSON.stringify(card).length + 1;

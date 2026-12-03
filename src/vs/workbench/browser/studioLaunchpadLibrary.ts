@@ -7,6 +7,7 @@ import { addDisposableListener } from '../../base/browser/dom.js';
 import type { IDelayedHoverOptions } from '../../base/browser/ui/hover/hover.js';
 import { HoverPosition } from '../../base/browser/ui/hover/hoverWidget.js';
 import { IAction, Separator, toAction } from '../../base/common/actions.js';
+import { groupByMap } from '../../base/common/collections.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../base/common/lifecycle.js';
 import { createStudioBotDialog, type StudioBotDialogOutlet } from './studioBotDialog.js';
 import { IContextMenuService } from '../../platform/contextview/browser/contextView.js';
@@ -16,6 +17,7 @@ import { projectDetails, type StudioRuntimeDependencyReader } from './studioProj
 import { projectBotAction, projectBotManagementLabel, projectDetailActionGroup, projectRuntimeDependencyView, type ProjectBotAction } from './studioProjectDetailsView.js';
 import { projectUsageKey, StudioProjectUsage, type ProjectUsageBridge } from './studioProjectUsage.js';
 import { edition, LaunchpadProject, libraryArtwork, openProjectLabel, projectMark, typeLabel } from './studioLaunchpadCards.js';
+import { libraryVariants, type LibraryVariant } from './studioLaunchpadVariants.js';
 import { button, element, icon, LaunchpadLabel } from './studioLaunchpadPicker.js';
 
 export interface LibraryProjectCategory {
@@ -73,6 +75,8 @@ export class LaunchpadLibrary extends Disposable {
 	private readonly categoryButton: HTMLButtonElement;
 	private readonly collapsed = new Set<string>();
 	private readonly searchCollapsed = new Set<string>();
+	private readonly variantExpansion = new Map<string, boolean>();
+	private variants = new Map<string, LibraryVariant>();
 	private category?: LibraryProjectCategory;
 	private filter = 'all';
 	private signature?: string;
@@ -145,6 +149,7 @@ export class LaunchpadLibrary extends Disposable {
 		this.createButton.disabled = loading || preview || !canCreate;
 		this.importButton.disabled = loading || preview;
 		const wasLoading = !this.loading.hidden;
+		if (actionScope !== this.actionScope || workspaceOwner !== this.workspaceOwner) { this.variantExpansion.clear(); this.searchCollapsed.clear(); }
 		if (preview !== this.preview || actionScope !== this.actionScope || workspaceOwner !== this.workspaceOwner || loading && !wasLoading) {
 			++this.actionRevision;
 			this.detailActionStates.clear();
@@ -181,6 +186,7 @@ export class LaunchpadLibrary extends Disposable {
 		this.projects = new Map(recent.map(p => [p.uri, p]));
 		for (const p of windows) { if (!this.projects.has(p.uri)) { this.projects.set(p.uri, p); } }
 		for (const p of builtinProjects) { this.projects.set(p.uri, p); }
+		this.variants = libraryVariants([...this.projects.values()].filter(p => !p.builtin), this.t);
 		for (const uri of this.activeProjects) {
 			const current = this.projects.get(uri), prior = previously.get(uri);
 			if (!current || current.missing || current.projectId !== prior?.projectId || current.distribution !== prior?.distribution || current.managed !== prior?.managed) {
@@ -209,6 +215,7 @@ export class LaunchpadLibrary extends Disposable {
 		const project = uri ? this.projects.get(uri) : undefined;
 		const parent = project && this.parentProject(project);
 		if (parent) { (this.search.value.trim() ? this.searchCollapsed : this.collapsed).delete(parent.uri); }
+		if (project) { this.revealVariant(project); }
 		this.selected = uri; this.render();
 		this.shelf.scrollTop = uri ? 0 : this.homeScroll;
 		if (uri) { this.content.querySelector('h1')?.focus({ preventScroll: true }); }
@@ -384,6 +391,20 @@ export class LaunchpadLibrary extends Disposable {
 		return project.pinnedAt ? this.t('Unpin', '取消固定') : this.t('Pin', '固定');
 	}
 
+	private variantGroupKey(project: LaunchpadProject): string {
+		return `variants:${project.pinnedAt ? 'pinned' : 'library'}:${project.name}`;
+	}
+
+	private revealVariant(project: LaunchpadProject): void {
+		const parent = this.parentProject(project);
+		const root = parent && !project.pinnedAt && !parent.pinnedAt ? parent : project;
+		if (this.variants.has(root.uri)) {
+			const key = this.variantGroupKey(root);
+			if (this.search.value.trim()) { this.searchCollapsed.delete(key); }
+			else { this.variantExpansion.set(key, true); }
+		}
+	}
+
 	private renderIndex(rows: LaunchpadProject[], builtins: LaunchpadProject[], collapsed: Set<string>): void {
 		const roots = new Set(rows.map(p => p.uri));
 		const branches = new Map<string, LaunchpadProject[]>();
@@ -397,8 +418,21 @@ export class LaunchpadLibrary extends Disposable {
 			if (!children) { branches.set(parent.uri, children = []); }
 			children.push(p);
 		}
-		const row = (p: LaunchpadProject) => {
-			const b = button('', '', () => this.show(p.uri), 'lp-index-row'); b.append(projectMark(p), element('span', 'lp-ellipsis', p.name)); b.title = p.path; b.dataset.key = 'index:' + p.uri;
+		const row = (p: LaunchpadProject, grouped = false) => {
+			const b = button('', '', () => this.show(p.uri), 'lp-index-row');
+			const variant = this.variants.get(p.uri);
+			if (!grouped) { b.append(projectMark(p)); }
+			if (variant) {
+				const caption = element('span', 'lp-variant-caption');
+				if (!grouped) { caption.append(element('span', 'lp-ellipsis', p.name)); }
+				const meta = element('span', 'lp-variant-meta');
+				meta.append(element('span', 'lp-variant-edition', variant.edition));
+				if (variant.version) { meta.append(element('span', '', variant.version)); }
+				caption.append(meta, element('small', 'lp-variant-location', variant.location));
+				b.append(caption);
+				b.setAttribute('aria-label', [p.name, variant.edition, variant.version, variant.location].filter(Boolean).join(' · '));
+			} else { b.append(element('span', 'lp-ellipsis', p.name)); }
+			b.title = p.path; b.dataset.key = 'index:' + p.uri;
 			if (p.uri === this.selected) { b.setAttribute('aria-current', 'page'); }
 			this.bindMenu(b, p); return b;
 		};
@@ -407,7 +441,7 @@ export class LaunchpadLibrary extends Disposable {
 			if (!this.preview && !p.builtin && this.actions.setPinned) {
 				const pin = button('', p.pinnedAt ? 'pinned' : 'pin', () => this.actions.setPinned!(p, !p.pinnedAt), 'lp-index-pin');
 				pin.dataset.key = 'pin:' + p.uri;
-				pin.title = `${this.pinLabel(p)}: ${p.name}`; pin.setAttribute('aria-label', pin.title);
+				pin.title = `${this.pinLabel(p)}: ${project.getAttribute('aria-label') ?? p.name}`; pin.setAttribute('aria-label', pin.title);
 				this.bindMenu(pin, p); line.append(pin);
 			}
 			return line;
@@ -418,12 +452,13 @@ export class LaunchpadLibrary extends Disposable {
 			node.append(label, ...entries); return node;
 		};
 		let branchId = 0;
-		const branchFor = (p: LaunchpadProject) => {
+		const branchFor = (p: LaunchpadProject, grouped = false) => {
+			const project = row(p, grouped);
 			const children = branches.get(p.uri);
-			if (!children) { return lineFor(p); }
+			if (!children) { return lineFor(p, project); }
 			const branch = element('div', 'lp-index-branch');
 			const group = element('div', 'lp-index-children'); group.id = 'lp-index-children-' + branchId++;
-			const project = row(p); project.id = group.id + '-parent';
+			project.id = group.id + '-parent';
 			const line = lineFor(p, project);
 			group.setAttribute('role', 'group'); group.setAttribute('aria-labelledby', project.id);
 			group.append(...children.map(child => lineFor(child)));
@@ -442,11 +477,39 @@ export class LaunchpadLibrary extends Disposable {
 			toggle.setAttribute('aria-controls', group.id);
 			update(); line.append(toggle); branch.append(line, group); return branch;
 		};
+		const groupedRows = (projects: LaunchpadProject[]) => Array.from(groupByMap(projects, p => p.name).values(), entries => {
+			if (entries.length === 1) { return branchFor(entries[0]); }
+			const first = entries[0], key = this.variantGroupKey(first);
+			const branch = element('div', 'lp-index-branch lp-index-variants');
+			const group = element('div', 'lp-index-children'); group.id = 'lp-index-variants-' + branchId++;
+			const searching = !!this.search.value.trim();
+			const toggle = button('', '', () => {
+				const expanded = group.hasAttribute('hidden');
+				if (searching) {
+					if (expanded) { this.searchCollapsed.delete(key); } else { this.searchCollapsed.add(key); }
+				} else { this.variantExpansion.set(key, expanded); }
+				display(expanded);
+			}, 'lp-variants-toggle');
+			toggle.dataset.key = key; toggle.id = group.id + '-toggle';
+			toggle.setAttribute('aria-label', `${first.name} · ${entries.length} ${this.t('entries', '项')}`);
+			toggle.setAttribute('aria-controls', group.id);
+			group.setAttribute('role', 'group'); group.setAttribute('aria-labelledby', toggle.id);
+			const arrow = icon('chevron-right');
+			toggle.append(projectMark(first), element('span', 'lp-ellipsis', first.name), element('small', 'lp-variant-count', String(entries.length)), arrow);
+			const display = (expanded: boolean) => {
+				group.hidden = !expanded; toggle.setAttribute('aria-expanded', String(expanded));
+				arrow.classList.toggle('codicon-chevron-right', !expanded); arrow.classList.toggle('codicon-chevron-down', expanded);
+			};
+			const containsSelection = entries.some(p => p.uri === this.selected || branches.get(p.uri)?.some(child => child.uri === this.selected));
+			display(searching ? !this.searchCollapsed.has(key) : this.variantExpansion.get(key) ?? containsSelection);
+			group.append(...entries.map(p => branchFor(p, true)));
+			branch.append(toggle, group); return branch;
+		});
 		const visibleRoots = [...this.projects.values()].filter(p => !p.builtin && roots.has(p.uri));
 		const pinned = visibleRoots.filter(p => p.pinnedAt).sort((a, b) => b.pinnedAt! - a.pinnedAt! || a.uri.localeCompare(b.uri));
-		this.index.replaceChildren(...(builtins.length ? [section('builtin', this.t('Built-in projects', '内置项目'), builtins.map(row))] : []),
-			...(pinned.length ? [section('pinned', this.t('Pinned', '已固定'), pinned.map(branchFor))] : []),
-			...visibleRoots.filter(p => !p.pinnedAt).map(branchFor));
+		this.index.replaceChildren(...(builtins.length ? [section('builtin', this.t('Built-in projects', '内置项目'), builtins.map(p => row(p)))] : []),
+			...(pinned.length ? [section('pinned', this.t('Pinned', '已固定'), groupedRows(pinned))] : []),
+			...groupedRows(visibleRoots.filter(p => !p.pinnedAt)));
 	}
 
 	private render(): void {
@@ -466,7 +529,11 @@ export class LaunchpadLibrary extends Disposable {
 				default: return true;
 			}
 		};
-		const matching = (p: LaunchpadProject) => !query || `${p.name} ${p.path}`.toLocaleLowerCase().includes(query);
+		const matching = (p: LaunchpadProject) => {
+			if (!query) { return true; }
+			const variant = this.variants.get(p.uri);
+			return [p.name, p.path, variant?.version ?? p.version, variant?.edition, variant?.location].join(' ').toLocaleLowerCase().includes(query);
+		};
 		const builtins = [...this.projects.values()].filter(p => p.builtin && matching(p));
 		const matches = [...this.projects.values()].filter(p => !p.builtin && matching(p));
 		const rows = matches.filter(inFilter);
@@ -477,6 +544,10 @@ export class LaunchpadLibrary extends Disposable {
 		});
 		const focus = document.activeElement instanceof HTMLElement && this.element.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
 		const heading = (title: string, count?: number) => { const h = element('header', 'lp-shelf-head'); h.append(element('h2', '', title)); if (count !== undefined) { h.append(element('small', '', String(count))); } return h; };
+		if (focus?.startsWith('pin:') || focus?.startsWith('index:')) {
+			const project = this.projects.get(focus.slice(focus.indexOf(':') + 1));
+			if (project) { this.revealVariant(project); }
+		}
 		this.renderIndex(indexRows, builtins, query ? this.searchCollapsed : this.collapsed);
 		this.toolbar.hidden = !!selected;
 		const restoreFocus = () => { if (focus) { Array.from(this.element.querySelectorAll<HTMLElement>('[data-key]')).find(b => b.dataset.key === focus)?.focus({ preventScroll: true }); } };
@@ -594,7 +665,11 @@ export class LaunchpadLibrary extends Disposable {
 				const tags = element('span', 'lp-card-tags'); tags.append(element('span', 'lp-edition', edition(p, t)));
 				if (p.projectType) { tags.append(element('small', '', typeLabel(p.projectType, t))); }
 				if (p.windowId !== undefined || p.missing) { tags.append(element('small', 'lp-state', p.missing ? t('Not found', '路径失效') : p.dirty ? t('Unsaved', '未保存') : t('Open', '已打开'))); }
-				meta.append(tags); b.append(art, meta);
+				const variant = this.variants.get(p.uri);
+				if (variant?.version) { tags.append(element('small', '', variant.version)); }
+				meta.append(tags);
+				if (variant) { meta.append(element('small', 'lp-variant-location', variant.location)); }
+				b.append(art, meta);
 				const more = button('', 'ellipsis', () => this.manage(p, more), 'lp-card-more'); more.title = t('Project actions', '项目操作'); more.setAttribute('aria-label', `${more.title}: ${p.name}`); more.setAttribute('aria-haspopup', 'menu');
 				this.bindMenu(b, p);
 				item.append(b, more); grid.append(item);

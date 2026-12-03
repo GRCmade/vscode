@@ -101,7 +101,7 @@
 .lp-index-builtin,.lp-index-pinned { display: flex; flex-direction: column; gap: 2px; padding-block-end: 8px; margin-block-end: 6px; border-block-end: 1px solid var(--lp-line); }
 .lp-index-section-title { margin: 0; padding: 0 7px 4px; font-size: 12px; font-weight: 600; color: var(--lp-muted); }
 .studio-launchpad .lp-index-row { justify-content: start; width: 100%; min-height: 29px; padding-inline: var(--lp-row-inset); gap: 8px; }
-.lp-index-row img { width: 18px; height: 18px; border-radius: 3px; }
+.lp-index-row img,.lp-variants-toggle img { width: 18px; height: 18px; border-radius: 3px; }
 .studio-launchpad .lp-index-row[aria-current=page] { color: var(--lp-strong); background: var(--vscode-list-inactiveSelectionBackground,var(--lp-hover)); }
 .lp-index-branch { display: flex; flex-direction: column; gap: 2px; }
 /* Both buttons share the first grid cell. Only a branch toggle gets its own column. */
@@ -115,6 +115,13 @@
 .studio-launchpad .lp-index-toggle { grid-area: 1 / 2; padding: 0; }
 .lp-index-children { display: flex; flex-direction: column; gap: 2px; margin-inline-start: 15px; padding-inline-start: 4px; border-inline-start: 1px solid var(--lp-line); }
 .lp-index-children[hidden] { display: none; }
+.studio-launchpad .lp-variants-toggle { justify-content: start; width: 100%; min-width: 0; min-height: 29px; gap: 8px; padding-inline: var(--lp-row-inset); }
+.lp-variant-count { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.lp-variants-toggle > :is(img,.codicon,.lp-variant-count) { flex: none; }
+.lp-variant-caption { display: grid; min-width: 0; gap: 2px; text-align: start; }
+.lp-variant-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; overflow-wrap: anywhere; }
+.lp-variant-edition { border: 1px solid var(--lp-edge); border-radius: 3px; padding-inline: 4px; font-size: 11px; }
+.lp-variant-location { overflow-wrap: anywhere; }
 .lp-ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .lp-shelf,.lp-store-content { padding: 22px var(--lp-pad) 32px; }
 .lp-library-title { display: grid; gap: 12px; }

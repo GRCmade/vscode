@@ -15,10 +15,14 @@
 .studio-bot-dialog[data-kind=artifacts] { --bot-width: 720px; --bot-height: 410px; }
 .studio-bot-dialog[data-kind=settings] { --bot-width: 700px; --bot-height: 440px; }
 .studio-bot-dialog[data-kind=memory] { --bot-width: 840px; --bot-height: 500px; }
-.studio-bot-dialog[data-kind=credentials] { --bot-width: 590px; --bot-height: 440px; }
+.studio-bot-dialog[data-kind=credentials] { --bot-width: 560px; --bot-height: 456px; }
 .studio-bot-dialog[open] { display: grid; grid-template-rows: auto minmax(0,1fr); }
 .studio-bot-dialog::backdrop { background: rgb(0 0 0 / .36); }
-.studio-bot-dialog .studio-bot-dialog-head { display: flex; align-items: center; gap: 12px; padding: 14px var(--bot-inset); border-bottom: 1px solid var(--bot-line); }
+.studio-bot-dialog .studio-bot-dialog-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; padding: 16px var(--bot-inset); background: color-mix(in srgb,var(--vscode-foreground) 3%,var(--bot-surface)); border-bottom: 1px solid var(--bot-line); }
+.studio-bot-dialog-back { grid-column: 1 / 3; justify-self: start; display: inline-flex; align-items: center; gap: 6px; color: var(--vscode-descriptionForeground); background: transparent; border: 0; padding: 4px 0; font: inherit; cursor: pointer; }
+.studio-bot-dialog-back:hover { color: var(--vscode-textLink-foreground); }
+.studio-bot-dialog-back ~ .studio-bot-dialog-dismiss { grid-column: 3; grid-row: 1; }
+.studio-bot-dialog-back ~ .studio-bot-dialog-mark { grid-column: 1; }
 .studio-bot-dialog-mark { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 6px; color: var(--vscode-textLink-foreground); background: color-mix(in srgb,currentColor 9%,transparent); }
 .studio-bot-dialog .studio-bot-dialog-identity { flex: 1; min-width: 0; }
 .studio-bot-dialog .studio-bot-dialog-identity h2 { margin: 0; font-size: 16px; line-height: 1.35; font-weight: 600; }

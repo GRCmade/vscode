@@ -12,6 +12,7 @@ import './media/studioBotDialog.css';
 export interface StudioBotDialogOutlet {
 	readonly surface: HTMLElement;
 	readonly lifetime: DisposableStore;
+	setPage(title?: string, back?: () => void): void;
 	ready(): void;
 	fail(reason?: 'untrusted' | 'busy' | 'storage'): void;
 	close(): void;
@@ -47,8 +48,16 @@ export function createStudioBotDialog(title: string, subject: string, glyph: str
 	if (subject) { const sub = element('p', '', subject); sub.title = subject; identity.append(sub); }
 	const dismiss = button('', 'close', close, 'studio-bot-dialog-dismiss');
 	dismiss.title = t('Close', '关闭'); dismiss.setAttribute('aria-label', dismiss.title);
+	const back = element('button', 'studio-bot-dialog-back');
+	back.type = 'button'; back.append(icon('arrow-left'), title);
+	back.setAttribute('aria-label', t(`Back to ${title}`, `返回${title}`));
 	header.append(mark, identity, dismiss);
 	const body = element('div', 'studio-bot-dialog-body');
 	dialog.append(header, body);
-	return { dialog, body, dismiss };
+	const setPage = (pageTitle = title, onBack?: () => void) => {
+		heading.textContent = pageTitle;
+		if (onBack) { header.prepend(back); } else { back.remove(); }
+		back.onclick = onBack ?? null;
+	};
+	return { dialog, body, dismiss, setPage };
 }

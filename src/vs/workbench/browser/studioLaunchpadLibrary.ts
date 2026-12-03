@@ -721,7 +721,7 @@ export class LaunchpadLibrary extends Disposable {
 		const lifetime = new DisposableStore();
 		const close = () => { if (!lifetime.isDisposed) { this.closeBotModal(); } };
 		const subject = `${project.managed ? t('Bot instance', 'Bot 分身') : t('Original Bot', 'Bot 本体')} · ${project.name}`;
-		const { dialog, body, dismiss } = createStudioBotDialog(title, subject, projectBotAction(kind, t)[1], kind, close, t);
+		const { dialog, body, dismiss, setPage } = createStudioBotDialog(title, subject, projectBotAction(kind, t)[1], kind, close, t);
 		dialog.classList.add('lp-bot-modal');
 		const state = element('div', 'lp-bot-modal-state'), symbol = icon('loading'), message = element('p', 'lp-bot-modal-status');
 		message.setAttribute('role', 'status');
@@ -758,7 +758,7 @@ export class LaunchpadLibrary extends Disposable {
 							: t('Could not open this panel. Check that the project folder and Bot entry are available.', '无法打开此面板。请确认项目文件夹和 Bot 入口仍然可用。');
 				retry.hidden = false; dismiss.focus({ preventScroll: true });
 			};
-			const modal: LibraryBotModal = { surface, lifetime: attempt, title, close: () => { if (!attempt.isDisposed) { close(); } }, fail, ready: () => {
+			const modal: LibraryBotModal = { surface, lifetime: attempt, title, setPage, close: () => { if (!attempt.isDisposed) { close(); } }, fail, ready: () => {
 				if (!attempt.isDisposed && dialog.open) { state.hidden = true; surface.inert = false; dialog.classList.add('lp-bot-modal-ready'); }
 			} };
 			try {

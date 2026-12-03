@@ -8,7 +8,7 @@ import type { IDelayedHoverOptions } from '../../base/browser/ui/hover/hover.js'
 import { HoverPosition } from '../../base/browser/ui/hover/hoverWidget.js';
 import { IAction, Separator, toAction } from '../../base/common/actions.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../base/common/lifecycle.js';
-import { generateUuid } from '../../base/common/uuid.js';
+import { createStudioBotDialog, type StudioBotDialogOutlet } from './studioBotDialog.js';
 import { IContextMenuService } from '../../platform/contextview/browser/contextView.js';
 import type { IHoverService } from '../../platform/hover/browser/hover.js';
 import { studioBotIcon } from '../common/studioProjectIcons.js';
@@ -36,7 +36,7 @@ export interface LibraryActions {
 	runProject?(p: LaunchpadProject, entryId?: string): void;
 	canMountBotManagement?(kind: Exclude<ProjectBotAction, 'credentials'>, project: LaunchpadProject): boolean;
 	mountBotManagement?(kind: Exclude<ProjectBotAction, 'credentials'>, project: LaunchpadProject, entryId: string | undefined, modal: LibraryBotModal): void;
-	openBotCredentials?(p: LaunchpadProject, entryId?: string): void;
+	openBotCredentials?(p: LaunchpadProject, entryId: string | undefined, modal: LibraryBotModal): void;
 	canOpenBotCredentials?(p: LaunchpadProject): boolean;
 	remove(p: LaunchpadProject): void;
 	canRemove?(p: LaunchpadProject): boolean;
@@ -54,13 +54,8 @@ export interface LibraryActions {
 	runDetailAction?(p: LaunchpadProject, id: string): Promise<void>;
 }
 
-export interface LibraryBotModal {
-	readonly surface: HTMLElement;
-	readonly lifetime: DisposableStore;
+export interface LibraryBotModal extends StudioBotDialogOutlet {
 	readonly title: string;
-	ready(): void;
-	fail(reason?: 'untrusted'): void;
-	close(): void;
 }
 
 export class LaunchpadLibrary extends Disposable {
@@ -513,8 +508,7 @@ export class LaunchpadLibrary extends Disposable {
 						const [title, icon] = projectBotAction(kind, t);
 						const label = botEntries.length > 1 ? `${title} · ${entry?.name ?? entry?.entryId}` : title;
 						const open = button(label, icon, () => {
-							if (kind === 'credentials') { this.actions.openBotCredentials?.(selected, entry?.entryId); }
-							else { this.openBotModal(kind, selected, entry?.entryId, label, open); }
+							this.openBotModal(kind, selected, entry?.entryId, label, open);
 						}, 'studio-project-action lp-outline');
 						open.dataset.key = `bot-${kind}:${selected.uri}:${entry?.entryId ?? ''}`;
 						open.setAttribute('aria-haspopup', 'dialog');
@@ -623,23 +617,19 @@ export class LaunchpadLibrary extends Disposable {
 			project.entries?.filter(entry => entry.type === 'bot').map(entry => entry.entryId)]);
 	}
 
-	private openBotModal(kind: Exclude<ProjectBotAction, 'credentials'>, project: LaunchpadProject, entryId: string | undefined, title: string, origin: HTMLButtonElement): void {
+	private openBotModal(kind: ProjectBotAction, project: LaunchpadProject, entryId: string | undefined, title: string, origin: HTMLButtonElement): void {
 		if (this.hasBotModal) { return; }
 		const t = this.t;
 		const lifetime = new DisposableStore();
-		const dialog = element('dialog', 'lp-dialog lp-bot-modal');
-		const header = element('header', 'lp-bot-modal-header');
-		const heading = element('h2', '', title);
-		heading.id = `studio-bot-modal-${generateUuid()}`;
-		dialog.setAttribute('aria-labelledby', heading.id);
 		const close = () => { if (!lifetime.isDisposed) { this.closeBotModal(); } };
-		const dismiss = button('', 'close', close, 'lp-tool');
-		dismiss.title = t('Close', '关闭'); dismiss.setAttribute('aria-label', dismiss.title);
-		header.append(heading, dismiss);
-		const message = element('p', 'lp-bot-modal-status', t('Loading…', '正在加载…'));
+		const subject = `${project.managed ? t('Bot instance', 'Bot 分身') : t('Original Bot', 'Bot 本体')} · ${project.name}`;
+		const { dialog, body, dismiss } = createStudioBotDialog(title, subject, projectBotAction(kind, t)[1], kind, close, t);
+		dialog.classList.add('lp-bot-modal');
+		const state = element('div', 'lp-bot-modal-state'), symbol = icon('loading'), message = element('p', 'lp-bot-modal-status');
 		message.setAttribute('role', 'status');
-		const surface = element('div', 'lp-bot-modal-frame');
-		dialog.append(header, message, surface);
+		const retry = button(t('Try again', '重试'), 'refresh', () => mount(), 'lp-bot-modal-retry');
+		state.append(symbol, message, retry); body.append(state);
+		const active = lifetime.add(new MutableDisposable<DisposableStore>());
 		this.element.append(dialog);
 		lifetime.add(addDisposableListener(dialog, 'close', close));
 		this.botModal.value = { key: this.botProjectKey(project), dispose: () => {
@@ -651,21 +641,34 @@ export class LaunchpadLibrary extends Disposable {
 			}
 		} };
 		dialog.showModal(); dismiss.focus({ preventScroll: true });
-		const fail = (reason?: 'untrusted') => {
+		const mount = () => {
 			if (lifetime.isDisposed) { return; }
-			dialog.classList.remove('lp-bot-modal-ready'); dismiss.hidden = message.hidden = false;
-			surface.hidden = true;
-			message.textContent = reason === 'untrusted' ? t('The project folder is not trusted.', '项目文件夹尚未受信任。')
-				: t('Could not open Bot management.', '无法打开 Bot 管理。');
-			dismiss.focus({ preventScroll: true });
+			const attempt = new DisposableStore(); active.value = attempt;
+			const surface = element('div', 'lp-bot-modal-frame'); surface.inert = true; body.append(surface);
+			attempt.add({ dispose: () => surface.remove() });
+			dialog.classList.remove('lp-bot-modal-ready'); state.hidden = false;
+			if (document.activeElement === retry) { dismiss.focus({ preventScroll: true }); }
+			retry.hidden = true;
+			symbol.className = 'codicon codicon-loading codicon-modifier-spin'; message.textContent = t('Loading…', '正在加载…');
+			const fail: LibraryBotModal['fail'] = reason => {
+				if (attempt.isDisposed) { return; }
+				active.clear(); dialog.classList.remove('lp-bot-modal-ready'); state.hidden = false;
+				symbol.className = `codicon codicon-${reason === 'untrusted' ? 'shield' : 'warning'}`;
+				message.textContent = reason === 'untrusted' ? t('The project folder is not trusted.', '项目文件夹尚未受信任。')
+					: reason === 'busy' ? t('Close the other credential prompt, then try again.', '请先关闭另一个凭据窗口，再重试。')
+						: reason === 'storage' ? t('Protected credential storage is unavailable. Nothing was saved.', '受保护的凭据存储不可用，未保存任何凭据。')
+							: t('Could not open this panel. Check that the project folder and Bot entry are available.', '无法打开此面板。请确认项目文件夹和 Bot 入口仍然可用。');
+				retry.hidden = false; dismiss.focus({ preventScroll: true });
+			};
+			const modal: LibraryBotModal = { surface, lifetime: attempt, title, close: () => { if (!attempt.isDisposed) { close(); } }, fail, ready: () => {
+				if (!attempt.isDisposed && dialog.open) { state.hidden = true; surface.inert = false; dialog.classList.add('lp-bot-modal-ready'); }
+			} };
+			try {
+				if (kind === 'credentials') { this.actions.openBotCredentials?.(project, entryId, modal); }
+				else { this.actions.mountBotManagement?.(kind, project, entryId, modal); }
+			} catch { fail(); }
 		};
-		this.actions.mountBotManagement?.(kind, project, entryId, { surface, lifetime, title, close, fail, ready: () => {
-			if (lifetime.isDisposed || !dialog.open) { return; }
-			// The shared panel supplies its own header and close button.
-			dismiss.hidden = true;
-			message.hidden = true;
-			dialog.classList.add('lp-bot-modal-ready');
-		} });
+		mount();
 	}
 
 	override dispose(): void {

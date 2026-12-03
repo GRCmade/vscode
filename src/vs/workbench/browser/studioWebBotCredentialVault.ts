@@ -65,17 +65,22 @@ export async function readWebBotCredential(secrets: ISecretStorageService, autho
 	if (!found) { return; }
 	if (found.value === undefined) { return { status: 'missing' as const }; }
 	const text = new TextEncoder().encode(found.value);
+	const sealed = await sealStudioCredential(text, request.publicKey, id);
+	return signal.aborted || !await authorize() || signal.aborted ? undefined : sealed;
+}
+
+/** Only ciphertext crosses a command boundary; bind each envelope to its intended request. */
+export async function sealStudioCredential(text: Uint8Array<ArrayBuffer>, publicKey: JsonWebKey, id: string) {
 	try {
 		if (text.length > maxBytes) { return { status: 'invalid' as const }; }
 		const nonce = new TextEncoder().encode(id);
-		const wrappingKey = await crypto.subtle.importKey('jwk', request.publicKey, { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['wrapKey']);
+		const wrappingKey = await crypto.subtle.importKey('jwk', publicKey, { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['wrapKey']);
 		const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt']);
 		const iv = crypto.getRandomValues(new Uint8Array(12));
 		const [data, wrapped] = await Promise.all([
 			crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: nonce }, key, text),
 			crypto.subtle.wrapKey('raw', key, wrappingKey, { name: 'RSA-OAEP', label: nonce }),
 		]);
-		if (signal.aborted || !await authorize() || signal.aborted) { return; }
 		const encode = (value: Uint8Array) => encodeBase64(VSBuffer.wrap(value));
 		return { status: 'sealed' as const, iv: encode(iv), key: encode(new Uint8Array(wrapped)), data: encode(new Uint8Array(data)) };
 	} finally { text.fill(0); }

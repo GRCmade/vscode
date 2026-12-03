@@ -1,0 +1,38 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+.studio-bot-dialog {
+	--bot-surface: var(--vscode-editorWidget-background,var(--vscode-editor-background));
+	--bot-line: var(--vscode-widget-border,var(--vscode-panel-border,color-mix(in srgb,currentColor 18%,transparent)));
+	--bot-inset: clamp(16px,3vw,26px);
+	box-sizing: border-box; position: fixed; inset: 0; margin: auto; padding: 0; min-width: 0; max-width: none; max-height: none;
+	width: min(var(--bot-width,760px),calc(100% - 32px)); height: min(var(--bot-height,490px),calc(100dvh - 32px));
+	background: var(--bot-surface); color: var(--vscode-editor-foreground,var(--vscode-foreground));
+	border: 1px solid var(--vscode-contrastBorder,var(--bot-line)); border-radius: 8px; overflow: hidden;
+	box-shadow: 0 16px 48px var(--vscode-widget-shadow,#0004); font: 13px/1.45 var(--vscode-font-family,system-ui); user-select: text; pointer-events: auto;
+}
+.studio-bot-dialog[data-kind=artifacts] { --bot-width: 720px; --bot-height: 410px; }
+.studio-bot-dialog[data-kind=settings] { --bot-width: 700px; --bot-height: 440px; }
+.studio-bot-dialog[data-kind=memory] { --bot-width: 840px; --bot-height: 500px; }
+.studio-bot-dialog[data-kind=credentials] { --bot-width: 590px; --bot-height: 440px; }
+.studio-bot-dialog[open] { display: grid; grid-template-rows: auto minmax(0,1fr); }
+.studio-bot-dialog::backdrop { background: rgb(0 0 0 / .36); }
+.studio-bot-dialog .studio-bot-dialog-head { display: flex; align-items: center; gap: 12px; padding: 14px var(--bot-inset); border-bottom: 1px solid var(--bot-line); }
+.studio-bot-dialog-mark { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 6px; color: var(--vscode-textLink-foreground); background: color-mix(in srgb,currentColor 9%,transparent); }
+.studio-bot-dialog .studio-bot-dialog-identity { flex: 1; min-width: 0; }
+.studio-bot-dialog .studio-bot-dialog-identity h2 { margin: 0; font-size: 16px; line-height: 1.35; font-weight: 600; }
+.studio-bot-dialog .studio-bot-dialog-identity p { margin: 2px 0 0; font-size: 12px; color: var(--vscode-descriptionForeground); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.studio-bot-dialog button.studio-bot-dialog-dismiss { flex: none; width: 32px; height: 32px; padding: 0; display: grid; place-items: center; color: inherit; border: 0; border-radius: 4px; background: transparent; cursor: pointer; }
+.studio-bot-dialog button.studio-bot-dialog-dismiss:hover { background: var(--vscode-toolbar-hoverBackground); }
+.studio-bot-dialog :is(button,input,select):focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
+.studio-bot-dialog-body { position: relative; min-height: 0; min-width: 0; }
+.studio-bot-dialog [hidden] { display: none !important; }
+.lp-bot-modal-frame { position: absolute; inset: 0; overflow: hidden; }
+.lp-bot-modal-frame > iframe:focus { outline: none; }
+.lp-bot-modal:not(.lp-bot-modal-ready) .lp-bot-modal-frame { visibility: hidden; }
+.lp-bot-modal-state { box-sizing: border-box; width: 100%; height: 100%; display: grid; align-content: center; justify-items: center; text-align: center; gap: 12px; padding: var(--bot-inset); color: var(--vscode-descriptionForeground); overflow: auto; }
+.lp-bot-modal-state p { margin: 0; max-width: 42ch; overflow-wrap: anywhere; }
+.studio-bot-dialog .lp-bot-modal-retry { border: 1px solid var(--bot-line); border-radius: 4px; padding: 5px 12px; color: var(--vscode-foreground); background: var(--vscode-button-secondaryBackground); }
+@media (max-width:480px), (max-height:400px) { .studio-bot-dialog { width: min(var(--bot-width,760px),calc(100% - 16px)); height: min(var(--bot-height,490px),calc(100dvh - 16px)); } .studio-bot-dialog .studio-bot-dialog-head { padding-block: 10px; } }
+@media (prefers-reduced-motion:reduce) { .lp-bot-modal-state .codicon { animation: none !important; } }

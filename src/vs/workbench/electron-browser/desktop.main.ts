@@ -12,6 +12,7 @@ import { downloadedStudioProject, hasStudioDownloadRecord, parseStudioReleasePro
 import { joinPath } from '../../base/common/resources.js';
 import { CommandsRegistry } from '../../platform/commands/common/commands.js';
 import { StudioLaunchpad } from './studioLaunchpad.js';
+import { StudioDesktopBotCredentials } from './studioDesktopBotCredentials.js';
 import { StudioNotificationInbox } from '../browser/studioNotificationInbox.js';
 import { INativeHostService } from '../../platform/native/common/native.js';
 import { NativeWindow } from './window.js';
@@ -166,6 +167,7 @@ export class DesktopMain extends Disposable {
 
 		// Window
 		this._register(instantiationService.createInstance(NativeWindow));
+		this._register(instantiationService.createInstance(StudioDesktopBotCredentials));
 		this._register(CommandsRegistry.registerCommand('studio.internalIsLaunchpad', () => !!this.configuration.isStudioLaunchpad));
 		this._register(CommandsRegistry.registerCommand('studio.internalRevealStore', accessor => accessor.get(INativeHostService).openStudioLaunchpadStore()));
 		this._register(CommandsRegistry.registerCommand('studio.internalRevealChat', accessor => accessor.get(INativeHostService).openStudioLaunchpadInbox()));

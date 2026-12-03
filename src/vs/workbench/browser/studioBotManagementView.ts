@@ -28,7 +28,7 @@ export function mountStudioBotManagement(kind: 'settings' | 'memory' | 'artifact
 	lifetime.add(webview.onMessage(({ message }) => {
 		if (lifetime.isDisposed) { return; }
 		if (message?.type === 'ready' && deadline.isScheduled()) {
-			deadline.cancel(); modal.ready(); webview.focus();
+			deadline.cancel(); modal.ready();
 		} else if (message?.type === 'unavailable' && deadline.isScheduled()) {
 			fail(message.status === 'untrusted' ? 'untrusted' : undefined);
 		} else if (message?.type === 'close') { modal.close(); }

@@ -8,6 +8,7 @@ import { addDisposableListener, DragAndDropObserver } from '../../base/browser/d
 import { mainWindow } from '../../base/browser/window.js';
 import { raceTimeout, RunOnceScheduler, Throttler } from '../../base/common/async.js';
 import { mountStudioBotManagement } from '../browser/studioBotManagementView.js';
+import { mountStudioCredentials } from '../browser/studioBotDialog.js';
 import { Emitter, Event } from '../../base/common/event.js';
 import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
 import { ResourceSet } from '../../base/common/map.js';
@@ -174,8 +175,9 @@ export class StudioLaunchpad extends Disposable {
 			openPreview: project => this.openPreviewProject(project).catch(error => { notifications.error(error); }),
 			runProject: (project, entryId) => { if (!this.previewOpens.has(`${this.previewEpoch}:${project.uri}`)) { run(this.openProject(project, entryId)); } },
 			mountBotManagement: (kind, project, entryId, modal) => mountStudioBotManagement(kind, { uri: project.uri, projectId: project.projectId, entryId, owner: this.account?.workspaceOwner ?? null }, modal, webviews, webviewViews, contextKeys),
-			openBotCredentials: (project, entryId) => {
-				if (project.uri.startsWith('file:')) { run(commands.executeCommand('studio.internalOpenBotCredentials', { uri: project.uri, projectId: project.projectId, entryId }, this.account?.workspaceOwner ?? null)); }
+			openBotCredentials: (project, entryId, modal) => {
+				if (!project.uri.startsWith('file:')) { modal.fail(); return; }
+				mountStudioCredentials(modal, key => commands.executeCommand('studio.internalOpenBotCredentials', { uri: project.uri, projectId: project.projectId, entryId }, this.account?.workspaceOwner ?? null, key));
 			},
 			remove: project => run(this.removeProject(project)),
 			reveal: project => run(native.showItemInFolder(project.managed ? project.path : URI.parse(project.uri).fsPath)),

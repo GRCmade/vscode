@@ -6,6 +6,7 @@
 import { addDisposableListener } from '../../base/browser/dom.js';
 import { mainWindow } from '../../base/browser/window.js';
 import { mountStudioBotManagement } from './studioBotManagementView.js';
+import { mountStudioCredentials } from './studioBotDialog.js';
 import { IContextKeyService } from '../../platform/contextkey/common/contextkey.js';
 import { RunOnceScheduler, Throttler } from '../../base/common/async.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
@@ -148,9 +149,10 @@ export class StudioWebLaunchpad extends Disposable {
 				mountStudioBotManagement(kind, { uri: uri.toString(), projectId: project.projectId, entryId, owner: this.account?.workspaceOwner ?? null }, modal, webviews, webviewViews, contextKeys);
 			},
 			canOpenBotCredentials: project => !!this.localUri(URI.parse(project.uri)),
-			openBotCredentials: (project, entryId) => {
+			openBotCredentials: (project, entryId, modal) => {
 				const uri = this.localUri(URI.parse(project.uri));
-				if (uri) { run(commands.executeCommand('studio.internalOpenBotCredentials', { uri: uri.toString(), projectId: project.projectId, entryId }, this.account?.workspaceOwner ?? null)); }
+				if (!uri) { modal.fail(); return; }
+				mountStudioCredentials(modal, key => commands.executeCommand('studio.internalOpenBotCredentials', { uri: uri.toString(), projectId: project.projectId, entryId }, this.account?.workspaceOwner ?? null, key));
 			},
 			remove: project => run(this.removeProject(project)),
 			canRemove: project => !project.managed,

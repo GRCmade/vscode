@@ -408,7 +408,7 @@ export class LaunchpadLibrary extends Disposable {
 				const pin = button('', p.pinnedAt ? 'pinned' : 'pin', () => this.actions.setPinned!(p, !p.pinnedAt), 'lp-index-pin');
 				pin.dataset.key = 'pin:' + p.uri;
 				pin.title = `${this.pinLabel(p)}: ${p.name}`; pin.setAttribute('aria-label', pin.title);
-				pin.classList.toggle('lp-is-pinned', !!p.pinnedAt); line.append(pin);
+				this.bindMenu(pin, p); line.append(pin);
 			}
 			return line;
 		};

@@ -48,7 +48,7 @@ export class StudioLaunchpadStoreFrame extends Disposable {
 	private async load(): Promise<void> {
 		this.failed = false;
 		const { t } = this;
-		const title = t('Agent Store', 'Agent 商店');
+		const title = t('SteamHarness Store', 'SteamHarness 商店');
 		const focused = this.status.contains(this.status.ownerDocument.activeElement);
 		this.status.hidden = false;
 		this.status.textContent = t('Loading Store…', '正在加载商店…');

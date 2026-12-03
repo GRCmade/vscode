@@ -126,7 +126,9 @@ export class StudioModeContribution extends Disposable {
 
 	private initialize(editor: HTMLElement, tools: HTMLElement, notifications: INotificationService, instantiation: IInstantiationService): void {
 		const { layout, storage } = this;
-		this.loading = this._register(new StudioModeLoading(layout.mainContainer, editor));
+		this.loading = this._register(new StudioModeLoading(layout.mainContainer, editor, () => {
+			void this.commands.executeCommand('studio.internalRecoverRelease').catch(error => notifications.error(error));
+		}));
 		this.workspace = this._register(instantiation.createInstance(StudioSteamWorkspace, tools));
 		toolsTitle.value = studioModeState.state.labels.tools ?? toolsTitle.original;
 		this.snapshot = studioModeState.state.releaseOnly ? undefined : storage.getObject<IdeLayout>(SNAPSHOT_KEY, StorageScope.WORKSPACE);
@@ -194,7 +196,10 @@ export class StudioModeContribution extends Disposable {
 		}));
 		const updateMode = (state: typeof studioModeState.state) => {
 			toolsTitle.value = state.labels.tools ?? toolsTitle.original;
-			if (state.releaseOnly && !state.available) { return; }
+			if (state.releaseOnly && !state.available) {
+				if (state.releaseIssue) { this.loading.show(state.releaseIssue); studioModeState.setMode(true, !!state.releaseIssue.installing, true); }
+				return;
+			}
 			if (pendingReleaseEntry || !this.initialized || !state.available || state.releaseOnly && !this.requested) {
 				this.initialized = true;
 				const entry = pendingReleaseEntry;

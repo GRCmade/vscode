@@ -55,6 +55,7 @@ export const studioSteamWorkspaceState = {
 };
 
 export interface StudioModeState {
+	releaseIssue?: { message: string; action?: string; installing?: boolean };
 	platform?: boolean;
 	project?: { name: string; avatarUrl: string };
 	releaseOnly?: boolean;
@@ -256,22 +257,30 @@ export class StudioModeSwitcher extends Disposable {
 export class StudioModeLoading extends Disposable {
 	private readonly element: HTMLElement;
 	private readonly label: HTMLElement;
+	private readonly indicator: HTMLElement;
+	private readonly action: HTMLButtonElement;
 
-	constructor(private readonly parent: HTMLElement, private readonly editor: HTMLElement | undefined) {
+	constructor(private readonly parent: HTMLElement, private readonly editor: HTMLElement | undefined, recover: () => void) {
 		super();
 		this.element = append(parent, $('.studio-mode-loading', { role: 'status', 'aria-live': 'polite' }));
 		this.element.hidden = true;
 		append(this.element, $('.studio-mode-loading-drag', { 'aria-hidden': 'true' }));
-		append(this.element, $('span.codicon.codicon-loading.codicon-modifier-spin', { 'aria-hidden': 'true' }));
+		this.indicator = append(this.element, $('span.codicon.codicon-loading.codicon-modifier-spin', { 'aria-hidden': 'true' }));
 		this.label = append(this.element, $('span'));
+		this.action = append(this.element, $<HTMLButtonElement>('button.studio-release-recovery', { type: 'button' }));
+		this.action.hidden = true;
+		this._register(addDisposableListener(this.action, 'click', recover));
 		const observer = new (getWindow(parent).ResizeObserver)(() => this.layout());
 		this._register(toDisposable(() => { observer.disconnect(); this.element.remove(); }));
 		observer.observe(parent);
 		if (editor) { observer.observe(editor); }
 	}
 
-	show(): void {
-		this.label.textContent = studioModeState.state.labels.loading ?? 'Loading project...';
+	show(issue?: StudioModeState['releaseIssue']): void {
+		this.indicator.className = issue && !issue.installing ? 'codicon codicon-info' : 'codicon codicon-loading codicon-modifier-spin';
+		this.label.textContent = issue?.message ?? studioModeState.state.labels.loading ?? 'Loading project...';
+		this.action.textContent = issue?.action ?? '';
+		this.action.hidden = !issue?.action;
 		this.element.hidden = false;
 		this.layout();
 		const frame = getWindow(this.element).requestAnimationFrame(() => this.layout());

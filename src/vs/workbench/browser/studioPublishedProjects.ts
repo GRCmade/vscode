@@ -20,7 +20,7 @@ export class PublishedProjectLookup {
 	private items: PublishedProjects = {};
 	private request = 0;
 	private changed?: () => void;
-	get(id?: string): PublishedProject | undefined { return id ? this.items[id] : undefined; }
+	get(id?: string): PublishedProject | undefined { return id && Object.hasOwn(this.items, id) ? this.items[id] : undefined; }
 	update(ids: readonly string[], scope: string, read: PublishedReader | undefined, changed: () => void): void {
 		this.changed = changed;
 		const projects = [...new Set(ids)].sort();

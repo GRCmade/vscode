@@ -213,7 +213,9 @@ function runtimeDependencyFacts(doc: Document, t: ProjectDetailsLabel, dependenc
 /** The shared details layout has no actions or host-only status unless supplied by its caller. */
 export function publishedBadge(doc: Document, t: ProjectDetailsLabel): HTMLElement {
 	const badge = element(doc, 'span', 'lp-published-badge');
-	badge.append(icon(doc, 'tag'), element(doc, 'span', '', t('Store', '商店')));
+	const mark = element(doc, 'span', 'lp-store-glyph');
+	mark.setAttribute('aria-hidden', 'true');
+	badge.append(mark, element(doc, 'span', '', t('Store', '商店')));
 	return badge;
 }
 

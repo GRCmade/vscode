@@ -6,10 +6,10 @@
 import '../../../../platform/update/common/update.config.contribution.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
-import { IWorkbenchContributionsRegistry, Extensions as WorkbenchExtensions } from '../../../common/contributions.js';
+import { IWorkbenchContributionsRegistry, Extensions as WorkbenchExtensions, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { Categories } from '../../../../platform/action/common/actionCommonCategories.js';
 import { MenuId, registerAction2, Action2 } from '../../../../platform/actions/common/actions.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { ProductContribution, UpdateContribution, CONTEXT_UPDATE_STATE, SwitchProductQualityContribution, showReleaseNotesInEditor, openStudioReleaseNotes, DefaultAccountUpdateContribution } from './update.js';
 import { UpdateTitleBarContribution } from './updateTitleBarEntry.js';
@@ -18,7 +18,7 @@ import { LifecyclePhase } from '../../../services/lifecycle/common/lifecycle.js'
 import product from '../../../../platform/product/common/product.js';
 import { IUpdateService, StateType } from '../../../../platform/update/common/update.js';
 import { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { isWindows } from '../../../../base/common/platform.js';
+import { isWeb, isWindows, language } from '../../../../base/common/platform.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { mnemonicButtonLabel } from '../../../../base/common/labels.js';
 import { ShowCurrentReleaseNotesActionId, ShowCurrentReleaseNotesFromCurrentFileActionId } from '../common/update.js';
@@ -28,6 +28,8 @@ import { IProductService } from '../../../../platform/product/common/productServ
 import { URI } from '../../../../base/common/uri.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { ReleaseNotesAccessibilityHelp } from './releaseNotesAccessibilityHelp.js';
+import { Disposable, MutableDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { runStudioUpdateAction, studioUpdateView, type StudioUpdateAction } from '../../../browser/studioUpdateActions.js';
 
 const workbench = Registry.as<IWorkbenchContributionsRegistry>(WorkbenchExtensions.Workbench);
 
@@ -37,6 +39,38 @@ workbench.registerWorkbenchContribution(SwitchProductQualityContribution, Lifecy
 workbench.registerWorkbenchContribution(DefaultAccountUpdateContribution, LifecyclePhase.Eventually);
 workbench.registerWorkbenchContribution(UpdateTitleBarContribution, LifecyclePhase.Restored);
 workbench.registerWorkbenchContribution(PostUpdateWidgetContribution, LifecyclePhase.Restored);
+
+// The settings webview observes the same service as the launchpad footer while About is visible.
+class StudioUpdateSettingsBridge extends Disposable {
+	constructor(
+		@IProductService productService: IProductService,
+		@IUpdateService updates: IUpdateService,
+		@ICommandService commands: ICommandService,
+	) {
+		super();
+		if (!productService.studioVersion || !productService.updateUrl) {
+			return;
+		}
+		const subscription = this._register(new MutableDisposable<IDisposable>());
+		const t = (en: string, zh: string) => language.startsWith('zh') ? zh : en;
+		const publish = (state: typeof updates.state) => {
+			void commands.executeCommand('studio.internalUpdateStateChanged', studioUpdateView(state, t)).then(undefined, () => undefined);
+		};
+		this._register(CommandsRegistry.registerCommand('studio.internalWatchUpdateState', (_accessor, watch: boolean) => {
+			if (watch !== true) {
+				subscription.clear();
+				return;
+			}
+			subscription.value ??= updates.onStateChange(publish);
+			publish(updates.state);
+		}));
+		this._register(CommandsRegistry.registerCommand('studio.internalRunUpdateAction', (_accessor, action: StudioUpdateAction) => runStudioUpdateAction(updates, action)));
+	}
+}
+
+if (!isWeb) {
+	registerWorkbenchContribution2('workbench.contrib.studioUpdateSettingsBridge', StudioUpdateSettingsBridge, WorkbenchPhase.BlockRestore);
+}
 
 // Release notes
 

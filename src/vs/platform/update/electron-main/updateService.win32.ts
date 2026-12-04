@@ -52,6 +52,7 @@ const RELAUNCH_ARGUMENTS_FILE_PREFIX = 'relaunch-args-';
 export class Win32UpdateService extends AbstractUpdateService implements IRelaunchHandler {
 
 	private availableUpdate: IAvailableUpdate | undefined;
+	private manualDownloadOnly = false;
 	private updateCancellationTokenSource: CancellationTokenSource | undefined;
 	/** Cancels an in-flight check/download chain (e.g. when updates are disabled at runtime). */
 	private checkCancellationTokenSource: CancellationTokenSource | undefined;
@@ -115,12 +116,6 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 	}
 
 	protected override async initialize(): Promise<void> {
-		if (this.productService.win32VersionedUpdate) {
-			const cachePath = await this.cachePath;
-			app.setPath('appUpdate', cachePath);
-			await this.unlink(path.join(cachePath, 'session-ending.flag'));
-		}
-
 		// Send telemetry
 		type WindowsUpdateInitEvent = {
 			osRelease: string;
@@ -137,16 +132,27 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 		this.telemetryService.publicLog2<WindowsUpdateInitEvent, WindowsUpdateInitClassification>('windowsUpdateInit', { osRelease, osNodeRelease });
 
 		if (this.productService.target === 'user' && await this.nativeHostMainService.isAdmin(undefined)) {
-			this.setState(State.Disabled(DisablementReason.RunningAsAdmin));
-			this.logService.info('update#ctor - updates are disabled due to running as Admin in user setup');
-			return;
+			if (!this.productService.studioVersion) {
+				this.setState(State.Disabled(DisablementReason.RunningAsAdmin));
+				this.logService.info('update#ctor - updates are disabled due to running as Admin in user setup');
+				return;
+			}
+			// Elevated Studio user installs can check the feed and offer the installer in the browser.
+			this.manualDownloadOnly = true;
+			this.logService.info('update#ctor - only manual installer downloads are available when running as Admin in Studio user setup');
+		}
+
+		if (!this.manualDownloadOnly && this.productService.win32VersionedUpdate) {
+			const cachePath = await this.cachePath;
+			app.setPath('appUpdate', cachePath);
+			await this.unlink(path.join(cachePath, 'session-ending.flag'));
 		}
 
 		await super.initialize();
 	}
 
 	protected override async postInitialize(): Promise<void> {
-		if (!this.productService.win32VersionedUpdate) {
+		if (this.manualDownloadOnly || !this.productService.win32VersionedUpdate) {
 			return;
 		}
 		// Check for pending update from previous session
@@ -218,7 +224,7 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 	}
 
 	protected doCheckForUpdates(explicit: boolean, pendingCommit?: string): void {
-		if (!this.quality) {
+		if (!this.quality || (this.manualDownloadOnly && !explicit)) {
 			return;
 		}
 
@@ -255,6 +261,16 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 					} else {
 						this.setState(State.Idle(updateType, undefined, explicit || undefined));
 					}
+					return Promise.resolve(null);
+				}
+
+				if (this.manualDownloadOnly) {
+					const download = new URL(update.url);
+					const feed = new URL(this.productService.updateUrl!);
+					if (download.protocol !== 'https:' || download.origin !== feed.origin || download.username || download.password) {
+						throw new Error('The update feed returned an invalid installer URL');
+					}
+					this.setState(State.AvailableForDownload({ ...update, url: download.href }, false));
 					return Promise.resolve(null);
 				}
 
@@ -367,7 +383,19 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 		});
 	}
 
+	override async downloadUpdate(explicit: boolean): Promise<void> {
+		if (explicit || !this.manualDownloadOnly) {
+			await super.downloadUpdate(explicit);
+		}
+	}
+
 	protected override async doDownloadUpdate(state: AvailableForDownload): Promise<void> {
+		if (this.manualDownloadOnly) {
+			if (!state.update.url || !await this.nativeHostMainService.openExternal(undefined, state.update.url)) {
+				throw new Error('Could not open the Studio installer download');
+			}
+			return;
+		}
 		if (this.productService.studioVersion && this.getUpdateType() === UpdateType.Setup) {
 			// A click on the metered-connection prompt permits the native download.
 			this.setState(State.Idle(UpdateType.Setup));
@@ -536,6 +564,9 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 		const hadPendingUpdate = !!this.availableUpdate;
 		this.checkCancellationTokenSource?.dispose(true);
 		this.checkCancellationTokenSource = undefined;
+		if (this.manualDownloadOnly) {
+			return;
+		}
 
 		// Only clean up if a check/download was in flight; avoids creating the cache dir when just disabled.
 		if (hadInFlightCheck) {
@@ -708,7 +739,7 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 	}
 
 	override async _applySpecificUpdate(packagePath: string, commit?: string): Promise<void> {
-		if (this.state.type !== StateType.Idle) {
+		if (this.manualDownloadOnly || this.state.type !== StateType.Idle) {
 			return;
 		}
 

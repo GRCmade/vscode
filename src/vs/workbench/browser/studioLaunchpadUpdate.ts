@@ -4,16 +4,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Disposable } from '../../base/common/lifecycle.js';
-import { StateType, type IUpdateService, type State } from '../../platform/update/common/update.js';
+import type { State } from '../../platform/update/common/update.js';
+import { runStudioUpdateAction, studioUpdateView, type StudioUpdateAction, type StudioUpdateService } from './studioUpdateActions.js';
 import { button, element, icon, type StudioLabel } from './studioUiElements.js';
-
-type LaunchpadUpdater = Pick<IUpdateService, 'state' | 'onStateChange' | 'downloadUpdate' | 'applyUpdate' | 'quitAndInstall'>;
-type UpdateAction = 'download' | 'apply' | 'restart';
 
 export interface LaunchpadVersion {
 	version?: string;
 	openAbout(): void;
-	updater?: LaunchpadUpdater;
+	updater?: StudioUpdateService;
 }
 
 export class StudioLaunchpadUpdate extends Disposable {
@@ -21,7 +19,7 @@ export class StudioLaunchpadUpdate extends Disposable {
 	private readonly status = element('span', 'lp-update-status');
 	private readonly progress = element('progress', 'lp-update-progress');
 	private readonly action: HTMLButtonElement;
-	private actionId?: UpdateAction;
+	private actionId?: StudioUpdateAction;
 	private running = false;
 	private failed = false;
 
@@ -42,7 +40,7 @@ export class StudioLaunchpadUpdate extends Disposable {
 		}
 	}
 
-	private async run(updater: LaunchpadUpdater): Promise<void> {
+	private async run(updater: StudioUpdateService): Promise<void> {
 		const action = this.actionId;
 		if (!action || this.running) { return; }
 		const state = updater.state;
@@ -50,11 +48,7 @@ export class StudioLaunchpadUpdate extends Disposable {
 		this.failed = false;
 		this.render(state);
 		try {
-			switch (action) {
-				case 'download': await updater.downloadUpdate(true); break;
-				case 'apply': await updater.applyUpdate(); break;
-				case 'restart': await updater.quitAndInstall(); break;
-			}
+			await runStudioUpdateAction(updater, action);
 		} catch {
 			this.failed = updater.state === state;
 		} finally {
@@ -64,43 +58,24 @@ export class StudioLaunchpadUpdate extends Disposable {
 	}
 
 	private render(state?: State): void {
-		const t = this.t;
-		const version = state && 'update' in state ? state.update?.productVersion : undefined;
-		let message = '', actionLabel = '', glyph = '';
-		let action: UpdateAction | undefined;
-		switch (state?.type) {
-			case StateType.AvailableForDownload:
-				action = 'download'; glyph = 'cloud-download';
-				actionLabel = state.canInstall === false ? t('Open download', '打开下载页') : t('Download update', '下载更新');
-				break;
-			case StateType.Downloading: message = t('Downloading update…', '正在下载更新…'); break;
-			case StateType.Downloaded:
-				action = 'apply'; glyph = 'cloud-download'; actionLabel = t('Install update', '安装更新');
-				break;
-			case StateType.Updating: message = t('Preparing installation…', '正在准备安装…'); break;
-			case StateType.Ready:
-				action = 'restart'; glyph = 'debug-restart'; actionLabel = t('Restart to install', '重启并安装');
-				break;
-			case StateType.Restarting: message = t('Restarting…', '正在重启…'); break;
-			case StateType.Overwriting: message = t('Downloading a newer update…', '正在下载较新的更新…'); break;
-		}
-		if (action && version) { actionLabel = `${actionLabel} (v${version})`; }
-		if (action && this.failed) { message = t('Update failed. Try again.', '更新失败，请重试'); }
-		this.actionId = action;
+		const { action, status, progress } = state ? studioUpdateView(state, this.t) : {};
+		const actionLabel = action?.label ?? '';
+		const message = this.failed ? this.t('Update failed. Try again.', '更新失败，请重试。') : status ?? '';
+		this.actionId = action?.id;
 		this.action.hidden = !action;
 		this.action.disabled = this.running;
 		if (this.action.title !== actionLabel) {
 			this.action.title = actionLabel;
-			this.action.replaceChildren(...(glyph ? [icon(glyph), element('span', '', actionLabel)] : []));
+			this.action.replaceChildren(...(action ? [icon(action.icon), element('span', '', actionLabel)] : []));
 		}
 		if (this.status.textContent !== message) {
 			this.status.textContent = message;
 			this.status.title = message;
 		}
 		this.status.hidden = !message;
-		this.progress.hidden = state?.type !== StateType.Downloading;
-		if (state?.type === StateType.Downloading && state.totalBytes && state.downloadedBytes !== undefined) {
-			this.progress.value = Math.min(100, Math.round(state.downloadedBytes / state.totalBytes * 100));
+		this.progress.hidden = progress === undefined;
+		if (typeof progress === 'number') {
+			this.progress.value = progress;
 		} else {
 			this.progress.removeAttribute('value');
 		}

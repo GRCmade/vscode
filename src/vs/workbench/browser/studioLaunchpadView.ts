@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import type { ProjectTransfer } from './studioLaunchpadTransfers.js';
 import { addDisposableListener } from '../../base/browser/dom.js';
 import { Disposable } from '../../base/common/lifecycle.js';
 import type { IQuickInputService } from '../../platform/quickinput/common/quickInput.js';
@@ -181,6 +182,11 @@ export class StudioLaunchpadView extends Disposable {
 	focusSettings(): void { this.settingsButton.focus({ preventScroll: true }); }
 	closePicker(): void { this.search.close(); this.picker.close(); }
 	closeBotModal(): void { this.library.closeBotModal(); }
+	projectTransfer(p: ProjectTransfer, reveal: boolean): void {
+		if (this.state?.account?.scopeKey && p.scope !== this.state.account.scopeKey) { return; }
+		if (reveal) { this.showImportedProjects(); }
+		this.library.transfers.update(p);
+	}
 	refreshLibraryActivity(): void {
 		if (this.active === 'library' && !this.element.hidden && !document.hidden) { void this.library.refreshActivity(); }
 	}
@@ -190,6 +196,7 @@ export class StudioLaunchpadView extends Disposable {
 	showImportedProjects(singleUri?: string): void { this.library.resetFilters(); this.select('library', singleUri); }
 	update(state: LaunchpadState): void {
 		const previous = this.state; this.state = state;
+		this.library.transfers.setScope(state.account?.signedIn ? state.account.scopeKey : undefined);
 		if (state.libraryLoading || state.libraryPreview) { this.setProjectDropActive(false); }
 		this.consoleButton.hidden = !state.platform;
 		this.accountButton.hidden = !this.profile && !(this.actions.account && state.platform);

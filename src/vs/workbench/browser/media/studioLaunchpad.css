@@ -351,3 +351,10 @@
 	.lp-store-feature > .lp-artwork { max-height: 165px; }
 	.lp-profile-nav { gap: 2px; } .lp-library-grid,.lp-store-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
 }
+
+.lp-transfers:not([hidden]) { display: grid; gap: 8px; margin-block: 8px 16px; }
+.lp-transfer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px 12px; padding: 10px 12px; border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border)); border-radius: 4px; }
+.lp-transfer strong { overflow-wrap: anywhere; }
+.lp-transfer-state { color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; }
+.lp-transfer progress { grid-column: 1 / -1; width: 100%; height: 6px; accent-color: var(--vscode-progressBar-background); }
+.lp-transfer button { justify-self: start; }

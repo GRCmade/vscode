@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import type { ProjectTransfer } from './studioLaunchpadTransfers.js';
 import { addDisposableListener } from '../../base/browser/dom.js';
 import { mainWindow } from '../../base/browser/window.js';
 import { mountStudioBotManagement } from './studioBotManagementView.js';
@@ -260,6 +261,10 @@ export class StudioWebLaunchpad extends Disposable {
 		this._register(CommandsRegistry.registerCommand('studio.internalShowLaunchpadSettings', (_accessor, title: string) =>
 			this.settings.show(title, this.view.element.classList.contains('lp-pointer'))));
 		this._register(CommandsRegistry.registerCommand('studio.internalCloseLaunchpadSettings', () => { if (this.settings.isOpen) { showHome(); } }));
+		this._register(CommandsRegistry.registerCommand('studio.internalProjectTransfer', (_accessor, progress: ProjectTransfer, reveal?: boolean) => {
+			if (reveal) { showHome(); }
+			this.view.projectTransfer(progress, !!reveal);
+		}));
 		this._register(CommandsRegistry.registerCommand('studio.internalRevealStore', () => {
 			showHome(); this.view.select('store'); return true;
 		}));

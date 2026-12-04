@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { parseStudioStoreImport } from '../../platform/url/common/studioStoreImport.js';
 import { StudioWebAppMicrophone } from './studioWebAppMicrophone.js';
 import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, powerMonitor, protocol, screen as electronScreen, session, Session, systemPreferences, WebFrameMain } from 'electron';
 import { addUNCHostToAllowlist, disableUNCAccessRestrictions } from '../../base/node/unc.js';
@@ -1097,8 +1098,22 @@ export class CodeApplication extends Disposable {
 		return undefined;
 	}
 
+	private async openStudioStoreImport(windows: IWindowsMainService, target: { entryId: string; version: string }): Promise<ICodeWindow> {
+		const launchpad = await windows.openStudioLaunchpad();
+		launchpad.sendWhenReady('vscode:runAction', CancellationToken.None, {
+			id: 'studio.internalImportStoreVersion', args: [target.entryId, target.version], from: 'menu',
+		});
+		return launchpad;
+	}
+
 	private async handleProtocolUrl(windowsMainService: IWindowsMainService, dialogMainService: IDialogMainService, urlService: IURLService, uri: URI, options?: IOpenURLOptions): Promise<boolean> {
 		this.logService.trace('app#handleProtocolUrl():', uri.toString(true), options);
+
+		const storeImport = parseStudioStoreImport(uri, this.productService.urlProtocol);
+		if (storeImport && windowsMainService.hasStudioLaunchpad) {
+			await this.openStudioStoreImport(windowsMainService, storeImport);
+			return true;
+		}
 
 		const agentSessionLink = parseExternalOpenSessionLinkUri(uri, this.productService.urlProtocol);
 		if (agentSessionLink) {
@@ -1573,6 +1588,13 @@ export class CodeApplication extends Disposable {
 
 		// Then check for windows from protocol links to open
 		if (initialProtocolUrls) {
+			const first = initialProtocolUrls.urls[0];
+			const storeImport = first && parseStudioStoreImport(first.uri, this.productService.urlProtocol);
+			if (storeImport && !initialProtocolUrls.openables.length && windowsMainService.hasStudioLaunchpad) {
+				initialProtocolUrls.urls.shift(); // The ready-window listener handles the remaining URLs.
+				return [await this.openStudioStoreImport(windowsMainService, storeImport)];
+			}
+
 			const agentsWindowProtocolUrlIndex = initialProtocolUrls.urls.findIndex(protocolUrl =>
 				parseExternalOpenSessionLinkUri(protocolUrl.uri, this.productService.urlProtocol)
 				|| parseExternalAgentsWindowNewSessionLinkUri(protocolUrl.uri, this.productService.urlProtocol));

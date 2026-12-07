@@ -992,20 +992,32 @@ export class StudioLaunchpad extends Disposable {
 		const builtinProjects = this.builtinProjects?.map(row => ({ ...row, windowId: live.get(row.uri)?.windowId }));
 		const recent = [...history.values()].map(row => enrich(row, live.get(row.uri)));
 		const cached = validPreviewScope(scope) ? this.preview : undefined;
-		// Don't replace a known Bot with a generic folder between history and the declaration scan.
-		const pendingTypes = new Set(recent.filter(p => p.kind === 'folder' && !p.artwork && !p.projectType && !p.distribution).map(p => p.uri));
-		const preview = cached && (loading || !this.hasProjectSnapshot || this.builtinPending && cached.builtins.length > 0 ||
-			cached.recent.some(p => (p.projectType || p.distribution) && pendingTypes.has(p.uri) || p.managed && state?.platform && !this.libraryExtras)) ? cached : undefined;
+		const pendingTypes = recent.filter(p => p.kind === 'folder' && !p.artwork && !p.projectType && !p.distribution);
+		const cachedRows = new Map(cached?.recent.map(p => [p.uri, p]));
+		let waitingForMetadata = false;
+		for (const row of pendingTypes) {
+			const previous = cachedRows.get(row.uri);
+			if (previous && !previous.managed && (!row.projectId || row.projectId === previous.projectId) && (previous.projectType || previous.distribution)) {
+				// Membership is live. Use only display fields until this directory is inspected.
+				row.avatarUrl ??= previous.avatarUrl;
+				row.entryTypes = previous.entryTypes ?? (previous.projectType ? [previous.projectType] : undefined);
+				waitingForMetadata = true;
+			}
+		}
+		const preview = loading ? cached : undefined;
 		this.presentedPreview = preview;
-		if (scope && !loading && !preview && this.hasProjectSnapshot) {
+		// Slow window, built-in or optional IM scans must not make the whole library read-only.
+		const complete = this.hasProjectSnapshot && !waitingForMetadata && !(this.builtinPending && cached?.builtins.length)
+			&& !(state?.platform && !this.libraryExtras && cached?.recent.some(p => p.managed));
+		if (scope && !loading && complete) {
 			this.latestLibrary = { scope, data: { recent, builtins: builtinProjects ?? [] } };
 			this.saveLibrary.schedule();
 		}
-		this.view.update({ windows: preview || loading ? [] : windows.filter(visible).map(row => enrich(row)), recent: preview?.recent ?? (loading ? [] : recent), canCreate: !!state?.canCreate && !state.busy,
+		this.view.update({ windows: loading ? [] : windows.filter(visible).map(row => enrich(row)), recent: preview?.recent ?? (loading ? [] : recent), canCreate: !!state?.canCreate && !state.busy,
 			libraryLoading: loading && !preview, libraryPreview: !!preview,
 			platform: !!state?.platform, account: this.account, inbox: this.inbox, notices: this.notices.list(), notificationUnread: this.socialUnread || this.notices.hasUnread(),
 			dismissedSocialNoticeIds: this.notices.dismissedSocialNoticeIds,
-			libraryCategory: preview || loading ? undefined : this.libraryCategory, builtinProjects: preview?.builtins ?? (loading ? undefined : builtinProjects) });
+			libraryCategory: loading ? undefined : this.libraryCategory, builtinProjects: preview?.builtins ?? (loading ? undefined : builtinProjects) });
 		this.scopeChange.fire();
 	}
 }

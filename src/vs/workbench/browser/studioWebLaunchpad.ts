@@ -140,6 +140,7 @@ export class StudioWebLaunchpad extends Disposable {
 			open: () => run(this.pickAndOpen('folder')),
 			workspace: () => run(this.pickAndOpen('workspace')),
 			create: () => run(commands.executeCommand('studio.createProject')),
+			importLink: () => run(commands.executeCommand('studio.importProjectFromLink')),
 			importProjects: () => run(this.importFolders()),
 			project: project => run(this.openProject(project, project.builtin ? {} : undefined)),
 			runProject: (project, entryId) => run(this.openProject(project, { entryId })),

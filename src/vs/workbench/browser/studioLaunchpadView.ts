@@ -28,6 +28,7 @@ export interface LaunchpadState {
 	libraryPreview?: boolean;
 }
 interface LaunchpadActions extends LibraryActions, StoreActions {
+	importLink(): void;
 	open(): void; workspace(): void; settings(): void;
 	account?(): void;
 	profile?: ProfileActions & { readNotice(id: string): void };
@@ -104,7 +105,17 @@ export class StudioLaunchpadView extends Disposable {
 			e.preventDefault(); const next = buttons[e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : (i + (e.key === 'ArrowLeft' ? -1 : 1) + buttons.length) % buttons.length]; next.focus(); this.select(next.dataset.tab as Tab);
 		});
 		navigation.append(this.tabs);
-		this.library = this._register(new LaunchpadLibrary(t, actions));
+		this.library = this._register(new LaunchpadLibrary(t, {
+			...actions,
+			importProjects: () => {
+				if (!this.state?.platform) { actions.importProjects(); return; }
+				const choices = [
+					{ label: t('Local import', '本地导入'), description: t('Choose a project folder', '选择项目文件夹'), run: actions.importProjects },
+					{ label: t('Link import', '链接导入'), description: t('Paste a Store or project share link', '粘贴商店或项目分享链接'), run: actions.importLink },
+				];
+				void quickInput.pick(choices, { title: t('Import project', '导入项目') }).then(choice => choice?.run());
+			},
+		}));
 		this._register(addDisposableListener(this.element.ownerDocument, 'visibilitychange', () => this.updateLibraryVisibility()));
 		this.store = this._register(new LaunchpadStore(t, actions));
 		this.storePage.append(this.store.element);

@@ -158,7 +158,8 @@
 .lp-card-line .lp-state { flex: none; color: var(--lp-accent); }
 .lp-library-card .lp-published-badge { position: absolute; z-index: 1; inset-block-start: 5px; inset-inline-start: 5px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 3px; background: var(--lp-panel); font-size: 14px; }
 .studio-launchpad .lp-group-back { margin-block: 12px 4px; color: var(--lp-accent); }
-.lp-group-back + .lp-collection { margin-top: 10px; }
+.lp-group-filters { margin-block-end: 12px; }
+.lp-group-filters button { max-inline-size: 100%; overflow-wrap: anywhere; }
 .studio-launchpad .lp-group .lp-shelf-head h2 { font-weight: 400; }
 .studio-launchpad .lp-card-more { position: absolute; top: 5px; right: 5px; width: 25px; height: 24px; background: var(--lp-panel); opacity: 0; }
 .lp-library-item:is(:hover,:focus-within) .lp-card-more { opacity: 1; }

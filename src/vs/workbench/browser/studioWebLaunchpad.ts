@@ -37,7 +37,7 @@ import { IWorkbenchLayoutService } from '../services/layout/browser/layoutServic
 import { IStatusbarService, StatusbarAlignment } from '../services/statusbar/browser/statusbar.js';
 import { IStudioStartService, StudioStartState, isStudioProjectScopeReady } from './parts/editor/studioStart.js';
 import { LaunchpadProject, StudioLaunchpadView } from './studioLaunchpadView.js';
-import { InboxAction, LaunchpadAccount, LaunchpadDirectory, LaunchpadInbox, LaunchpadMenuAccount, SocialResult } from './studioLaunchpadProfile.js';
+import { InboxAction, launchpadAccount, LaunchpadAccount, LaunchpadDirectory, LaunchpadInbox, LaunchpadMenuAccount, SocialResult } from './studioLaunchpadProfile.js';
 import { StudioLaunchpadSettings } from './studioLaunchpadSettings.js';
 import { projectUsageBridge } from './studioProjectUsage.js';
 import { projectRuntimeDependencyReader } from './studioProjectDetails.js';
@@ -191,6 +191,7 @@ export class StudioWebLaunchpad extends Disposable {
 			profile: {
 				contextMenu,
 				signIn: () => run(commands.executeCommand('studio.launchpadSignIn')),
+				retryConnection: () => run(commands.executeCommand('studio.refreshAccount')),
 				inbox: id => this.openInbox(id),
 				chatUser: id => this.openInbox(undefined, id),
 				addContact: () => this.openInbox(undefined, undefined, 'add-contact'),
@@ -323,8 +324,7 @@ export class StudioWebLaunchpad extends Disposable {
 	}
 
 	private setAccount(state?: LaunchpadMenuAccount): void {
-		const account = state && { name: state.hasAccount ? state.name : '', email: state.email, avatarUrl: state.avatarUrl, hasAccount: state.hasAccount,
-			scopeKey: state.scopeKey, workspaceOwner: state.workspaceOwner, storeScopeKey: state.storeScopeKey, statusLabel: state.statusLabel, signedIn: state.status === 'authenticated' };
+		const account = launchpadAccount(state);
 		const changed = this.account?.signedIn !== account?.signedIn || this.account?.scopeKey !== account?.scopeKey;
 		if (this.account?.workspaceOwner !== account?.workspaceOwner) {
 			this.projectReads.clear(); // A slow old host read must not block the next account.

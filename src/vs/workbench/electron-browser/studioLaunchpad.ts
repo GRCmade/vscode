@@ -55,7 +55,7 @@ import { removeStudioLaunchpadSplash } from './studioLaunchpadSplash.js';
 import { type LibraryPreviewScope, type LibrarySnapshot, StudioLibrarySnapshot, validPreviewScope } from './studioLibrarySnapshot.js';
 import { LaunchpadInbox, LaunchpadProject, LaunchpadState, StudioLaunchpadView } from '../browser/studioLaunchpadView.js';
 import { LaunchpadApp, LaunchpadAppView, StudioChatWindow } from './studioChatWindow.js';
-import { InboxAction, LaunchpadDirectory, LaunchpadMenuAccount, SocialResult, StudioNotice, studioNoticeTitle } from '../browser/studioLaunchpadProfile.js';
+import { InboxAction, launchpadAccount, LaunchpadDirectory, LaunchpadMenuAccount, SocialResult, StudioNotice, studioNoticeTitle } from '../browser/studioLaunchpadProfile.js';
 import { CatalogPage } from '../browser/studioLaunchpadStore.js';
 import { StudioLaunchpadStoreFrame } from '../browser/studioLaunchpadStoreFrame.js';
 import { LaunchpadProjectMetadata, projectCoverReader, setLibraryPinned } from '../browser/studioLaunchpadCards.js';
@@ -216,6 +216,7 @@ export class StudioLaunchpad extends Disposable {
 			profile: {
 				contextMenu,
 				signIn: () => run(commands.executeCommand('studio.launchpadSignIn')),
+				retryConnection: () => run(commands.executeCommand('studio.refreshAccount')),
 				inbox: (conversation, title) => run(this.openInbox(conversation, undefined, undefined, title)),
 				social: async (query, includeDirectory) => {
 					const [result, directory] = await Promise.all([
@@ -362,8 +363,9 @@ export class StudioLaunchpad extends Disposable {
 				(state.status === 'expired' || state.status === 'signed-out' && (!this.start.state?.workspaceRestoring || this.account?.signedIn)) && this.previewScope.owner !== 'local')) {
 				++hintRevision; setPreview(undefined, false);
 			}
-			const workspaceChanged = state?.workspaceOwner !== this.account?.workspaceOwner;
-			const scopeChanged = state?.scopeKey !== this.account?.scopeKey || (state?.status === 'authenticated') !== !!this.account?.signedIn;
+			const account = launchpadAccount(state);
+			const workspaceChanged = account?.workspaceOwner !== this.account?.workspaceOwner;
+			const scopeChanged = account?.scopeKey !== this.account?.scopeKey || !!account?.signedIn !== !!this.account?.signedIn;
 			if (scopeChanged) {
 				this.appRequests.clear(); this.view.setInboxActionBusy('add-contact', false); this.view.setInboxActionBusy('create-group', false);
 				++this.noticeRevision; this.socialUnread = false; this.socialTrayNotices = [];
@@ -372,8 +374,7 @@ export class StudioLaunchpad extends Disposable {
 				++this.inboxRevision; this.inbox = undefined; this.refreshInbox.schedule();
 				this.libraryCategory = undefined;
 			}
-			this.account = state && { name: state.name, email: state.email, avatarUrl: state.avatarUrl, hasAccount: state.hasAccount,
-				scopeKey: state.scopeKey, workspaceOwner: state.workspaceOwner, storeScopeKey: state.storeScopeKey, statusLabel: state.statusLabel, signedIn: state.status === 'authenticated' };
+			this.account = account;
 			if (workspaceChanged) {
 				++this.windowRevision; ++this.libraryCategoryRevision; this.hasProjectSnapshot = false;
 				this.recent = []; this.libraryExtras = undefined; this.builtinProjects = undefined; this.builtinPending = true; this.missing.clear(); this.savedProjects.clear();

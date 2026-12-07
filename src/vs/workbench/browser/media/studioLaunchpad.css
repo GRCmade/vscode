@@ -140,7 +140,9 @@
 @media (prefers-reduced-motion: no-preference) { .monaco-workbench:not(.monaco-reduce-motion) .lp-library-skeleton { animation: lp-library-pulse 1.6s ease-in-out infinite; } }
 @keyframes lp-library-pulse { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
 .lp-library-grid,.lp-store-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(156px,100%),1fr)); gap: 14px; }
-.lp-recent .lp-library-grid { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(178px,32%); grid-template-columns: none; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.lp-recent .lp-library-grid { overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; scrollbar-color: transparent transparent; }
+/* The strip occupies the first library column. Each scrolling card uses that column's width. */
+.lp-recent-track { grid-column: 1; min-width: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 100%; column-gap: inherit; }
 .lp-recent .lp-library-grid:hover { scrollbar-color: var(--vscode-scrollbarSlider-background) transparent; }
 .lp-library-item { position: relative; min-width: 0; }
 .studio-launchpad .lp-library-card { position: relative; width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 0; overflow: hidden; background: var(--lp-side); border: 1px solid var(--lp-line); border-radius: 5px; }
@@ -352,7 +354,6 @@
 	.lp-profile-content { padding-top: 16px; }
 	.lp-library { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); } .lp-rail { padding: 8px var(--lp-pad); border: 0; } .lp-rail-heading,.lp-rail > .lp-index { display: none; } .lp-navigation { padding-inline: 10px; }
 	.lp-tabs { gap: 10px; } .studio-launchpad .lp-tabs button { font-size: 15px; } .lp-feature-info h2 { font-size: 18px; }
-	.lp-recent .lp-library-grid { grid-auto-columns: minmax(150px,44%); }
 }
 @media (max-width: 480px) {
 	.lp-listing-head { grid-template-columns: auto minmax(0,1fr); gap: 12px; padding-block: 16px; }

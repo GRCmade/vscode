@@ -730,6 +730,11 @@ export class LaunchpadLibrary extends Disposable {
 		}
 		const gallery = (title: string, group: string, projects: LaunchpadProject[]) => {
 			const section = element('section', `lp-collection lp-${group}`), grid = element('div', 'lp-library-grid');
+			let cards = grid;
+			if (group === 'recent') {
+				cards = element('div', 'lp-recent-track');
+				grid.append(cards);
+			}
 			for (const p of projects) {
 				const item = element('article', 'lp-library-item');
 				const b = button('', '', () => this.show(p.uri), 'lp-library-card'); b.dataset.key = group + ':' + p.uri; b.title = p.path;
@@ -738,7 +743,7 @@ export class LaunchpadLibrary extends Disposable {
 				if (p.published) { b.append(publishedBadge(document, t, 'icon')); }
 				const more = button('', 'ellipsis', () => this.manage(p, more), 'lp-card-more'); more.title = t('Project actions', '项目操作'); more.setAttribute('aria-label', `${more.title}: ${p.name}`); more.setAttribute('aria-haspopup', 'menu');
 				this.bindMenu(b, p);
-				item.append(b, more); grid.append(item);
+				item.append(b, more); cards.append(item);
 			}
 			section.append(heading(title, projects.length), grid); this.content.append(section);
 		};

@@ -115,8 +115,12 @@
 .lp-index-children { display: flex; flex-direction: column; gap: 2px; margin-inline-start: 15px; padding-inline-start: 4px; border-inline-start: 1px solid var(--lp-line); }
 .lp-index-children[hidden] { display: none; }
 .studio-launchpad .lp-variants-toggle { justify-content: start; width: 100%; min-width: 0; min-height: 29px; gap: 8px; padding-inline: var(--lp-row-inset); }
-.lp-index-name { flex: 1; text-align: start; font-weight: 600; }
+.lp-project-name { flex: 1; text-align: start; font-weight: 400; }
 .studio-launchpad :is(.lp-index-row,.lp-variants-toggle) { height: 29px; padding-block: 0; }
+.studio-launchpad .lp-index-children .lp-index-row { height: auto; padding-block: 5px; }
+.lp-index-caption { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.lp-index-caption .lp-card-tags { flex-wrap: wrap; gap: 2px 5px; }
+.lp-index-caption .lp-published-badge { white-space: nowrap; }
 :is(.lp-index-row,.lp-variants-toggle) > :is(img,.codicon) { flex: none; }
 :is(.lp-index-toggle,.lp-variants-toggle) > .codicon:last-child { width: var(--lp-status-width); }
 .lp-ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -139,7 +143,7 @@
 .lp-recent .lp-library-grid { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(178px,32%); grid-template-columns: none; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; scrollbar-color: transparent transparent; }
 .lp-recent .lp-library-grid:hover { scrollbar-color: var(--vscode-scrollbarSlider-background) transparent; }
 .lp-library-item { position: relative; min-width: 0; }
-.studio-launchpad .lp-library-card { width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 0; overflow: hidden; background: var(--lp-side); border: 1px solid var(--lp-line); border-radius: 5px; }
+.studio-launchpad .lp-library-card { position: relative; width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 0; overflow: hidden; background: var(--lp-side); border: 1px solid var(--lp-line); border-radius: 5px; }
 .studio-launchpad .lp-library-card:hover { border-color: var(--lp-edge); }
 .lp-caption { display: flex; flex-direction: column; min-width: 0; gap: 6px; padding: 9px; }
 .lp-filters { flex-wrap: wrap; }
@@ -150,10 +154,10 @@
 .lp-card-tags .lp-purpose { max-width: 60%; padding-inline: 4px; border-radius: 3px; background: var(--lp-hover); color: var(--lp-strong); font-size: 11px; font-weight: 600; }
 .lp-edition,.lp-variant-location { color: var(--lp-muted); font-size: 11px; }
 .lp-card-line .lp-state { flex: none; color: var(--lp-accent); }
-.lp-library-card .lp-published-badge { position: absolute; z-index: 1; inset: 5px auto auto 5px; max-width: calc(100% - 42px); border-radius: 3px; padding: 2px 5px; background: var(--lp-panel); }
-.lp-library-card .lp-published-badge > :last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp-library-card .lp-published-badge { position: absolute; z-index: 1; inset-block-start: 5px; inset-inline-start: 5px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 3px; background: var(--lp-panel); font-size: 14px; }
 .studio-launchpad .lp-group-back { margin-block: 12px 4px; color: var(--lp-accent); }
 .lp-group-back + .lp-collection { margin-top: 10px; }
+.studio-launchpad .lp-group .lp-shelf-head h2 { font-weight: 400; }
 .studio-launchpad .lp-card-more { position: absolute; top: 5px; right: 5px; width: 25px; height: 24px; background: var(--lp-panel); opacity: 0; }
 .lp-library-item:is(:hover,:focus-within) .lp-card-more { opacity: 1; }
 .lp-artwork {

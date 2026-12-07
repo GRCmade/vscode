@@ -19,6 +19,11 @@ import { projectAvatarSource } from './studioProjectDetails.js';
 import type { LibraryAppearance } from './studioPublishedProjects.js';
 
 export type { LaunchpadProject, LaunchpadAccount, LaunchpadInbox };
+export interface LaunchpadToolbar {
+	key?: string;
+	avatar?: Pick<LaunchpadAccount, 'name' | 'avatarUrl'>;
+	unread: boolean;
+}
 export interface LaunchpadState {
 	windows: LaunchpadProject[]; recent: LaunchpadProject[]; platform: boolean; canCreate: boolean;
 	builtinProjects?: LaunchpadProject[];
@@ -28,6 +33,7 @@ export interface LaunchpadState {
 	libraryLoading?: boolean;
 	libraryPreview?: boolean;
 	libraryAppearance?: LibraryAppearance;
+	toolbar?: LaunchpadToolbar;
 }
 interface LaunchpadActions extends LibraryActions, StoreActions {
 	importLink(): void;
@@ -46,6 +52,7 @@ export class StudioLaunchpadView extends Disposable {
 	private readonly commandCenter: HTMLButtonElement;
 	private readonly settingsButton: HTMLButtonElement;
 	private readonly accountButton: HTMLButtonElement;
+	private avatarFace?: { key?: string; initial: string; src?: string };
 	private readonly latestNotice: HTMLButtonElement;
 	private readonly noticeContent = element('span');
 	private readonly bell: HTMLButtonElement;
@@ -214,12 +221,18 @@ export class StudioLaunchpadView extends Disposable {
 		this.consoleButton.hidden = !state.platform;
 		this.accountButton.hidden = !this.profile && !(this.actions.account && state.platform);
 		if (previous?.account?.scopeKey !== state.account?.scopeKey || previous?.account?.signedIn !== state.account?.signedIn) { this.closePicker(); }
-		if (!previous || JSON.stringify(previous.account) !== JSON.stringify(state.account)) { this.accountButton.replaceChildren(avatar(state.account?.name ?? '', state.account?.avatarUrl)); }
+		const toolbar = state.toolbar ?? { key: state.account?.scopeKey, avatar: state.account, unread: state.notificationUnread };
+		const initial = Array.from(toolbar.avatar?.name ?? '')[0] ?? '';
+		const src = toolbar.avatar?.avatarUrl;
+		if (!this.avatarFace || this.avatarFace.key !== toolbar.key || this.avatarFace.initial !== initial || this.avatarFace.src !== src) {
+			this.accountButton.replaceChildren(avatar(initial, src));
+			this.avatarFace = { key: toolbar.key, initial, src };
+		}
 		const notice = state.platform && state.account?.signedIn ? state.inbox?.latestNotice : undefined;
 		this.latestNotice.hidden = !notice?.conversation;
 		const preview = notice ? `${notice.title}${notice.detail ? `: ${notice.detail}` : ''}` : '';
 		if (this.noticeContent.textContent !== preview) { this.noticeContent.textContent = this.latestNotice.title = preview; }
-		this.bell.classList.toggle('lp-has-unread', state.notificationUnread);
+		this.bell.classList.toggle('lp-has-unread', toolbar.unread);
 		this.library.update(state.recent, state.windows, state.canCreate, state.platform && state.account?.signedIn ? state.account.scopeKey ?? 'signed-in' : '', state.libraryCategory, state.builtinProjects, state.libraryLoading, state.libraryPreview, state.account?.workspaceOwner, state.libraryAppearance);
 		this.updateStoreVisibility();
 		this.profile?.update(this.active === 'profile', state.platform, state.account, state.inbox, state.notices, state.notificationUnread, state.dismissedSocialNoticeIds);

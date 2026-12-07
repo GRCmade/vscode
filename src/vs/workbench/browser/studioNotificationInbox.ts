@@ -185,7 +185,12 @@ export class StudioNotificationInbox extends Disposable {
 
 	list(): StudioNotice[] { return this.groups().slice(0, 100).map(group => ({ ...group[0], read: group.every(notice => notice.read) })); }
 	unread(): StudioNotice[] { return this.groups().flatMap(group => group.find(notice => !notice.read) ?? []); }
-	hasUnread(): boolean { return this.groups().some(group => group.some(notice => !notice.read)); }
+	hasUnread(): boolean { return this.owned().some(notice => !notice.read); }
+	/** An unresolved shared inbox has no authoritative empty state yet. */
+	unreadForOwner(owner: string): boolean | undefined {
+		if (this.owner !== owner || (this.shared && !this.shared.snapshot)) { return undefined; }
+		return this.hasUnread();
+	}
 	async readAll(): Promise<void> {
 		if (this.shared) { await this.updateShared(this.shared, { kind: 'read-all' }); }
 		else { await this.markRead(this.owned()); }

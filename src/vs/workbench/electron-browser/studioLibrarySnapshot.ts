@@ -9,7 +9,7 @@ import { IStorageService, StorageScope, StorageTarget } from '../../platform/sto
 import type { LaunchpadProject } from '../browser/studioLaunchpadCards.js';
 import type { LibraryAppearance, PublishedProjects } from '../browser/studioPublishedProjects.js';
 
-export interface LibraryPreviewScope { key: string; owner: string; expiresAt?: number }
+export interface LibraryPreviewScope { key: string; owner: string; expiresAt?: number; avatar?: { name: string; avatarUrl?: string } }
 export interface LibrarySnapshot { recent: LaunchpadProject[]; builtins: LaunchpadProject[] }
 const storageKey = 'studio.launchpad.libraryPreview.v1';
 const appearanceKey = 'studio.launchpad.libraryAppearance.v1';

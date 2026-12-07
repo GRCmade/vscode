@@ -53,7 +53,8 @@ import { IWebviewViewService } from '../contrib/webviewView/browser/webviewViewS
 import { IWorkbenchLayoutService, Parts } from '../services/layout/browser/layoutService.js';
 import { removeStudioLaunchpadSplash } from './studioLaunchpadSplash.js';
 import { type LibraryPreviewScope, type LibrarySnapshot, StudioLibrarySnapshot, validPreviewScope } from './studioLibrarySnapshot.js';
-import { LaunchpadInbox, LaunchpadProject, LaunchpadState, StudioLaunchpadView } from '../browser/studioLaunchpadView.js';
+import { StudioLaunchpadUnreadPreview } from './studioLaunchpadUnreadPreview.js';
+import { LaunchpadInbox, LaunchpadProject, LaunchpadState, type LaunchpadToolbar, StudioLaunchpadView } from '../browser/studioLaunchpadView.js';
 import { LaunchpadApp, LaunchpadAppView, StudioChatWindow } from './studioChatWindow.js';
 import { InboxAction, launchpadAccount, LaunchpadDirectory, LaunchpadMenuAccount, SocialResult, StudioNotice, studioNoticeTitle } from '../browser/studioLaunchpadProfile.js';
 import { CatalogPage } from '../browser/studioLaunchpadStore.js';
@@ -79,6 +80,7 @@ export class StudioLaunchpad extends Disposable {
 	private startVisibilitySettled = false;
 	private hasProjectSnapshot = false;
 	private readonly cache: StudioLibrarySnapshot;
+	private readonly unreadPreview: StudioLaunchpadUnreadPreview;
 	private previewScope?: LibraryPreviewScope;
 	private blockedOwner?: string;
 	private preview?: LibrarySnapshot;
@@ -106,7 +108,7 @@ export class StudioLaunchpad extends Disposable {
 	private libraryCategoryRevision = 0;
 	private inboxRevision = 0;
 	private noticeRevision = 0;
-	private socialUnread = false;
+	private socialUnread?: boolean;
 	private socialTrayNotices: StudioNotice[] = [];
 	private imTrayNotices?: IStudioTrayNotifications;
 	private imTrayRevision = 0;
@@ -150,7 +152,8 @@ export class StudioLaunchpad extends Disposable {
 	) {
 		super();
 		this.cache = new StudioLibrarySnapshot(storage);
-		this._register(storage.onWillSaveState(() => this.rememberLibrary()));
+		this.unreadPreview = new StudioLaunchpadUnreadPreview(storage);
+		this._register(storage.onWillSaveState(() => { this.rememberLibrary(); this.toolbarState(); }));
 		this.chat = this._register(new StudioChatWindow(auxiliaryWindows, webviews, opener, native, contextMenu,
 			(conversation, user) => this.openInbox(conversation, user).catch(error => { notifications.error(error); return false; }),
 			(key, link, isCurrent) => this.openProjectLink(key, link, isCurrent)));
@@ -355,6 +358,7 @@ export class StudioLaunchpad extends Disposable {
 			const scope = validPreviewScope(hint) ? hint : undefined;
 			const changed = scope?.key !== this.previewScope?.key;
 			if (changed) {
+				if (this.previewScope) { ++this.noticeRevision; this.socialUnread = undefined; }
 				++this.previewEpoch;
 				++this.libraryCategoryRevision;
 				this.libraryCategory = undefined;
@@ -362,9 +366,10 @@ export class StudioLaunchpad extends Disposable {
 				this.latestLibrary = undefined;
 				this.preview = scope && this.cache.read(scope);
 				this.appearance = scope && this.cache.readAppearance(scope, this.language);
+				this.unreadPreview.select(scope);
 			}
 			this.previewScope = scope;
-			if (changed && scope && scope.owner === this.account?.workspaceOwner) { this.scheduleLibraryCategory(); }
+			if (changed && scope && scope.owner === this.account?.workspaceOwner) { this.scheduleLibraryCategory(); this.queueNoticeRefresh(); }
 			if (repaint) { this.paint(); }
 		};
 		this._register(CommandsRegistry.registerCommand('studio.internalSetLibraryPreviewScope', (_accessor, hint?: LibraryPreviewScope) => { ++hintRevision; setPreview(hint); }));
@@ -375,7 +380,7 @@ export class StudioLaunchpad extends Disposable {
 		const setAccount = (state?: LaunchpadMenuAccount) => {
 			// A real account transition wins even if a previous local-session read is in flight.
 			if (state && this.previewScope && ((state.scopeKey && state.scopeKey !== this.previewScope.owner) ||
-				(state.status === 'expired' || state.status === 'signed-out' && (!this.start.state?.workspaceRestoring || this.account?.signedIn)) && this.previewScope.owner !== 'local')) {
+				(state.status === 'expired' || state.status === 'signed-out' && (!this.start.state?.workspaceRestoring || this.account?.hasAccount)) && this.previewScope.owner !== 'local')) {
 				++hintRevision; setPreview(undefined, false);
 			}
 			const account = launchpadAccount(state);
@@ -383,7 +388,7 @@ export class StudioLaunchpad extends Disposable {
 			const scopeChanged = account?.scopeKey !== this.account?.scopeKey || !!account?.signedIn !== !!this.account?.signedIn;
 			if (scopeChanged) {
 				this.appRequests.clear(); this.view.setInboxActionBusy('add-contact', false); this.view.setInboxActionBusy('create-group', false);
-				++this.noticeRevision; this.socialUnread = false; this.socialTrayNotices = [];
+				++this.noticeRevision; this.socialUnread = undefined; this.socialTrayNotices = [];
 				++this.imTrayRevision; this.imTrayNotices = undefined;
 				this.trayScope = generateUuid();
 				++this.inboxRevision; this.inbox = undefined; this.refreshInbox.schedule();
@@ -454,7 +459,7 @@ export class StudioLaunchpad extends Disposable {
 		const parts = Array.from(layout.mainContainer.querySelectorAll<HTMLElement>('.part:not(.titlebar)')).filter(part => !part.inert);
 		for (const part of parts) { part.inert = true; }
 		this._register(toDisposable(() => {
-			++this.windowRevision; ++this.inboxRevision; ++this.libraryCategoryRevision; ++this.imTrayRevision;
+			++this.windowRevision; ++this.inboxRevision; ++this.libraryCategoryRevision; ++this.imTrayRevision; ++this.noticeRevision;
 			this.appRequests.clear();
 			this.start.setVisible('launchpad', false);
 			for (const part of parts) { part.inert = false; }
@@ -888,13 +893,14 @@ export class StudioLaunchpad extends Disposable {
 		try {
 			const unread = await this.commands.executeCommand<boolean>('studio.hasUnreadNotices', account);
 			if (revision !== this.noticeRevision || typeof unread !== 'boolean') { return; }
+			if (unread !== this.socialUnread) {
+				this.socialUnread = unread;
+				this.paint();
+			}
 			const feed = unread ? await this.commands.executeCommand<SocialResult>('studio.getSocialSnapshot', '', 'notices', account).catch(() => undefined) : undefined;
 			if (revision !== this.noticeRevision) { return; }
-			const changed = unread !== this.socialUnread;
-			this.socialUnread = unread;
 			if (!unread) { this.socialTrayNotices = []; }
 			else if (feed && 'notices' in feed) { this.socialTrayNotices = feed.notices.filter(notice => !notice.read); }
-			if (changed) { this.paint(); }
 			await this.publishTrayNotifications();
 		} catch { /* Keep the last known badge while the same account is offline. */ }
 	}
@@ -920,7 +926,7 @@ export class StudioLaunchpad extends Disposable {
 		const social = this.socialTrayNotices.filter(notice => !this.imTrayNotices || !notice.id.startsWith('im-unread:'));
 		const t = (en: string, zh: string) => this.language.startsWith('zh') ? zh : en;
 		const items = [...im.items, ...[...local, ...social].map(notice => ({ title: studioNoticeTitle(notice, t), detail: notice.detail }))].slice(0, studioTrayPreviewLimit);
-		const count = Math.min(1e9, im.count + local.length + (social.length || Number(this.socialUnread && !this.socialTrayNotices.length)));
+		const count = Math.min(1e9, im.count + local.length + (social.length || Number(this.socialUnread === true && !this.socialTrayNotices.length)));
 		const snapshot = JSON.stringify([scope, count, items]);
 		if (snapshot === this.trayPublished) { return; }
 		this.trayPublished = snapshot;
@@ -950,6 +956,7 @@ export class StudioLaunchpad extends Disposable {
 			++this.noticeRevision;
 			this.socialUnread = false;
 			this.socialTrayNotices = [];
+			this.paint();
 		} finally {
 			if (scope === this.trayScope && !this._store.isDisposed) {
 				await this.readImTrayNotices();
@@ -984,6 +991,23 @@ export class StudioLaunchpad extends Disposable {
 		if (owner) { return records; }
 		const native = new Set(this.recent.map(row => row.uri));
 		return [...this.recent, ...records.filter(row => row.pinnedAt && !native.has(row.uri))];
+	}
+
+	private toolbarState(): LaunchpadToolbar {
+		const scope = this.previewScope, account = this.account;
+		if (!scope) {
+			if (this.blockedOwner && this.blockedOwner === account?.scopeKey) { return { unread: false }; }
+			const owner = account?.hasAccount ? account.scopeKey ?? account.workspaceOwner : 'local';
+			return { key: account?.scopeKey, avatar: account?.hasAccount ? account : undefined,
+				unread: (!!owner && this.notices.unreadForOwner(owner) === true) || (account?.signedIn === true && this.socialUnread === true) };
+		}
+		if (!validPreviewScope(scope)) { return { unread: false }; }
+		if (scope.owner === 'local') { return { unread: this.notices.unreadForOwner('local') === true }; }
+		if ((account?.scopeKey && account.scopeKey !== scope.owner) || account?.status === 'expired' ||
+			(account?.status === 'signed-out' && !this.start.state?.workspaceRestoring)) { return { unread: false }; }
+		const live = account?.scopeKey === scope.owner && account.hasAccount ? account : undefined;
+		return { key: scope.owner, avatar: live?.signedIn ? live : scope.avatar ?? live,
+			unread: this.unreadPreview.unread(scope, this.notices.unreadForOwner(scope.owner), live?.signedIn ? this.socialUnread : undefined) };
 	}
 
 	private paint(): void {
@@ -1057,7 +1081,7 @@ export class StudioLaunchpad extends Disposable {
 		}
 		this.view.update({ windows: loading ? [] : windows.filter(visible).map(row => enrich(row)), recent: shownRecent, canCreate: !!state?.canCreate && !state.busy,
 			libraryLoading: loading && !preview, libraryPreview: !!preview, libraryAppearance: validPreviewScope(scope) && (!wrongScope || !!preview) ? this.appearance : undefined,
-			platform: !!state?.platform, account: this.account, inbox: this.inbox, notices: this.notices.list(), notificationUnread: this.socialUnread || this.notices.hasUnread(),
+			platform: !!state?.platform, account: this.account, toolbar: this.toolbarState(), inbox: this.inbox, notices: this.notices.list(), notificationUnread: this.socialUnread === true || this.notices.hasUnread(),
 			dismissedSocialNoticeIds: this.notices.dismissedSocialNoticeIds,
 			libraryCategory: loading ? undefined : this.libraryCategory, builtinProjects: shownBuiltins });
 		if (this.startupHandoff.isScheduled() && !loading && (!this.builtinPending || shownBuiltins.length) &&

@@ -235,7 +235,7 @@ function runtimeDependencyFacts(doc: Document, t: ProjectDetailsLabel, dependenc
 	return facts;
 }
 
-export function publishedBadge(doc: Document, t: ProjectDetailsLabel, presentation: 'label' | 'icon'): HTMLElement {
+export function publishedBadge(doc: Document, t: ProjectDetailsLabel, presentation: 'label' | 'icon' = 'label'): HTMLElement {
 	const badge = element(doc, 'span', 'lp-published-badge');
 	const mark = element(doc, 'span', 'lp-store-glyph');
 	mark.setAttribute('aria-hidden', 'true');

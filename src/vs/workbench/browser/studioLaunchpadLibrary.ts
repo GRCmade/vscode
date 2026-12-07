@@ -494,7 +494,8 @@ export class LaunchpadLibrary extends Disposable {
 		}
 		const row = (p: LaunchpadProject, nested = false) => {
 			const b = button('', '', () => this.show(p.uri), 'lp-index-row');
-			b.append(projectMark(p), this.projectCaption(p, nested ? 'expanded' : 'compact'));
+			if (!nested) { b.append(projectMark(p)); }
+			b.append(this.projectCaption(p, nested ? 'expanded' : 'compact'));
 			const variant = this.variants.get(p.uri);
 			b.setAttribute('aria-label', variant ? [p.name, variant.edition, variant.version, variant.location].filter(Boolean).join(' · ') : p.name);
 			b.title = p.path; b.dataset.key = 'index:' + p.uri;
@@ -529,7 +530,8 @@ export class LaunchpadLibrary extends Disposable {
 				setExpanded(!expanded);
 				this.showGroup({ kind, uri: first.uri });
 			}, variants ? 'lp-variants-toggle' : 'lp-index-row lp-index-toggle');
-			toggle.append(projectMark(first), this.projectCaption(first, nested ? 'expanded' : 'compact'), icon(expanded ? 'chevron-down' : 'chevron-right'));
+			if (!nested) { toggle.append(projectMark(first)); }
+			toggle.append(this.projectCaption(first, nested ? 'expanded' : 'compact'), icon(expanded ? 'chevron-down' : 'chevron-right'));
 			toggle.setAttribute('aria-label', first.name);
 			toggle.dataset.key = variants ? this.variantGroupKey(first) : 'index:' + first.uri;
 			toggle.id = group.id + '-toggle'; toggle.title = first.name;

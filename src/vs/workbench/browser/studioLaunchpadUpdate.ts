@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Disposable } from '../../base/common/lifecycle.js';
-import type { State } from '../../platform/update/common/update.js';
+import { hasPendingUpdate, type State } from '../../platform/update/common/update.js';
 import { runStudioUpdateAction, studioUpdateView, type StudioUpdateAction, type StudioUpdateService } from './studioUpdateActions.js';
 import { button, element, icon, type StudioLabel } from './studioUiElements.js';
 
@@ -12,7 +12,6 @@ export interface LaunchpadVersion {
 	version?: string;
 	openAbout(): void;
 	updater?: StudioUpdateService;
-	updateSimulation?: boolean;
 }
 
 export class StudioLaunchpadUpdate extends Disposable {
@@ -23,11 +22,9 @@ export class StudioLaunchpadUpdate extends Disposable {
 	private actionId?: StudioUpdateAction;
 	private running = false;
 	private failed = false;
-	private readonly updateSimulation: boolean;
 
-	constructor(private readonly t: StudioLabel, { version, openAbout, updater, updateSimulation = false }: LaunchpadVersion) {
+	constructor(private readonly t: StudioLabel, { version, openAbout, updater }: LaunchpadVersion) {
 		super();
-		this.updateSimulation = updateSimulation;
 		const about = t('About SteamHarness Studio', '关于 SteamHarness Studio');
 		const label = button(version ? `v${version}` : t('About', '关于'), '', openAbout, 'lp-release-version');
 		label.title = version ? `${about} (v${version})` : about;
@@ -61,9 +58,10 @@ export class StudioLaunchpadUpdate extends Disposable {
 	}
 
 	private render(state?: State): void {
-		const { action, status, progress } = state ? studioUpdateView(state, this.t, this.updateSimulation) : {};
+		const view = state && hasPendingUpdate(state) ? studioUpdateView(state, this.t) : undefined;
+		const { action, status, progress } = view ?? {};
 		const actionLabel = action?.label ?? '';
-		const message = this.failed ? this.t('Update failed. Try again.', '更新失败，请重试。') : status ?? '';
+		const message = view && this.failed ? this.t('Update failed. Try again.', '更新失败，请重试。') : status ?? '';
 		this.actionId = action?.id;
 		this.action.hidden = !action;
 		this.action.disabled = this.running;

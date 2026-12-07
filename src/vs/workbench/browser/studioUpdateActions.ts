@@ -3,7 +3,6 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { IProductConfiguration } from '../../base/common/product.js';
 import { DisablementReason, StateType, type IUpdateService, type State } from '../../platform/update/common/update.js';
 import type { StudioLabel } from './studioUiElements.js';
 
@@ -24,20 +23,7 @@ const actionStates: Record<StudioUpdateAction, StateType> = {
 	restart: StateType.Ready,
 };
 
-export function studioDisplayVersion(product: Pick<IProductConfiguration, 'studioVersion' | 'studioUpdateSimulation'>): string | undefined {
-	return product.studioUpdateSimulation?.installed ? product.studioUpdateSimulation.targetVersion : product.studioVersion;
-}
-
-export function studioUpdateView(state: State, t: StudioLabel, simulation = false): StudioUpdateView {
-	const view = updateView(state, t);
-	if (!simulation) {
-		return view;
-	}
-	const label = t('Update simulation', '模拟更新');
-	return { ...view, status: view.status ? `${label} · ${view.status}` : label };
-}
-
-function updateView(state: State, t: StudioLabel): StudioUpdateView {
+export function studioUpdateView(state: State, t: StudioLabel): StudioUpdateView {
 	const version = 'update' in state ? state.update?.productVersion : undefined;
 	const withVersion = (label: string) => version ? `${label} (v${version})` : label;
 	switch (state.type) {

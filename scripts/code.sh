@@ -16,10 +16,7 @@ fi
 function code() {
 	cd "$ROOT"
 
-	local APP_ROOT=.
 	if [[ "$OSTYPE" == "darwin"* ]]; then
-		# The native updater can relaunch outside this launcher's working directory.
-		APP_ROOT="$ROOT"
 		NAME=`node -p "require('./product.json').nameLong"`
 		EXE_NAME=`node -p "require('./product.json').nameShort"`
 		CODE="./.build/electron/$NAME.app/Contents/MacOS/$EXE_NAME"
@@ -52,7 +49,7 @@ function code() {
 	fi
 
 	# Launch Code
-	exec "$CODE" "$APP_ROOT" $DISABLE_TEST_EXTENSION "$@"
+	exec "$CODE" . $DISABLE_TEST_EXTENSION "$@"
 }
 
 function code-wsl()

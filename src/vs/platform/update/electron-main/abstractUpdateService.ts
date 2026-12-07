@@ -21,9 +21,11 @@ import { IRequestService } from '../../request/common/request.js';
 import { StorageScope, StorageTarget } from '../../storage/common/storage.js';
 import { IApplicationStorageMainService } from '../../storage/electron-main/storageMainService.js';
 import { ITelemetryService } from '../../telemetry/common/telemetry.js';
-import { AvailableForDownload, DisablementReason, IUpdate, IUpdateService, State, StateType, UpdateType } from '../common/update.js';
+import { AvailableForDownload, DisablementReason, hasPendingUpdate, IUpdate, IUpdateService, State, StateType, UpdateType } from '../common/update.js';
 
 const LAST_KNOWN_VERSION_STORAGE_KEY = 'abstractUpdateService/lastKnownVersion';
+const STUDIO_UPDATE_CHECK_INTERVAL = 8 * 60 * 60 * 1000;
+const DEFAULT_UPDATE_CHECK_INTERVAL = 60 * 60 * 1000;
 
 export interface IUpdateURLOptions {
 	readonly background?: boolean;
@@ -112,6 +114,7 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 	private _hasCheckedForOverwriteOnQuit: boolean = false;
 	private readonly overwriteUpdatesCheckInterval = this._register(new IntervalTimer());
 	private _internalOrg: string | undefined = undefined;
+	private lastCheckFoundNoUpdate = false;
 
 	/** Disabled for a non-reversible reason (e.g. not built, missing config); ignores `update.mode` changes. */
 	private _disabledPermanently: boolean = false;
@@ -129,13 +132,14 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 		return this._state.state;
 	}
 
-	protected setState(state: State, options?: { deferred?: boolean }): void {
+	protected setState(state: State, options?: { deferred?: boolean; noUpdateAvailable?: boolean }): void {
 		if (state.type === StateType.Updating) {
 			this.logService.trace('update#setState', state.type);
 		} else {
 			this.logService.info('update#setState', state.type);
 		}
 		this._state = { state, deferred: options?.deferred ?? false };
+		this.lastCheckFoundNoUpdate = options?.noUpdateAvailable === true;
 		this._onStateChange.fire(state);
 
 		// Clear transient one-time properties from Idle state after delivering the event.
@@ -144,14 +148,18 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 			this._state = { state: State.Idle(state.updateType), deferred: false };
 		}
 
-		// Schedule 5-minute checks when in Ready state and overwrite is supported
-		if (this.supportsUpdateOverwrite) {
+		// Studio uses the same background interval for installed and pending versions.
+		if (this.supportsUpdateOverwrite && !this.productService.studioVersion) {
 			if (state.type === StateType.Ready) {
 				this.overwriteUpdatesCheckInterval.cancelAndSet(() => this.checkForOverwriteUpdates(), 5 * 60 * 1000);
 			} else {
 				this.overwriteUpdatesCheckInterval.cancel();
 			}
 		}
+	}
+
+	protected setNoUpdateAvailable(explicit: boolean): void {
+		this.setState(State.Idle(this.getUpdateType(), undefined, explicit || undefined), { noUpdateAvailable: true });
 	}
 
 	private setDeferred(deferred: boolean): void {
@@ -316,25 +324,26 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 			return;
 		}
 
+		const isStudio = !!this.productService.studioVersion;
 		if (this._state.deferred && !this.meteredConnectionService.isConnectionMetered) {
 			this.resumeAutomaticUpdates();
+			if (isStudio && updateMode === 'default' && !this.scheduler.value) {
+				// Resuming a deferred download does not schedule the next check.
+				this.scheduleCheckForUpdates(STUDIO_UPDATE_CHECK_INTERVAL, true);
+			}
 			return;
 		}
 
-		if (this.state.type !== StateType.Idle) {
+		if (this.state.type === StateType.Idle) {
+			this.setDeferred(false);
+		} else if (!isStudio || updateMode !== 'default') {
 			return;
 		}
-		this.setDeferred(false);
 
 		if (updateMode === 'start') {
 			this.logService.info('update#ctor - startup checks only; automatic updates are disabled by user preference');
-
-			// Check for updates only once after 30 seconds
-			this.scheduleCheckForUpdates(30 * 1000, false);
-		} else {
-			// Start checking for updates after 30 seconds
-			this.scheduleCheckForUpdates(30 * 1000, true);
 		}
+		this.scheduleCheckForUpdates(isStudio ? 0 : 30 * 1000, updateMode === 'default');
 	}
 
 	private resumeAutomaticUpdates(): void {
@@ -356,7 +365,11 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 
 		if (this.state.type === StateType.Ready) {
 			if (this._state.deferred) {
-				void this.checkForOverwriteUpdates();
+				if (!this.productService.studioVersion) {
+					void this.checkForOverwriteUpdates();
+				} else if (updateMode === 'default') {
+					this.scheduleCheckForUpdates(0, true);
+				}
 			}
 			return;
 		}
@@ -365,7 +378,7 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 			return;
 		}
 
-		if (updateMode === 'start' && !this._state.deferred) {
+		if (!this._state.deferred && (this.productService.studioVersion || updateMode === 'start')) {
 			return;
 		}
 		this.setDeferred(false);
@@ -444,21 +457,31 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 		return updateMode === 'none' ? undefined : this.productService.quality;
 	}
 
-	private scheduleCheckForUpdates(delay = 60 * 60 * 1000, repeat = true): void {
+	private scheduleCheckForUpdates(delay: number, repeat: boolean): void {
 		const promise: CancelablePromise<void> = timeout(delay);
-		this.scheduler.value = toDisposable(() => promise.cancel());
+		const scheduled = toDisposable(() => promise.cancel());
+		this.scheduler.value = scheduled;
+		const isStudio = !!this.productService.studioVersion;
 
 		promise
-			.then(() => this.checkForUpdates(false))
-			.then(() => {
-				if (repeat) {
-					// Check again after 1 hour
-					this.scheduleCheckForUpdates(60 * 60 * 1000, true);
+			.then(async () => {
+				if (this.scheduler.value !== scheduled) {
+					return;
+				}
+				if (isStudio && this.supportsUpdateOverwrite && this.state.type === StateType.Ready) {
+					await this.checkForOverwriteUpdates();
+				} else {
+					await this.checkForUpdates(false);
 				}
 			})
 			.catch(err => {
 				if (!isCancellationError(err)) {
 					this.logService.error(err);
+				}
+			})
+			.finally(() => {
+				if (repeat && this.scheduler.value === scheduled) {
+					this.scheduleCheckForUpdates(isStudio ? STUDIO_UPDATE_CHECK_INTERVAL : DEFAULT_UPDATE_CHECK_INTERVAL, true);
 				}
 			});
 	}
@@ -636,6 +659,11 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 	}
 
 	async isLatestVersion(commit?: string, token: CancellationToken = CancellationToken.None): Promise<boolean | undefined> {
+		if (this.productService.studioVersion) {
+			// Workbench metrics can ask from each window. Only the updater should query the feed.
+			return hasPendingUpdate(this.state) ? false : this.lastCheckFoundNoUpdate || undefined;
+		}
+
 		if (this.meteredConnectionService.isConnectionMetered) {
 			this.logService.info('update#isLatestVersion - skipping automatic check because connection is metered');
 			return undefined;

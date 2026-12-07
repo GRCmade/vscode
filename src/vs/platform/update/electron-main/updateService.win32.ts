@@ -224,7 +224,7 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 	}
 
 	protected doCheckForUpdates(explicit: boolean, pendingCommit?: string): void {
-		if (!this.quality || (this.manualDownloadOnly && !explicit)) {
+		if (!this.quality) {
 			return;
 		}
 
@@ -259,7 +259,7 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 						this._overwrite = false;
 						this.setState(State.Ready(this.state.update, this.state.explicit, false));
 					} else {
-						this.setState(State.Idle(updateType, undefined, explicit || undefined));
+						this.setNoUpdateAvailable(explicit);
 					}
 					return Promise.resolve(null);
 				}

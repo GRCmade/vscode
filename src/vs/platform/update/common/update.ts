@@ -83,6 +83,21 @@ export type Restarting = { type: StateType.Restarting; update: IUpdate };
 
 export type State = Uninitialized | Disabled | Idle | CheckingForUpdates | AvailableForDownload | Downloading | Downloaded | Updating | Ready | Overwriting | Cancelling | Restarting;
 
+export function hasPendingUpdate(state: State): boolean {
+	switch (state.type) {
+		case StateType.AvailableForDownload:
+		case StateType.Downloading:
+		case StateType.Downloaded:
+		case StateType.Updating:
+		case StateType.Ready:
+		case StateType.Overwriting:
+		case StateType.Restarting:
+			return true;
+		default:
+			return false;
+	}
+}
+
 export const State = {
 	Uninitialized: upcast<Uninitialized>({ type: StateType.Uninitialized }),
 	Disabled: (reason: DisablementReason): Disabled => ({ type: StateType.Disabled, reason }),

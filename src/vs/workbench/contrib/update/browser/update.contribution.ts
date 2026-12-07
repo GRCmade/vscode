@@ -54,7 +54,7 @@ class StudioUpdateSettingsBridge extends Disposable {
 		const subscription = this._register(new MutableDisposable<IDisposable>());
 		const t = (en: string, zh: string) => language.startsWith('zh') ? zh : en;
 		const publish = (state: typeof updates.state) => {
-			void commands.executeCommand('studio.internalUpdateStateChanged', studioUpdateView(state, t, !!productService.studioUpdateSimulation)).then(undefined, () => undefined);
+			void commands.executeCommand('studio.internalUpdateStateChanged', studioUpdateView(state, t)).then(undefined, () => undefined);
 		};
 		this._register(CommandsRegistry.registerCommand('studio.internalWatchUpdateState', (_accessor, watch: boolean) => {
 			if (watch !== true) {

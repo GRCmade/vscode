@@ -153,7 +153,7 @@ export class DarwinUpdateService extends AbstractUpdateService implements IRelau
 			if (!update || !update.url || !update.version || !update.productVersion) {
 				this.logService.trace('update#checkForUpdateNoDownload - no update available');
 				const notAvailable = this.state.type === StateType.CheckingForUpdates && this.state.explicit;
-				this.setState(State.Idle(UpdateType.Archive, undefined, notAvailable || undefined));
+				this.setNoUpdateAvailable(notAvailable);
 			} else {
 				this.logService.trace('update#checkForUpdateNoDownload - update available', { version: update.version, productVersion: update.productVersion });
 				this.setState(State.AvailableForDownload(update, canInstall));
@@ -192,8 +192,7 @@ export class DarwinUpdateService extends AbstractUpdateService implements IRelau
 			return;
 		}
 
-		const notAvailable = this.state.explicit;
-		this.setState(State.Idle(UpdateType.Archive, undefined, notAvailable || undefined));
+		this.setNoUpdateAvailable(this.state.explicit);
 	}
 
 	protected override async doDownloadUpdate(state: AvailableForDownload): Promise<void> {

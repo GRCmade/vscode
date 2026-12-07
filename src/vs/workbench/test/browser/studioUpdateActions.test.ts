@@ -6,7 +6,7 @@
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/common/utils.js';
 import { DisablementReason, State, UpdateType } from '../../../platform/update/common/update.js';
-import { studioDisplayVersion, studioUpdateView } from '../../browser/studioUpdateActions.js';
+import { studioUpdateView } from '../../browser/studioUpdateActions.js';
 
 suite('Studio update presentation', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -21,16 +21,13 @@ suite('Studio update presentation', () => {
 		]);
 	});
 
-	test('labels the simulation and shows the candidate version only after relaunch', () => {
-		const idle = State.Idle(UpdateType.Archive);
-		const product = { studioVersion: '0.1.4' };
-		const simulation = { targetVersion: '0.1.5', installed: false };
+	test('About offers manual checks and reports their result', () => {
+		const english = (en: string) => en;
+		const chinese = (_en: string, zh: string) => zh;
 		assert.deepStrictEqual([
-			studioUpdateView(idle, en => en, true).status,
-			studioUpdateView(idle, (_en, zh) => zh, true).status,
-			studioDisplayVersion(product),
-			studioDisplayVersion({ ...product, studioUpdateSimulation: simulation }),
-			studioDisplayVersion({ ...product, studioUpdateSimulation: { ...simulation, installed: true } }),
-		], ['Update simulation', '模拟更新', '0.1.4', '0.1.4', '0.1.5']);
+			studioUpdateView(State.Idle(UpdateType.Archive), english).action?.label,
+			studioUpdateView(State.Idle(UpdateType.Archive, undefined, true), chinese).status,
+			studioUpdateView(State.Idle(UpdateType.Archive, 'network error'), chinese).status,
+		], ['Check for updates', '已是最新版本。', '更新失败，请重试。']);
 	});
 });

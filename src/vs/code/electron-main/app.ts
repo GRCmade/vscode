@@ -88,7 +88,6 @@ import { getPiiPathsFromEnvironment, getTelemetryLevel, isInternalTelemetry, Nul
 import { IUpdateService } from '../../platform/update/common/update.js';
 import { UpdateChannel } from '../../platform/update/common/updateIpc.js';
 import { NotAvailableUpdateDialog } from '../../platform/update/electron-main/notAvailableUpdateDialog.js';
-import { StudioMacUpdateSimulationService } from '../../platform/update/electron-main/studioMacUpdateSimulation.js';
 import { DarwinUpdateService } from '../../platform/update/electron-main/updateService.darwin.js';
 import { LinuxUpdateService } from '../../platform/update/electron-main/updateService.linux.js';
 import { SnapUpdateService } from '../../platform/update/electron-main/updateService.snap.js';
@@ -1277,13 +1276,9 @@ export class CodeApplication extends Disposable {
 				}
 				break;
 
-			case 'darwin': {
-				const simulation = this.environmentMainService.isBuilt ? undefined : this.productService.studioUpdateSimulation;
-				services.set(IUpdateService, simulation
-					? this._register(new StudioMacUpdateSimulationService(simulation, this.lifecycleMainService, this.logService))
-					: new SyncDescriptor(DarwinUpdateService));
+			case 'darwin':
+				services.set(IUpdateService, new SyncDescriptor(DarwinUpdateService));
 				break;
-			}
 		}
 
 		// Windows

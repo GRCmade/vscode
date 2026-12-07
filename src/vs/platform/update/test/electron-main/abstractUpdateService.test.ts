@@ -91,6 +91,10 @@ class TestUpdateService extends AbstractUpdateService {
 		this._downloadCount++;
 	}
 
+	completeCheckWithoutUpdate(): void {
+		this.setNoUpdateAvailable(false);
+	}
+
 	checkLatestVersionExplicitly(): Promise<boolean | undefined> {
 		return this.doIsLatestVersion();
 	}
@@ -141,7 +145,7 @@ suite('AbstractUpdateService', () => {
 	let requestCount: number;
 	let meteredConnectionService: TestMeteredConnectionService;
 
-	function createService(mode: string, options?: { isBuilt?: boolean; disableUpdates?: boolean; updateUrl?: string; isConnectionMetered?: boolean; connectionService?: IMeteredConnectionService; postInitializeGate?: Promise<void>; supportsUpdateOverwrite?: boolean }): TestUpdateService {
+	function createService(mode: string, options?: { isBuilt?: boolean; disableUpdates?: boolean; updateUrl?: string; isConnectionMetered?: boolean; connectionService?: IMeteredConnectionService; postInitializeGate?: Promise<void>; supportsUpdateOverwrite?: boolean; studioVersion?: string }): TestUpdateService {
 		configurationService = new PolicyTestConfigurationService();
 		configurationService.setUserConfiguration('update.mode', mode);
 		requestCount = 0;
@@ -170,6 +174,7 @@ suite('AbstractUpdateService', () => {
 			commit: 'abc123',
 			quality: 'stable',
 			version: '1.0.0',
+			studioVersion: options?.studioVersion,
 			target: 'user'
 		} as unknown as IProductService;
 
@@ -279,17 +284,91 @@ suite('AbstractUpdateService', () => {
 		}
 	});
 
-	test('Studio schedules the initial update check without waiting for the workbench', async () => {
+	test('Studio checks once at startup and every eight hours in default mode', async () => {
 		const clock = sinon.useFakeTimers();
 		try {
-			const service = createService('default', { connectionService: new UnmeteredConnectionService() });
+			const service = createService('default', { studioVersion: '0.1.5', connectionService: new UnmeteredConnectionService() });
+			await service.whenInitialized;
 
-			await clock.tickAsync(30 * 1000);
-			assert.strictEqual(service.checkCount, 1);
+			await clock.tickAsync(0);
+			assert.strictEqual(service.checkCount, 1, 'the startup check runs as soon as the updater is initialized');
+			await clock.tickAsync(8 * 60 * 60 * 1000 - 1);
+			assert.strictEqual(service.checkCount, 1, 'no extra check before eight hours');
+			await clock.tickAsync(1);
+			assert.strictEqual(service.checkCount, 2);
+			await clock.tickAsync(8 * 60 * 60 * 1000);
+			assert.strictEqual(service.checkCount, 3);
 		} finally {
 			clock.restore();
 		}
 	});
+
+	test('workbench version queries reuse the Studio check result without requesting the feed', async () => {
+		const service = createService('manual', { studioVersion: '0.1.5' });
+		await service.whenInitialized;
+		const before = await service.isLatestVersion();
+		service.completeCheckWithoutUpdate();
+		const noUpdate = await service.isLatestVersion();
+		service.forceState(State.AvailableForDownload({ version: 'pending' }));
+		const available = await service.isLatestVersion();
+		assert.deepStrictEqual([before, noUpdate, available, requestCount], [undefined, true, false, 0]);
+	});
+
+	test('Studio checks a pending version on the same eight-hour schedule', async () => {
+		const clock = sinon.useFakeTimers();
+		try {
+			const service = createService('default', { studioVersion: '0.1.5', supportsUpdateOverwrite: true });
+			await service.whenInitialized;
+			await clock.tickAsync(0);
+			service.forceState(State.Ready({ version: 'pending' }, false, false));
+
+			meteredConnectionService.setIsConnectionMetered(true);
+			meteredConnectionService.setIsConnectionMetered(false);
+			await clock.tickAsync(8 * 60 * 60 * 1000 - 1);
+			assert.strictEqual(requestCount, 0);
+			await clock.tickAsync(1);
+			assert.strictEqual(requestCount, 1);
+		} finally {
+			clock.restore();
+		}
+	});
+
+	test('Studio retries a deferred startup check when unmetered and keeps the eight-hour cadence', async () => {
+		const clock = sinon.useFakeTimers();
+		try {
+			const service = createService('default', { studioVersion: '0.1.5', isConnectionMetered: true });
+			await service.whenInitialized;
+			await clock.tickAsync(0);
+			assert.strictEqual(service.checkCount, 0);
+			await clock.tickAsync(60 * 60 * 1000);
+
+			meteredConnectionService.setIsConnectionMetered(false);
+			await clock.tickAsync(0);
+			assert.strictEqual(service.checkCount, 1);
+			meteredConnectionService.setIsConnectionMetered(true);
+			meteredConnectionService.setIsConnectionMetered(false);
+			await clock.tickAsync(8 * 60 * 60 * 1000 - 1);
+			assert.strictEqual(service.checkCount, 1);
+			await clock.tickAsync(1);
+			assert.strictEqual(service.checkCount, 2);
+		} finally {
+			clock.restore();
+		}
+	});
+
+	for (const [mode, startupChecks] of [['start', 1], ['manual', 0], ['none', 0]] as const) {
+		test(`Studio respects update.mode=${mode}`, async () => {
+			const clock = sinon.useFakeTimers();
+			try {
+				const service = createService(mode, { studioVersion: '0.1.5' });
+				await service.whenInitialized;
+				await clock.tickAsync(16 * 60 * 60 * 1000);
+				assert.strictEqual(service.checkCount, startupChecks);
+			} finally {
+				clock.restore();
+			}
+		});
+	}
 
 	test('unmetering during post-initialization does not start a check', async () => {
 		const clock = sinon.useFakeTimers();
@@ -443,6 +522,25 @@ suite('AbstractUpdateService', () => {
 		await timeout(0);
 
 		assert.strictEqual(service.downloadCount, 1);
+	});
+
+	test('Studio keeps the periodic check when re-enabling automatic updates resumes a deferred download', async () => {
+		const clock = sinon.useFakeTimers();
+		try {
+			const service = createService('manual', { studioVersion: '0.1.5' });
+			await service.whenInitialized;
+			service.forceState(State.AvailableForDownload({ version: 'pending' }), { deferred: true });
+
+			configurationService.setUserConfiguration('update.mode', 'default');
+			configurationService.onDidChangeConfigurationEmitter.fire({ affectsConfiguration: () => true } as unknown as IConfigurationChangeEvent);
+			await clock.tickAsync(0);
+			assert.strictEqual(service.downloadCount, 1);
+			service.completeCheckWithoutUpdate();
+			await clock.tickAsync(8 * 60 * 60 * 1000);
+			assert.strictEqual(service.checkCount, 1);
+		} finally {
+			clock.restore();
+		}
 	});
 
 	test('resumes overwrite checks that were deferred by metering', async () => {

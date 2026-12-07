@@ -16,6 +16,7 @@ import { LaunchpadStore, StoreActions } from './studioLaunchpadStore.js';
 import { StudioLaunchpadStoreFrame } from './studioLaunchpadStoreFrame.js';
 import { StudioLaunchpadUpdate, type LaunchpadVersion } from './studioLaunchpadUpdate.js';
 import { projectAvatarSource } from './studioProjectDetails.js';
+import type { LibraryAppearance } from './studioPublishedProjects.js';
 
 export type { LaunchpadProject, LaunchpadAccount, LaunchpadInbox };
 export interface LaunchpadState {
@@ -26,6 +27,7 @@ export interface LaunchpadState {
 	libraryCategory?: LibraryProjectCategory;
 	libraryLoading?: boolean;
 	libraryPreview?: boolean;
+	libraryAppearance?: LibraryAppearance;
 }
 interface LaunchpadActions extends LibraryActions, StoreActions {
 	importLink(): void;
@@ -218,7 +220,7 @@ export class StudioLaunchpadView extends Disposable {
 		const preview = notice ? `${notice.title}${notice.detail ? `: ${notice.detail}` : ''}` : '';
 		if (this.noticeContent.textContent !== preview) { this.noticeContent.textContent = this.latestNotice.title = preview; }
 		this.bell.classList.toggle('lp-has-unread', state.notificationUnread);
-		this.library.update(state.recent, state.windows, state.canCreate, state.platform && state.account?.signedIn ? state.account.scopeKey ?? 'signed-in' : '', state.libraryCategory, state.builtinProjects, state.libraryLoading, state.libraryPreview, state.account?.workspaceOwner);
+		this.library.update(state.recent, state.windows, state.canCreate, state.platform && state.account?.signedIn ? state.account.scopeKey ?? 'signed-in' : '', state.libraryCategory, state.builtinProjects, state.libraryLoading, state.libraryPreview, state.account?.workspaceOwner, state.libraryAppearance);
 		this.updateStoreVisibility();
 		this.profile?.update(this.active === 'profile', state.platform, state.account, state.inbox, state.notices, state.notificationUnread, state.dismissedSocialNoticeIds);
 		this.picker.update();

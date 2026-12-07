@@ -25,6 +25,9 @@ export interface LibraryArtwork {
 }
 
 export interface LaunchpadProject extends StudioProjectDetails {
+	previewOnly?: true;
+	/** Presentation lookup only; never use a cached ID for a project action. */
+	previewProjectId?: string;
 	pinnedAt?: number;
 	publishedCoverKey?: string;
 	artwork?: LibraryArtwork;

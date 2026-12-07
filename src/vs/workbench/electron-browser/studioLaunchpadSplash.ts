@@ -9,6 +9,7 @@ const splashId = 'studio-launchpad-splash';
 
 // Inline styles and the embedded logo are available before the workbench bundle loads.
 const splashStyles = `
+	body:has(> #${splashId}) .monaco-workbench.studio-launchpad-window { visibility: hidden; }
 	#${splashId} {
 		position: fixed;
 		inset: 0;

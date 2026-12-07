@@ -12,6 +12,12 @@ export interface PublishedProject {
 }
 export type PublishedProjects = Record<string, PublishedProject>;
 export type PublishedReader = (ids: readonly string[]) => Promise<PublishedProjects | undefined>;
+export interface LibraryAppearance {
+	key: string;
+	listings: PublishedProjects;
+	listingsKnown?: boolean;
+	categoryLabel?: string;
+}
 
 /** A transient presentation overlay. Never persist remote names or artwork into the scanned library. */
 export class PublishedProjectLookup {
@@ -20,13 +26,13 @@ export class PublishedProjectLookup {
 	private items: PublishedProjects = {};
 	private verified = new Set<string>();
 	private request = 0;
-	private changed?: () => void;
+	private changed?: (result: PublishedProjects | undefined, ids: readonly string[]) => void;
 	get(id?: string): PublishedProject | undefined { return id && Object.hasOwn(this.items, id) ? this.items[id] : undefined; }
 	status(id: string): 'listed' | 'unlisted' | 'unknown' {
 		if (this.get(id)) { return 'listed'; }
 		return this.verified.has(id) ? 'unlisted' : 'unknown';
 	}
-	update(ids: readonly string[], scope: string, read: PublishedReader | undefined, changed: () => void): void {
+	update(ids: readonly string[], scope: string, read: PublishedReader | undefined, changed: (result: PublishedProjects | undefined, ids: readonly string[]) => void): void {
 		this.changed = changed;
 		const projects = [...new Set(ids)].sort();
 		const key = JSON.stringify([scope, projects]);
@@ -40,7 +46,7 @@ export class PublishedProjectLookup {
 			if (request !== this.request) { return; }
 			this.items = result ?? {};
 			this.verified = new Set(result ? projects : []);
-			this.changed?.();
+			this.changed?.(result, projects);
 		});
 	}
 }

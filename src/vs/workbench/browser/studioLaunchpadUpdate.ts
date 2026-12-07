@@ -12,6 +12,7 @@ export interface LaunchpadVersion {
 	version?: string;
 	openAbout(): void;
 	updater?: StudioUpdateService;
+	updateSimulation?: boolean;
 }
 
 export class StudioLaunchpadUpdate extends Disposable {
@@ -22,9 +23,11 @@ export class StudioLaunchpadUpdate extends Disposable {
 	private actionId?: StudioUpdateAction;
 	private running = false;
 	private failed = false;
+	private readonly updateSimulation: boolean;
 
-	constructor(private readonly t: StudioLabel, { version, openAbout, updater }: LaunchpadVersion) {
+	constructor(private readonly t: StudioLabel, { version, openAbout, updater, updateSimulation = false }: LaunchpadVersion) {
 		super();
+		this.updateSimulation = updateSimulation;
 		const about = t('About SteamHarness Studio', '关于 SteamHarness Studio');
 		const label = button(version ? `v${version}` : t('About', '关于'), '', openAbout, 'lp-release-version');
 		label.title = version ? `${about} (v${version})` : about;
@@ -58,7 +61,7 @@ export class StudioLaunchpadUpdate extends Disposable {
 	}
 
 	private render(state?: State): void {
-		const { action, status, progress } = state ? studioUpdateView(state, this.t) : {};
+		const { action, status, progress } = state ? studioUpdateView(state, this.t, this.updateSimulation) : {};
 		const actionLabel = action?.label ?? '';
 		const message = this.failed ? this.t('Update failed. Try again.', '更新失败，请重试。') : status ?? '';
 		this.actionId = action?.id;

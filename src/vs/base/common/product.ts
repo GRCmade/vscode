@@ -213,6 +213,7 @@ export interface IProductConfiguration {
 	readonly releaseNotesUrl?: string;
 	readonly studioReleaseNotesBaseUrl?: string;
 	readonly studioVersion?: string;
+	readonly studioUpdateSimulation?: { readonly targetVersion: string; readonly installed: boolean };
 	readonly keyboardShortcutsUrlMac?: string;
 	readonly keyboardShortcutsUrlLinux?: string;
 	readonly keyboardShortcutsUrlWin?: string;

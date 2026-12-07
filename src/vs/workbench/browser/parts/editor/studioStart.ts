@@ -18,6 +18,7 @@ import { STEAMHARNESS_ICON_DATA_URI } from '../../../common/studioBranding.js';
 import { PublishedProjectLookup, type PublishedProjects } from '../../studioPublishedProjects.js';
 import { projectDetails, projectRuntimeDependencyReader, type StudioProjectDetails, type StudioRuntimeDependencyReader } from '../../studioProjectDetails.js';
 import { projectRuntimeDependencyView } from '../../studioProjectDetailsView.js';
+import { studioDisplayVersion } from '../../studioUpdateActions.js';
 import { projectUsageBridge, projectUsageKey, StudioProjectUsage, type ProjectUsageBridge } from '../../studioProjectUsage.js';
 import './media/studioStart.css';
 
@@ -138,7 +139,7 @@ class StudioStartService extends Disposable implements IStudioStartService {
 registerSingleton(IStudioStartService, StudioStartService, InstantiationType.Delayed);
 
 CommandsRegistry.registerCommand('studio.internalGetProductInfo', accessor => ({
-	studioVersion: accessor.get(IProductService).studioVersion,
+	studioVersion: studioDisplayVersion(accessor.get(IProductService)),
 	logo: STEAMHARNESS_ICON_DATA_URI,
 }));
 

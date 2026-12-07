@@ -18,7 +18,7 @@ import { LifecyclePhase } from '../../../services/lifecycle/common/lifecycle.js'
 import product from '../../../../platform/product/common/product.js';
 import { IUpdateService, StateType } from '../../../../platform/update/common/update.js';
 import { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { isWeb, isWindows, language } from '../../../../base/common/platform.js';
+import { isMacintosh, isWeb, isWindows, language } from '../../../../base/common/platform.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { mnemonicButtonLabel } from '../../../../base/common/labels.js';
 import { ShowCurrentReleaseNotesActionId, ShowCurrentReleaseNotesFromCurrentFileActionId } from '../common/update.js';
@@ -48,13 +48,13 @@ class StudioUpdateSettingsBridge extends Disposable {
 		@ICommandService commands: ICommandService,
 	) {
 		super();
-		if (!productService.studioVersion || !productService.updateUrl) {
+		if (!productService.studioVersion || (!productService.updateUrl && !isMacintosh)) {
 			return;
 		}
 		const subscription = this._register(new MutableDisposable<IDisposable>());
 		const t = (en: string, zh: string) => language.startsWith('zh') ? zh : en;
 		const publish = (state: typeof updates.state) => {
-			void commands.executeCommand('studio.internalUpdateStateChanged', studioUpdateView(state, t)).then(undefined, () => undefined);
+			void commands.executeCommand('studio.internalUpdateStateChanged', studioUpdateView(state, t, !!productService.studioUpdateSimulation)).then(undefined, () => undefined);
 		};
 		this._register(CommandsRegistry.registerCommand('studio.internalWatchUpdateState', (_accessor, watch: boolean) => {
 			if (watch !== true) {

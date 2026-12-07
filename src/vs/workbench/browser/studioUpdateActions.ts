@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import type { IProductConfiguration } from '../../base/common/product.js';
 import { DisablementReason, StateType, type IUpdateService, type State } from '../../platform/update/common/update.js';
 import type { StudioLabel } from './studioUiElements.js';
 
@@ -23,7 +24,20 @@ const actionStates: Record<StudioUpdateAction, StateType> = {
 	restart: StateType.Ready,
 };
 
-export function studioUpdateView(state: State, t: StudioLabel): StudioUpdateView {
+export function studioDisplayVersion(product: Pick<IProductConfiguration, 'studioVersion' | 'studioUpdateSimulation'>): string | undefined {
+	return product.studioUpdateSimulation?.installed ? product.studioUpdateSimulation.targetVersion : product.studioVersion;
+}
+
+export function studioUpdateView(state: State, t: StudioLabel, simulation = false): StudioUpdateView {
+	const view = updateView(state, t);
+	if (!simulation) {
+		return view;
+	}
+	const label = t('Update simulation', '模拟更新');
+	return { ...view, status: view.status ? `${label} · ${view.status}` : label };
+}
+
+function updateView(state: State, t: StudioLabel): StudioUpdateView {
 	const version = 'update' in state ? state.update?.productVersion : undefined;
 	const withVersion = (label: string) => version ? `${label} (v${version})` : label;
 	switch (state.type) {
@@ -67,7 +81,9 @@ export function studioUpdateView(state: State, t: StudioLabel): StudioUpdateView
 				case DisablementReason.Policy:
 					return { status: t('Updates are disabled by organization policy.', '组织策略已停用更新。') };
 				case DisablementReason.NotBuilt:
-					return { status: t('Updates require an installed build.', '安装发行版后才可使用更新。') };
+					return { status: t('Native updates are disabled in source builds.', '源码开发模式未启用原生更新。') };
+				case DisablementReason.MissingConfiguration:
+					return { status: t('No update feed is configured for this installation.', '此安装未配置更新源。') };
 				default:
 					return { status: t('Updates are unavailable for this installation.', '此安装无法使用更新服务。') };
 			}

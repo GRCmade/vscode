@@ -14,6 +14,7 @@ import { Emitter, Event } from '../../base/common/event.js';
 import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
 import { ResourceSet } from '../../base/common/map.js';
 import { Schemas } from '../../base/common/network.js';
+import { isMacintosh } from '../../base/common/platform.js';
 import { basenameOrAuthority, extUriBiasedIgnorePathCase } from '../../base/common/resources.js';
 import { MicrotaskDelay } from '../../base/common/symbols.js';
 import { URI } from '../../base/common/uri.js';
@@ -61,6 +62,7 @@ import { StudioLaunchpadStoreFrame } from '../browser/studioLaunchpadStoreFrame.
 import { LaunchpadProjectMetadata, projectCoverReader, setLibraryPinned } from '../browser/studioLaunchpadCards.js';
 import type { LibraryDetailAction, LibraryProjectCategory } from '../browser/studioLaunchpadLibrary.js';
 import { StudioLaunchpadSettings } from '../browser/studioLaunchpadSettings.js';
+import { studioDisplayVersion } from '../browser/studioUpdateActions.js';
 import '../browser/media/studioLaunchpad.css';
 
 type LibraryExtras = { projects: LaunchpadProject[]; hiddenUris: string[] };
@@ -245,9 +247,10 @@ export class StudioLaunchpad extends Disposable {
 			},
 			resource: id => run(id === 'github' ? opener.open(URI.parse('https://github.com/steamharness/steamharness'), { openExternal: true }) : commands.executeCommand('studio.openLaunchpadResource', id)),
 		}, quickInput, storeFrame, {
-			version: product.studioVersion,
+			version: studioDisplayVersion(product),
 			openAbout: () => run(commands.executeCommand('studio.openSettings', { section: 'about', target: 'user' })),
-			updater: product.updateUrl ? updates : undefined,
+			updater: product.updateUrl || (isMacintosh && product.studioVersion) ? updates : undefined,
+			updateSimulation: !!product.studioUpdateSimulation,
 		}));
 		this._register(Event.any(trust.onDidChangeTrustedFolders, trust.onDidChangeTrust)(() => this.view.closeBotModal()));
 		const zh = this.language.startsWith('zh');

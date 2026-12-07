@@ -61,6 +61,7 @@ import { IStateReadService, IStateService } from '../../platform/state/node/stat
 import { NullTelemetryService } from '../../platform/telemetry/common/telemetryUtils.js';
 import { IThemeMainService } from '../../platform/theme/electron-main/themeMainService.js';
 import { IUserDataProfilesMainService, UserDataProfilesMainService } from '../../platform/userDataProfile/electron-main/userDataProfile.js';
+import { resolveStudioMacUpdateSimulation } from '../../platform/update/electron-main/studioMacUpdateSimulation.js';
 import { isInnoSetupInstall } from '../../platform/update/electron-main/win32UpdateType.js';
 import { IPolicyService, NullPolicyService } from '../../platform/policy/common/policy.js';
 import { NativePolicyService } from '../../platform/policy/node/nativePolicyService.js';
@@ -170,11 +171,16 @@ class CodeMain {
 		services.set(IGPUProcessMainService, disposables.add(new GPUProcessMainService(app)));
 
 		// Product
+		const args = this.resolveArgs();
+		const updateSimulation = resolveStudioMacUpdateSimulation(product.studioVersion, args, isMacintosh && !!process.env['VSCODE_DEV']);
+		if (updateSimulation) {
+			Object.assign(product, { studioUpdateSimulation: updateSimulation });
+		}
 		const productService = { _serviceBrand: undefined, ...product };
 		services.set(IProductService, productService);
 
 		// Environment
-		const environmentMainService = new EnvironmentMainService(this.resolveArgs(), productService);
+		const environmentMainService = new EnvironmentMainService(args, productService);
 		const instanceEnvironment = this.patchEnvironment(environmentMainService); // Patch `process.env` with the instance's environment
 		services.set(IEnvironmentMainService, environmentMainService);
 

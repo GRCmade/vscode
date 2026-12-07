@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { projectEntryTypes } from '../browser/studioProjectDetailsView.js';
 import { URI } from '../../base/common/uri.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../platform/storage/common/storage.js';
 import type { LaunchpadProject } from '../browser/studioLaunchpadCards.js';
@@ -39,6 +40,10 @@ function cards(rows: LaunchpadProject[], budget: { left: number }, builtin: bool
 		if (parent) { card.managed = true; card.parentUri = parent.toString(); }
 		if (builtin) { card.builtin = true; }
 		if (row.distribution === 'source' || row.distribution === 'release' || row.distribution === 'download') { card.distribution = row.distribution; }
+		if (!builtin && row.storeImported === true && (card.distribution === 'release' || card.distribution === 'download')) { card.storeImported = true; }
+		if (typeof row.projectId === 'string' && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(row.projectId)) { card.projectId = row.projectId; }
+		const entryTypes = projectEntryTypes({ entries: Array.isArray(row.entries) ? row.entries.filter(entry => entry && typeof entry.type === 'string') : undefined, entryTypes: Array.isArray(row.entryTypes) ? row.entryTypes : undefined });
+		if (entryTypes.length) { card.entryTypes = entryTypes; }
 		if (typeof row.projectType === 'string') { card.projectType = row.projectType.slice(0, 64); }
 		if (typeof row.version === 'string') { card.version = row.version.slice(0, 128); }
 		if (Number.isFinite(row.lastOpened)) { card.lastOpened = row.lastOpened; }

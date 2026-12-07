@@ -33,7 +33,7 @@ export interface LaunchpadProject extends StudioProjectDetails {
 	parentUri?: string;
 }
 
-export type LaunchpadProjectMetadata = Pick<LaunchpadProject, 'projectId' | 'projectType' | 'avatarUrl' | 'distribution' | 'artwork' | 'version' | 'entries' | 'description'> & { projectName?: string };
+export type LaunchpadProjectMetadata = Pick<LaunchpadProject, 'projectId' | 'projectType' | 'avatarUrl' | 'distribution' | 'storeImported' | 'artwork' | 'version' | 'entries' | 'description'> & { projectName?: string };
 
 export function setLibraryPinned(commands: ICommandService, owner: string | undefined, project: LaunchpadProject, uri: string, pinned: boolean, fromUri?: string): Promise<boolean | undefined> {
 	return commands.executeCommand<boolean>('studio.internalSetLibraryPinned', owner ?? null, { uri, label: project.name, kind: project.kind, lastOpened: project.lastOpened ?? 0, managed: project.managed }, pinned, fromUri);

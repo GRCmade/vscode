@@ -24,6 +24,8 @@ import './media/studioStart.css';
 type StudioOverviewFolder = Pick<StudioProjectDetails, 'uri' | 'name' | 'path'>;
 
 interface StudioOverviewProject {
+	storeImported?: boolean;
+	listingStatus?: StudioProjectDetails['listingStatus'];
 	published?: boolean;
 	uri: string;
 	projectId?: string;
@@ -51,7 +53,7 @@ export interface StudioStartState {
 	recommendations?: { title: string; openLabel: string; browseLabel: string; message?: string; items: { id: string; name: string; description?: string; projectType?: string; version?: string; avatarUrl?: string }[] };
 	projects: StudioOverviewProject[];
 	recent: { uri: string; label: string; kind: string; lastOpened: number; pinnedAt?: number; managed?: true; current?: boolean; projectId?: string; projectType?: string; version?: string; avatarUrl?: string;
-		projectName?: string; description?: string;
+		projectName?: string; description?: string; storeImported?: boolean;
 		entries?: { entryId: string; name: string; type: string; primary: boolean }[];
 		distribution?: 'source' | 'release' | 'download'; artwork?: { cover?: { name: string; mtime: number }; accentColor?: string; entries?: string[]; files?: string[] } }[];
 	pending: { id: string; name: string; directory: string; uri?: string; status: string; stage?: string; error?: string; dependenciesInstalled?: boolean }[];
@@ -97,7 +99,7 @@ class StudioStartService extends Disposable implements IStudioStartService {
 			}
 			const present = () => ({...state, projects: state.projects.map(p => {
 				const info = this.published.get(p.projectId);
-				return info ? {...p, name:info.name, avatarUrl:info.avatarUrl, published:true} : p;
+				return info ? {...p, name:info.name, avatarUrl:info.avatarUrl, published:true} : state.platform && p.projectId ? { ...p, listingStatus: this.published.status(p.projectId) } : p;
 			})});
 			this.published.update(state.platform ? state.projects.flatMap(p => p.projectId ? [p.projectId] : []) : [], state.workspaceOwner ?? '',
 				state.platform ? ids => this.commands.executeCommand<PublishedProjects>('studio.internalReadPublishedProjects', ids) : undefined,

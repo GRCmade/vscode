@@ -16,10 +16,10 @@ import type { IHoverService } from '../../platform/hover/browser/hover.js';
 import { studioBotIcon } from '../common/studioProjectIcons.js';
 import { projectDetails, type StudioRuntimeDependencyReader } from './studioProjectDetails.js';
 import { PublishedProjectLookup, type PublishedReader } from './studioPublishedProjects.js';
-import { publishedBadge, projectBotAction, projectBotManagementLabel, projectDetailActionGroup, projectRuntimeDependencyView, type ProjectBotAction } from './studioProjectDetailsView.js';
+import { projectPurpose, publishedBadge, projectBotAction, projectBotManagementLabel, projectDetailActionGroup, projectRuntimeDependencyView, type ProjectBotAction } from './studioProjectDetailsView.js';
 import { projectUsageKey, StudioProjectUsage, type ProjectUsageBridge } from './studioProjectUsage.js';
-import { edition, LaunchpadProject, libraryArtwork, openProjectLabel, projectMark, typeLabel } from './studioLaunchpadCards.js';
-import { libraryVariants, type LibraryVariant } from './studioLaunchpadVariants.js';
+import { edition, LaunchpadProject, libraryArtwork, openProjectLabel, projectMark } from './studioLaunchpadCards.js';
+import { displayVersion, libraryVariants, type LibraryVariant } from './studioLaunchpadVariants.js';
 import { button, element, icon, LaunchpadLabel } from './studioLaunchpadPicker.js';
 
 export interface LibraryProjectCategory {
@@ -34,6 +34,7 @@ interface DetailActionState { key: string; items: LibraryDetailAction[]; loading
 
 export interface LibraryActions {
 	readPublished?: PublishedReader;
+	storeAvailable?(): boolean;
 	publishedCover?(key: string): Promise<string | undefined>;
 	create(): void;
 	importProjects(): void;
@@ -222,7 +223,7 @@ export class LaunchpadLibrary extends Disposable {
 	private applyPublished(): void {
 		this.projects = new Map([...this.originals].map(([uri,p]) => {
 			const info = !p.builtin && !p.managed ? this.published.get(p.projectId) : undefined;
-			if (!info) { return [uri, p]; }
+			if (!info) { return [uri, p.projectId && !p.builtin && !p.managed && !this.preview && this.actions.readPublished && this.actions.storeAvailable?.() !== false ? { ...p, listingStatus: this.published.status(p.projectId) } : p]; }
 			return [uri, { ...p, name: info.name, avatarUrl: info.avatarUrl, published: true, publishedCoverKey: info.coverKey,
 				artwork: { entries: [info.avatarUrl], accentColor: info.accentColor, backgroundColor: info.backgroundColor } }];
 		}));
@@ -446,21 +447,28 @@ export class LaunchpadLibrary extends Disposable {
 			if (!children) { branches.set(parent.uri, children = []); }
 			children.push(p);
 		}
-		const row = (p: LaunchpadProject, grouped = false) => {
+		let rowId = 0;
+		const identity = (p: LaunchpadProject, withName: boolean) => {
+			const line = element('span', 'lp-index-identity');
+			if (withName) { line.append(element('strong', 'lp-ellipsis', p.name)); }
+			line.append(element('span', 'lp-purpose', projectPurpose(p, this.t)));
+			return line;
+		};
+		const row = (p: LaunchpadProject, group?: { commonPurpose: boolean; commonListing: boolean }) => {
 			const b = button('', '', () => this.show(p.uri), 'lp-index-row');
-			const variant = this.variants.get(p.uri);
-			if (!grouped) { b.append(projectMark(p)); }
-			if (variant) {
-				const caption = element('span', 'lp-variant-caption');
-				if (!grouped) { caption.append(element('span', 'lp-ellipsis', p.name)); }
-				const meta = element('span', 'lp-variant-meta');
-				meta.append(element('span', 'lp-variant-edition', variant.edition));
-				if (variant.version) { meta.append(element('span', '', variant.version)); }
-				caption.append(meta, element('small', 'lp-variant-location', variant.location));
-				b.append(caption);
-				b.setAttribute('aria-label', [p.name, variant.edition, variant.version, variant.location].filter(Boolean).join(' · '));
-			} else { b.append(element('span', 'lp-ellipsis', p.name)); }
-			if (p.published) { b.append(publishedBadge(document, this.t)); }
+			const variant = this.variants.get(p.uri), version = displayVersion(p.version);
+			if (!group) { b.append(projectMark(p)); }
+			const caption = element('span', 'lp-variant-caption');
+			if (!group?.commonPurpose) { caption.append(identity(p, !group)); }
+			const meta = element('span', 'lp-variant-meta');
+			if (p.distribution) { meta.append(element('span', 'lp-variant-edition', edition(p, this.t))); }
+			if (version) { meta.append(element('span', '', version)); }
+			if (p.published && !group?.commonListing) { meta.append(publishedBadge(document, this.t)); }
+			if (meta.childElementCount) { caption.append(meta); }
+			if (variant) { caption.append(element('small', 'lp-variant-location lp-ellipsis', variant.location)); }
+			b.append(caption);
+			b.setAttribute('aria-label', variant ? [p.name, projectPurpose(p, this.t), variant.edition, version, variant.location].filter(Boolean).join(' · ') : p.name);
+			const captionId = `lp-copy-${rowId++}`; caption.id = captionId; b.setAttribute('aria-describedby', captionId);
 			b.title = p.path; b.dataset.key = 'index:' + p.uri;
 			if (p.uri === this.selected) { b.setAttribute('aria-current', 'page'); }
 			this.bindMenu(b, p); return b;
@@ -481,8 +489,8 @@ export class LaunchpadLibrary extends Disposable {
 			node.append(label, ...entries); return node;
 		};
 		let branchId = 0;
-		const branchFor = (p: LaunchpadProject, grouped = false) => {
-			const project = row(p, grouped);
+		const branchFor = (p: LaunchpadProject, shared?: { commonPurpose: boolean; commonListing: boolean }) => {
+			const project = row(p, shared);
 			const children = branches.get(p.uri);
 			if (!children) { return lineFor(p, project); }
 			const branch = element('div', 'lp-index-branch');
@@ -524,14 +532,25 @@ export class LaunchpadLibrary extends Disposable {
 			toggle.setAttribute('aria-controls', group.id);
 			group.setAttribute('role', 'group'); group.setAttribute('aria-labelledby', toggle.id);
 			const arrow = icon('chevron-right');
-			toggle.append(projectMark(first), element('span', 'lp-ellipsis', first.name), element('small', 'lp-variant-count', String(entries.length)), arrow);
+			const copies = !!first.projectId && entries.every(p => p.projectId === first.projectId && !p.managed);
+			const commonPurpose = entries.every(p => projectPurpose(p, this.t) === projectPurpose(first, this.t));
+			const commonListing = copies && entries.every(p => p.published);
+			const count = copies ? `${entries.length} ${this.t('copies', '个副本')}` : `${entries.length} ${this.t('items', '项')}`;
+			const heading = element('span', 'lp-variant-caption');
+			if (commonPurpose) { heading.append(identity(first, true)); }
+			else { heading.append(element('strong', 'lp-ellipsis', first.name)); }
+			const summary = element('span', 'lp-variant-meta');
+			if (commonListing) { summary.append(publishedBadge(document, this.t)); }
+			summary.append(element('small', 'lp-variant-count', count)); heading.append(summary);
+			toggle.append(projectMark(first), heading, arrow);
+			toggle.setAttribute('aria-label', [first.name, commonPurpose && projectPurpose(first, this.t), count, commonListing && this.t('Listed in Store', '商店已上架')].filter(Boolean).join(' · '));
 			const display = (expanded: boolean) => {
 				group.hidden = !expanded; toggle.setAttribute('aria-expanded', String(expanded));
 				arrow.classList.toggle('codicon-chevron-right', !expanded); arrow.classList.toggle('codicon-chevron-down', expanded);
 			};
 			const containsSelection = entries.some(p => p.uri === this.selected || branches.get(p.uri)?.some(child => child.uri === this.selected));
 			display(searching ? !this.searchCollapsed.has(key) : this.variantExpansion.get(key) ?? containsSelection);
-			group.append(...entries.map(p => branchFor(p, true)));
+			group.append(...entries.map(p => branchFor(p, { commonPurpose: copies && commonPurpose, commonListing })));
 			branch.append(toggle, group); return branch;
 		});
 		const visibleRoots = [...this.projects.values()].filter(p => !p.builtin && roots.has(p.uri));
@@ -561,7 +580,7 @@ export class LaunchpadLibrary extends Disposable {
 		const matching = (p: LaunchpadProject) => {
 			if (!query) { return true; }
 			const variant = this.variants.get(p.uri);
-			return [p.name, p.path, variant?.version ?? p.version, variant?.edition, variant?.location].join(' ').toLocaleLowerCase().includes(query);
+			return [p.name, p.path, projectPurpose(p, t), edition(p, t), p.published && t('Listed in Store', '商店已上架'), variant?.version ?? p.version, variant?.location].filter(Boolean).join(' ').toLocaleLowerCase().includes(query);
 		};
 		const builtins = [...this.projects.values()].filter(p => p.builtin && matching(p));
 		const matches = [...this.projects.values()].filter(p => !p.builtin && matching(p));
@@ -690,12 +709,13 @@ export class LaunchpadLibrary extends Disposable {
 				const item = element('article', 'lp-library-item');
 				const b = button('', '', () => this.show(p.uri), 'lp-library-card'); b.dataset.key = group + ':' + p.uri; b.title = p.path;
 				const art = libraryArtwork(p, p.publishedCoverKey ? this.actions.publishedCover?.(p.publishedCoverKey) : p.artwork?.cover && this.actions.cover(p));
-				const meta = element('span', 'lp-caption'); meta.append(element('strong', 'lp-ellipsis', p.name));
-				const tags = element('span', 'lp-card-tags'); if (p.published) { tags.append(publishedBadge(document, t)); } tags.append(element('span', 'lp-edition', edition(p, t)));
-				if (p.projectType) { tags.append(element('small', '', typeLabel(p.projectType, t))); }
+				const meta = element('span', 'lp-caption'); const identity = element('span', 'lp-index-identity');
+				identity.append(element('strong', 'lp-ellipsis', p.name), element('span', 'lp-purpose', projectPurpose(p, t))); meta.append(identity);
+				const tags = element('span', 'lp-card-tags'); if (p.published) { tags.append(publishedBadge(document, t)); } if (p.distribution) { tags.append(element('span', 'lp-edition', edition(p, t))); }
 				if (p.windowId !== undefined || p.missing) { tags.append(element('small', 'lp-state', p.missing ? t('Not found', '路径失效') : p.dirty ? t('Unsaved', '未保存') : t('Open', '已打开'))); }
 				const variant = this.variants.get(p.uri);
-				if (variant?.version) { tags.append(element('small', '', variant.version)); }
+				const version = displayVersion(p.version);
+				if (version) { tags.append(element('small', '', version)); }
 				meta.append(tags);
 				if (variant) { meta.append(element('small', 'lp-variant-location', variant.location)); }
 				b.append(art, meta);

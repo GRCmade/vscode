@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { groupByMap } from '../../base/common/collections.js';
+import { edition } from './studioProjectDetailsView.js';
 import { shorten } from '../../base/common/labels.js';
 import { basename } from '../../base/common/path.js';
 import type { LaunchpadProject } from './studioLaunchpadCards.js';
@@ -15,13 +16,9 @@ export interface LibraryVariant {
 	location: string;
 }
 
-function variantEdition(project: LaunchpadProject, t: LaunchpadLabel): string {
-	switch (project.distribution) {
-		case 'source': return t('Source', '源码');
-		case 'release': return t('Release', '发行版');
-		case 'download': return t('Downloaded source', '已下载源码');
-		default: return project.kind === 'workspace' ? t('Workspace', '工作区') : project.projectType ? t('Project', '项目') : t('Folder', '文件夹');
-	}
+export function displayVersion(version?: string): string | undefined {
+	const value = version?.trim();
+	return value && (/^\d/.test(value) ? `v${value}` : value);
 }
 
 /** Labels are shared across filters and pin sections. A matching name is a display group, while actions retain the individual URI. */
@@ -40,8 +37,7 @@ export function libraryVariants(projects: LaunchpadProject[], t: LaunchpadLabel)
 			// Workspace aliases and remote hosts can share a display path. Their URIs are distinct.
 			const labels = peers.length === 1 ? [peers[0].label] : shorten(new Set(paths).size === paths.length ? paths : peers.map(entry => entry.project.uri), '/');
 			peers.forEach(({ project }, index) => {
-				const version = project.version?.trim();
-				variants.set(project.uri, { edition: variantEdition(project, t), version: version && (/^\d/.test(version) ? `v${version}` : version), location: labels[index] });
+				variants.set(project.uri, { edition: edition(project, t), version: displayVersion(project.version), location: labels[index] });
 			});
 		}
 	}

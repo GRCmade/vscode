@@ -89,6 +89,7 @@ export class LaunchpadLibrary extends Disposable {
 	private actionScope = '';
 	private workspaceOwner?: string;
 	private actionRevision = 0;
+	private localActionRevision = 0;
 	private preview = false;
 	private readonly detailActionStates = new Map<DetailActionSource, DetailActionState>();
 	private readonly runningActions = new Set<string>();
@@ -159,9 +160,11 @@ export class LaunchpadLibrary extends Disposable {
 		this.importButton.disabled = loading || preview;
 		const wasLoading = !this.loading.hidden;
 		if (actionScope !== this.actionScope || workspaceOwner !== this.workspaceOwner) { this.variantExpansion.clear(); this.searchCollapsed.clear(); }
-		if (preview !== this.preview || actionScope !== this.actionScope || workspaceOwner !== this.workspaceOwner || loading && !wasLoading) {
+		const libraryChanged = preview !== this.preview || workspaceOwner !== this.workspaceOwner || loading && !wasLoading;
+		if (libraryChanged || actionScope !== this.actionScope) {
 			++this.actionRevision;
-			this.detailActionStates.clear();
+			if (libraryChanged) { ++this.localActionRevision; this.detailActionStates.clear(); }
+			else { this.detailActionStates.delete('account'); }
 			this.updateDetailActions = undefined;
 			this.pendingSelection = undefined;
 			this.activeProjects.clear();
@@ -373,7 +376,7 @@ export class LaunchpadLibrary extends Disposable {
 		return state;
 	}
 
-	private detailActionGroup(project: LaunchpadProject, label: string, defaultIcon: string, alwaysVisible = false) {
+	private detailActionGroup(project: LaunchpadProject, source: DetailActionSource, label: string, defaultIcon: string, alwaysVisible = false) {
 		const { group, controls } = projectDetailActionGroup(document, label);
 		const revision = this.actionRevision;
 		let rendered: string | undefined;
@@ -387,7 +390,7 @@ export class LaunchpadLibrary extends Disposable {
 				rendered = signature;
 				const focused = dynamicButtons.find(action => action === controls.ownerDocument.activeElement)?.dataset.key;
 				const buttons = items.map(item => {
-					const key = `action:${revision}:${project.uri}:${item.id}`;
+					const key = `action:${source}:${source === 'local' ? this.localActionRevision : revision}:${project.uri}:${item.id}`;
 					const action = button(item.label, item.id === 'create-folder-bot' ? studioBotIcon : item.icon ?? defaultIcon, () => {
 						if (revision !== this.actionRevision || this.runningActions.has(key)) { return; }
 						this.runningActions.add(key);
@@ -633,8 +636,8 @@ export class LaunchpadLibrary extends Disposable {
 				actions.unshift(run);
 			}
 			const secondaryActions = element('div', 'lp-detail-secondary');
-			const bot = this.detailActionGroup(selected, t('Bot instances', 'Bot 分身'), studioBotIcon);
-			const im = this.detailActionGroup(selected, t('IM integration', 'IM 集成'), 'comment-discussion');
+			const bot = this.detailActionGroup(selected, 'local', t('Bot instances', 'Bot 分身'), studioBotIcon);
+			const im = this.detailActionGroup(selected, 'account', t('IM integration', 'IM 集成'), 'comment-discussion');
 			secondaryActions.append(bot.group, im.group);
 			const entryBots = (selected.entries ?? []).filter(entry => entry.type === 'bot');
 			const botEntries = entryBots.length ? entryBots : selected.projectType === 'bot' ? [undefined] : [];
@@ -642,7 +645,7 @@ export class LaunchpadLibrary extends Disposable {
 			const credentials = this.actions.openBotCredentials && (this.actions.canOpenBotCredentials?.(selected) ?? selected.uri.startsWith('file:'));
 			const canManageBot = (panels.length || credentials) && !selected.missing && botEntries.length > 0;
 			const label = projectBotManagementLabel(t);
-			const management = canManageBot && selected.managed ? this.detailActionGroup(selected, label, 'settings-gear', true) : undefined;
+			const management = canManageBot && selected.managed ? this.detailActionGroup(selected, 'local', label, 'settings-gear', true) : undefined;
 			if (canManageBot) {
 				const { group, controls } = management ?? projectDetailActionGroup(document, label);
 				for (const entry of botEntries) {

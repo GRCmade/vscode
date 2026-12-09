@@ -5,7 +5,7 @@
 
 import { Event } from '../../../../base/common/event.js';
 import { getZoomFactor, onDidChangeZoomLevel, onDidChangeFullscreen } from '../../../../base/browser/browser.js';
-import { $, addDisposableListener, append, EventType, getWindow, getWindowId, hide, show } from '../../../../base/browser/dom.js';
+import { $, addDisposableListener, append, DisposableResizeObserver, EventType, getWindow, getWindowId, hide, show } from '../../../../base/browser/dom.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IConfigurationService, IConfigurationChangeEvent } from '../../../../platform/configuration/common/configuration.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
@@ -18,6 +18,7 @@ import { IActionViewItemService } from '../../../../platform/actions/browser/act
 import { BrowserTitlebarPart, BrowserTitleService, IAuxiliaryTitlebarPart } from '../../../browser/parts/titlebar/titlebarPart.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
+import { foreground } from '../../../../platform/theme/common/colorRegistry.js';
 import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
 import { INativeHostService } from '../../../../platform/native/common/native.js';
 import { hasNativeTitlebar, useWindowControlsOverlay, DEFAULT_CUSTOM_TITLEBAR_HEIGHT, hasNativeMenu } from '../../../../platform/window/common/window.js';
@@ -30,6 +31,7 @@ import { IEditorService } from '../../../services/editor/common/editorService.js
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { CodeWindow, mainWindow } from '../../../../base/browser/window.js';
 import { IsWindowAlwaysOnTopContext } from '../../../common/contextkeys.js';
+import { SIDE_BAR_FOREGROUND } from '../../../common/theme.js';
 
 import { studioModeState, studioWindowChrome } from '../../../browser/parts/studioMode.js';
 
@@ -67,6 +69,7 @@ export class NativeTitlebarPart extends BrowserTitlebarPart {
 
 	private cachedWindowControlStyles: { bgColor: string; fgColor: string } | undefined;
 	private cachedWindowControlHeight: number | undefined;
+	private windowsSteamControlsDock: HTMLElement | undefined;
 
 	constructor(
 		id: string,
@@ -242,6 +245,23 @@ export class NativeTitlebarPart extends BrowserTitlebarPart {
 			}));
 		}
 
+		if (isWindows && this.hasStudioModeSwitcher && useWindowControlsOverlay(this.configurationService)) {
+			const dock = this.layoutService.mainContainer.querySelector<HTMLElement>('.studio-steam-tools-chrome');
+			if (dock) {
+				this.windowsSteamControlsDock = dock;
+				this.windowControlsContainer?.classList.add('wco-enabled');
+				const observer = this._register(new DisposableResizeObserver('NativeTitlebarPart.steamTools', () => {
+					if (studioModeState.steam) {
+						this.updateWindowControlHeight(this.minimumHeight);
+					}
+				}, targetWindow));
+				observer.observe(dock);
+				if (studioModeState.steam) {
+					this.updateSteamWindowControls();
+				}
+			}
+		}
+
 		return result;
 	}
 
@@ -267,22 +287,24 @@ export class NativeTitlebarPart extends BrowserTitlebarPart {
 
 	override updateStyles(): void {
 		super.updateStyles();
+		this.updateWindowControlStyles();
+	}
 
-		// Part container
-		if (this.element) {
-			if (useWindowControlsOverlay(this.configurationService)) {
-				if (
-					!this.cachedWindowControlStyles ||
-					this.cachedWindowControlStyles.bgColor !== this.element.style.backgroundColor ||
-					this.cachedWindowControlStyles.fgColor !== this.element.style.color
-				) {
-					this.nativeHostService.updateWindowControls({
-						targetWindowId: getWindowId(getWindow(this.element)),
-						backgroundColor: this.element.style.backgroundColor,
-						foregroundColor: this.element.style.color
-					});
-				}
-			}
+	private updateWindowControlStyles(): void {
+		if (!this.element || !useWindowControlsOverlay(this.configurationService)) {
+			return;
+		}
+		const steam = this.windowsSteamControlsDock && studioModeState.steam;
+		// Let the tool strip or embedded project header show through the native buttons.
+		const bgColor = steam ? '#00000000' : this.element.style.backgroundColor;
+		const fgColor = steam ? this.getColor(SIDE_BAR_FOREGROUND) || this.getColor(foreground) || this.element.style.color : this.element.style.color;
+		if (this.cachedWindowControlStyles?.bgColor !== bgColor || this.cachedWindowControlStyles.fgColor !== fgColor) {
+			this.cachedWindowControlStyles = { bgColor, fgColor };
+			this.nativeHostService.updateWindowControls({
+				targetWindowId: getWindowId(getWindow(this.element)),
+				backgroundColor: bgColor,
+				foregroundColor: fgColor
+			});
 		}
 	}
 
@@ -296,7 +318,8 @@ export class NativeTitlebarPart extends BrowserTitlebarPart {
 		}
 		if (useWindowControlsOverlay(this.configurationService)) {
 			this.cachedWindowControlHeight = undefined;
-			this.layout(this.element.offsetWidth, active ? studioWindowChrome.height : this.minimumHeight);
+			this.updateWindowControlHeight(this.minimumHeight);
+			this.updateWindowControlStyles();
 		}
 	}
 
@@ -304,16 +327,24 @@ export class NativeTitlebarPart extends BrowserTitlebarPart {
 		super.layout(width, height);
 
 		if (useWindowControlsOverlay(this.configurationService)) {
-			const newHeight = Math.round((this.hasStudioModeSwitcher && studioModeState.steam ? studioWindowChrome.height : height) * getZoomFactor(getWindow(this.element)));
-			if (newHeight !== this.cachedWindowControlHeight) {
-				this.cachedWindowControlHeight = newHeight;
-				this.nativeHostService.updateWindowControls({
-					targetWindowId: getWindowId(getWindow(this.element)),
-					height: newHeight,
-					// Keep the traffic lights inside the mode switcher's fixed native inset as the title bar grows or zooms.
-					horizontalInset: isMacintosh && this.hasStudioModeSwitcher ? 10 : undefined
-				});
-			}
+			this.updateWindowControlHeight(height);
+		}
+	}
+
+	private updateWindowControlHeight(height: number): void {
+		if (this.hasStudioModeSwitcher && studioModeState.steam) {
+			// The Windows controls sit in the tools row when it is open, and over the project header when it is closed.
+			height = this.windowsSteamControlsDock?.offsetHeight || studioWindowChrome.height;
+		}
+		const newHeight = Math.round(height * getZoomFactor(getWindow(this.element)));
+		if (newHeight !== this.cachedWindowControlHeight) {
+			this.cachedWindowControlHeight = newHeight;
+			this.nativeHostService.updateWindowControls({
+				targetWindowId: getWindowId(getWindow(this.element)),
+				height: newHeight,
+				// Keep the traffic lights inside the mode switcher's fixed native inset as the title bar grows or zooms.
+				horizontalInset: isMacintosh && this.hasStudioModeSwitcher ? 10 : undefined
+			});
 		}
 	}
 }

@@ -554,7 +554,7 @@ export abstract class BaseWindow extends Disposable implements IBaseWindow {
 		const g = Math.round(parsed.rgba.g * dimFactor);
 		const b = Math.round(parsed.rgba.b * dimFactor);
 
-		return `rgb(${r}, ${g}, ${b})`;
+		return `rgba(${r}, ${g}, ${b}, ${parsed.rgba.a})`;
 	}
 
 	//#endregion

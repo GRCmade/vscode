@@ -47,17 +47,6 @@ MenuRegistry.appendMenuItem(MenuId.TitleBarAdjacentCenter, {
 });
 
 
-MenuRegistry.appendMenuItem(MenuId.TitleBarAdjacentCenter, {
-	command: {
-		id: 'studio.uploadProject',
-		get title() { return MenuRegistry.getCommand('studio.uploadProject')?.title ?? localize('studio.uploadProject', "Upload Project"); },
-		icon: Codicon.cloudUpload
-	},
-	when: ContextKeyExpr.and(ContextKeyExpr.has('studio.platformAvailable'), ContextKeyExpr.has('studio.projectUploadAvailable')),
-	group: studioProjectActionsMenuGroup,
-	order: 1
-});
-
 // --- Context Menu Actions --- //
 
 export class ToggleTitleBarConfigAction extends Action2 {

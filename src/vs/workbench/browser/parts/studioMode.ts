@@ -35,7 +35,6 @@ export const studioSteamToolDefinitions = [
 	{ id: 'login', icon: 'sign-in', command: 'studio.openLogin' },
 	{ id: 'info', icon: 'package', view: 'studio.projectInfo' },
 	{ id: 'assistant', icon: studioBotIcon, view: 'studio.developerAssistant' },
-	{ id: 'versions', icon: 'versions', view: 'studio.versions' },
 	{ id: 'trace', icon: 'history', view: 'studio.trace' },
 	{ id: 'terminal', icon: 'terminal', view: 'terminal' },
 	{ id: 'browser', icon: 'globe', command: 'simpleBrowser.show' },
@@ -66,7 +65,7 @@ export interface StudioModeState {
 }
 
 export function isStudioSteamToolAvailable(id: string | undefined): boolean {
-	if ((id === 'login' || id === 'versions') && !studioModeState.state.platform) { return false; }
+	if (id === 'login' && !studioModeState.state.platform) { return false; }
 	return !studioModeState.state.releaseOnly || id !== 'editor' && id !== 'assistant';
 }
 

@@ -565,7 +565,7 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 				toolbarOptions: {
 					primaryGroup: () => true,
 				},
-				actionViewItemProvider: (action, options) => action instanceof MenuItemAction && ['studio.openProject', 'studio.uploadProject'].includes(action.id)
+				actionViewItemProvider: (action, options) => action instanceof MenuItemAction && action.id === 'studio.openProject'
 					? this.instantiationService.createInstance(StudioProjectRunActionViewItem, action, options)
 					: createActionViewItem(this.instantiationService, action, options),
 				hoverDelegate: this.hoverDelegate

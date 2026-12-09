@@ -351,7 +351,7 @@ export class StudioStartView extends Disposable {
 
 	private renderProject(root: HTMLElement, project: StudioOverviewProject & { lastOpened?: number }, platform: boolean, text: (key: string) => string): void {
 		const t = this.t;
-		const { uri, entries, defaultEntry, update, folderPath, distribution = 'source' } = project;
+		const { uri, entries, defaultEntry, folderPath, distribution = 'source' } = project;
 		const actions: HTMLButtonElement[] = [];
 		const action = (label: string, icon: string, command: string, entryId?: string, css = 'lp-outline') => {
 			const button = this.button(label, icon, command, entryId === undefined ? { uri } : { uri, entryId }, `studio-project-action ${css}`);
@@ -364,20 +364,17 @@ export class StudioStartView extends Disposable {
 		if (distribution === 'source') {
 			const sourceEntry = primary ?? entries.find(entry => entry.available);
 			if (sourceEntry) { action(text('source'), 'code', 'studio.openProjectSource', sourceEntry.entryId); }
-			if (platform) { action(text('upload'), 'cloud-upload', 'studio.uploadProject'); }
+			if (platform) {
+				action(t('Request Store Publication', '申请发布项目'), 'cloud-upload', 'studio.publishProjectToStore');
+				action(t('Submit Version for Review', '提交版本审核'), 'package', 'studio.submitStoreProjectVersion');
+			}
+		} else if (platform && project.storeImported) {
+			action(t('Upgrade Store Installation', '升级商店项目'), 'arrow-circle-up', 'studio.upgradeStoreInstallation');
 		}
-		if (update?.status === 'upgrade') {
-			const upgrade = action(text('upgrade'), 'arrow-circle-up', 'studio.upgradeProject');
-			upgrade.disabled = !update.canDownload || !!update.busy;
-			if (!update.canDownload) { upgrade.title = text('downloadUnavailable'); }
-		}
-		const status = update?.status === 'upgrade' ? 'updateAvailable' : update?.status === 'current' ? 'upToDate' : update?.status === 'ahead' ? 'localNewer' : undefined;
-		const extraFacts: [string, string | undefined][] = [[text('serverVersion'), update?.status !== 'unavailable' ? update?.serverVersion : undefined],
-			[t('Update status', '更新状态'), status ? text(status) : undefined]];
 		const view = this.projectView(project);
 		append(root, projectDetails({ ...project, kind: 'folder', path: folderPath, distribution,
 			entries: entries.map(entry => ({ ...entry, type: entry.projectType, primary: entry.entryId === defaultEntry })),
-		}, t, { actions, extraFacts, currentWindow: true, usage: view.usage.element, runtimeDependencies: view.runtimeDependencies?.element,
+		}, t, { actions, currentWindow: true, usage: view.usage.element, runtimeDependencies: view.runtimeDependencies?.element,
 			openEntry: entryId => { void this.commands.executeCommand('studio.internalRunProjectEntry', { uri, entryId }).catch(() => undefined); } }));
 	}
 

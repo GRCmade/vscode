@@ -120,7 +120,7 @@ export class StudioLaunchpadView extends Disposable {
 				if (!this.state?.platform) { actions.importProjects(); return; }
 				const choices = [
 					{ label: t('Local import', '本地导入'), description: t('Choose a project folder', '选择项目文件夹'), run: actions.importProjects },
-					{ label: t('Link import', '链接导入'), description: t('Paste a Store or project share link', '粘贴商店或项目分享链接'), run: actions.importLink },
+					{ label: t('Link import', '链接导入'), description: t('Paste a Store release link', '粘贴商店版本链接'), run: actions.importLink },
 				];
 				void quickInput.pick(choices, { title: t('Import project', '导入项目') }).then(choice => choice?.run());
 			},

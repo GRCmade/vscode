@@ -1,7 +1,8 @@
 #define RootLicenseFileName FileExists(RepoDir + '\LICENSE.rtf') ? 'LICENSE.rtf' : 'LICENSE.txt'
+#define LocalizedLicensePath(Language) RepoDir + '\licenses\LICENSE-' + Language + '.rtf'
 #define LocalizedLanguageFile(Language = "") \
-    DirExists(RepoDir + "\licenses") && Language != "" \
-      ? ('; LicenseFile: "' + RepoDir + '\licenses\LICENSE-' + Language + '.rtf"') \
+    Language != "" && FileExists(LocalizedLicensePath(Language)) \
+      ? ('; LicenseFile: "' + LocalizedLicensePath(Language) + '"') \
       : '; LicenseFile: "' + RepoDir + '\' + RootLicenseFileName + '"'
 
 [Setup]

@@ -12,6 +12,8 @@ export interface IBuiltInExtension {
 	readonly version: string;
 	readonly repo: string;
 	readonly metadata: unknown;
+	readonly sha256?: string;
+	readonly languagePack?: { readonly id: string; readonly label: string };
 }
 
 export interface IProductWalkthrough {
@@ -213,6 +215,8 @@ export interface IProductConfiguration {
 	readonly releaseNotesUrl?: string;
 	readonly studioReleaseNotesBaseUrl?: string;
 	readonly studioVersion?: string;
+	/** Initial desktop language saved when Studio creates argv.json. */
+	readonly studioDefaultDisplayLanguage?: string;
 	readonly keyboardShortcutsUrlMac?: string;
 	readonly keyboardShortcutsUrlLinux?: string;
 	readonly keyboardShortcutsUrlWin?: string;

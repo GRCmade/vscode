@@ -111,12 +111,14 @@ class NativeLocaleService implements ILocaleService {
 			if (!await this.writeLocaleValue(locale)) { throw new Error(studioLocaleStrings.writeFailed); }
 			return;
 		}
-		const installedLanguages = await this.languagePackService.getInstalledLanguages();
 		try {
 
 			// Only Desktop has the concept of installing language packs so we only do this for Desktop
 			// and only if the language pack is not installed
-			if (locale !== LANGUAGE_DEFAULT && !installedLanguages.some(installedLanguage => installedLanguage.id === locale)) {
+			if (locale !== LANGUAGE_DEFAULT && !(await this.languagePackService.getInstalledLanguages()).some(installedLanguage => installedLanguage.id === locale)) {
+				if (this.productService.builtInExtensions?.some(extension => extension.languagePack?.id === locale)) {
+					throw new Error(studioLocaleStrings.unavailable);
+				}
 
 				// Only actually install a language pack from Microsoft
 				if (languagePackItem.galleryExtension?.publisher.toLowerCase() !== 'ms-ceintl') {

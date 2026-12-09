@@ -23,6 +23,8 @@ export interface IExtensionDefinition {
 	repo: string;
 	platforms?: string[];
 	vsix?: string;
+	/** License to include with an otherwise unmodified third-party payload that omits it. */
+	licenseFile?: string;
 	/** Preserve the contents of a pinned local VSIX, e.g. when the extension verifies its own files. */
 	preserveVsixContents?: boolean;
 	/**
@@ -71,7 +73,7 @@ function isUpToDate(extension: IExtensionDefinition): boolean {
 
 	try {
 		const diskVersion = JSON.parse(packageContents).version;
-		return (diskVersion === extension.version);
+		return diskVersion === extension.version && (!extension.licenseFile || fs.existsSync(path.join(getExtensionPath(extension), path.basename(extension.licenseFile))));
 	} catch (err) {
 		return false;
 	}
@@ -104,7 +106,12 @@ function getExtensionDownloadStream(extension: IExtensionDefinition) {
 		input = ext.fromGithub(extension, { latest: isInsiders() });
 	}
 
-	return input.pipe(rename(p => p.dirname = `${extension.name}/${p.dirname}`));
+	const extensionFiles = input.pipe(rename(p => p.dirname = `${extension.name}/${p.dirname}`));
+	if (!extension.licenseFile) {
+		return extensionFiles;
+	}
+	const license = vfs.src(path.resolve(root, extension.licenseFile)).pipe(rename(p => p.dirname = extension.name));
+	return es.merge(extensionFiles, license);
 }
 
 function resolvePlatformSpecificAsset(extension: IExtensionDefinition): { assetName: string; sha256: string } | undefined {

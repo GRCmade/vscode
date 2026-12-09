@@ -148,13 +148,14 @@ let nlsConfigurationPromise: Promise<INLSConfiguration> | undefined = undefined;
 perf.mark('code/willGetPreferredSystemLanguages');
 const osLocale = processZhLocale((app.getPreferredSystemLanguages()?.[0] ?? 'en').toLowerCase());
 perf.mark('code/didGetPreferredSystemLanguages');
-const userLocale = getUserDefinedLocale(argvConfig);
+const userLocale = getStartupLocale(argvConfig, osLocale);
 if (userLocale) {
 	nlsConfigurationPromise = resolveNLSConfiguration({
 		userLocale,
 		osLocale,
 		commit: product.commit,
 		nlsMetadataHash: product.nlsMetadataHash,
+		builtInExtensions: product.builtInExtensions,
 		userDataPath,
 		nlsMetadataPath: import.meta.dirname
 	});
@@ -424,7 +425,7 @@ function readArgvConfigSync(): IArgvConfig {
 		argvConfig = parse(fs.readFileSync(argvConfigPath).toString());
 	} catch (error) {
 		if (error && error.code === 'ENOENT') {
-			createDefaultArgvConfigSync(argvConfigPath);
+			return createDefaultArgvConfigSync(argvConfigPath);
 		} else {
 			console.warn(`Unable to read argv.json configuration file in ${argvConfigPath}, falling back to defaults (${error})`);
 		}
@@ -438,14 +439,12 @@ function readArgvConfigSync(): IArgvConfig {
 	return argvConfig;
 }
 
-function createDefaultArgvConfigSync(argvConfigPath: string): void {
+function createDefaultArgvConfigSync(argvConfigPath: string): IArgvConfig {
+	const locale = product.studioDefaultDisplayLanguage;
 	try {
 
 		// Ensure argv config parent exists
-		const argvConfigPathDirname = path.dirname(argvConfigPath);
-		if (!fs.existsSync(argvConfigPathDirname)) {
-			fs.mkdirSync(argvConfigPathDirname);
-		}
+		fs.mkdirSync(path.dirname(argvConfigPath), { recursive: true });
 
 		// Default argv content
 		const defaultArgvConfigContent = [
@@ -460,14 +459,23 @@ function createDefaultArgvConfigSync(argvConfigPath: string): void {
 			'	// Use software rendering instead of hardware accelerated rendering.',
 			'	// This can help in cases where you see rendering issues in VS Code.',
 			'	// "disable-hardware-acceleration": true',
+			...(locale ? [`\t"locale": ${JSON.stringify(locale)}`] : []),
 			'}'
 		];
 
 		// Create initial argv.json with default content
-		fs.writeFileSync(argvConfigPath, defaultArgvConfigContent.join('\n'));
+		fs.writeFileSync(argvConfigPath, defaultArgvConfigContent.join('\n'), { flag: 'wx' });
 	} catch (error) {
-		console.error(`Unable to create argv.json configuration file in ${argvConfigPath}, falling back to defaults (${error})`);
+		if (error?.code === 'EEXIST') {
+			// Another instance already initialized the preferences.
+			try {
+				return parse(fs.readFileSync(argvConfigPath, 'utf8')) ?? {};
+			} catch { /* Use the product default. */ }
+		} else {
+			console.error(`Unable to create argv.json configuration file in ${argvConfigPath}, falling back to defaults (${error})`);
+		}
 	}
+	return { locale };
 }
 
 function getArgvConfigPath(): string {
@@ -747,6 +755,7 @@ async function resolveNlsConfiguration(): Promise<INLSConfiguration> {
 			osLocale,
 			commit: product.commit,
 			nlsMetadataHash: product.nlsMetadataHash,
+			builtInExtensions: product.builtInExtensions,
 			userDataPath,
 			nlsMetadataPath: import.meta.dirname
 		});
@@ -761,13 +770,19 @@ async function resolveNlsConfiguration(): Promise<INLSConfiguration> {
  * the language bundles have lower case language tags and we always lower case
  * the locale we receive from the user or OS.
  */
-function getUserDefinedLocale(argvConfig: IArgvConfig): string | undefined {
+function getStartupLocale(argvConfig: IArgvConfig, osLocale: string): string | undefined {
 	const locale = args.locale;
 	if (locale) {
 		return locale.toLowerCase(); // a directly provided --locale always wins
 	}
 
-	return typeof argvConfig?.locale === 'string' ? argvConfig.locale.toLowerCase() : undefined;
+	if (typeof argvConfig.locale === 'string' && argvConfig.locale) {
+		return argvConfig.locale.toLowerCase();
+	}
+
+	// In Studio, removing the override follows the OS. On Windows and Linux app.getLocale()
+	// would see the Chromium --lang switch, which this result also controls.
+	return product.studioDefaultDisplayLanguage ? osLocale : undefined;
 }
 
 //#endregion

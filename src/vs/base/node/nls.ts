@@ -5,9 +5,11 @@
 
 import { join } from '../common/path.js';
 import { promises } from 'fs';
+import { createHash } from 'crypto';
 import { mark } from '../common/performance.js';
 import { ILanguagePacks, INLSConfiguration } from '../../nls.js';
 import { Promises } from './pfs.js';
+import type { IBuiltInExtension } from '../common/product.js';
 
 export interface IResolveNLSConfigurationContext {
 
@@ -20,6 +22,9 @@ export interface IResolveNLSConfigurationContext {
 	 * Precomputed identity of the commit and NLS tables, supplied by packaged products.
 	 */
 	readonly nlsMetadataHash?: string;
+
+	/** System extensions declared by the distribution, available before the user profile is loaded. */
+	readonly builtInExtensions?: readonly IBuiltInExtension[];
 
 	/**
 	 * Path to the user data directory. Used as a cache for
@@ -44,7 +49,7 @@ export interface IResolveNLSConfigurationContext {
 	readonly osLocale: string;
 }
 
-export async function resolveNLSConfiguration({ userLocale, osLocale, userDataPath, commit, nlsMetadataPath, nlsMetadataHash }: IResolveNLSConfigurationContext): Promise<INLSConfiguration> {
+export async function resolveNLSConfiguration({ userLocale, osLocale, userDataPath, commit, nlsMetadataPath, nlsMetadataHash, builtInExtensions }: IResolveNLSConfigurationContext): Promise<INLSConfiguration> {
 	mark('code/willGenerateNls');
 	const sourceBuild = !!process.env['VSCODE_DEV'];
 
@@ -58,12 +63,15 @@ export async function resolveNLSConfiguration({ userLocale, osLocale, userDataPa
 	}
 
 	try {
-		const languagePacks = await getLanguagePackConfigurations(userDataPath);
-		if (!languagePacks) {
-			return defaultNLSConfiguration(userLocale, osLocale, nlsMetadataPath);
-		}
+		const [installedLanguagePacks, bundledLanguagePacks] = await Promise.all([
+			getLanguagePackConfigurations(userDataPath),
+			readBundledLanguagePacks(nlsMetadataPath, builtInExtensions),
+		]);
+		const languagePacks = { ...installedLanguagePacks, ...bundledLanguagePacks };
 
-		const resolvedLanguage = resolveLanguagePackLanguage(languagePacks, userLocale.toLowerCase().replace(/^zh-hans(?:-|$).*/, 'zh-cn'));
+		const locale = userLocale.toLowerCase().replace(/^zh-hans(?:-|$).*/, 'zh-cn');
+		const resolvedLanguage = resolveLanguagePackLanguage(languagePacks, locale)
+			?? (locale.split('-')[0] === 'zh' && bundledLanguagePacks['zh-cn'] ? 'zh-cn' : undefined);
 		if (!resolvedLanguage) {
 			return defaultNLSConfiguration(userLocale, osLocale, nlsMetadataPath);
 		}
@@ -183,6 +191,40 @@ export async function resolveNLSConfiguration({ userLocale, osLocale, userDataPa
 	}
 
 	return defaultNLSConfiguration(userLocale, osLocale, nlsMetadataPath);
+}
+
+/** Read product language packs from the application, independently of the user extension registry. */
+export async function readBundledLanguagePacks(nlsMetadataPath: string, builtInExtensions: readonly IBuiltInExtension[] | undefined): Promise<ILanguagePacks> {
+	const extensionsPath = process.env['VSCODE_DEV']
+		? join(nlsMetadataPath, '..', '.build', 'builtInExtensions')
+		: join(nlsMetadataPath, '..', 'extensions');
+	const packs: ILanguagePacks = Object.create(null);
+	for (const extension of builtInExtensions ?? []) {
+		const language = extension.languagePack;
+		if (!language || !extension.sha256) {
+			continue;
+		}
+		const extensionPath = join(extensionsPath, extension.name);
+		try {
+			const manifest: { contributes?: { localizations?: { languageId: string; translations: { id: string; path: string }[] }[] } } =
+				JSON.parse(await promises.readFile(join(extensionPath, 'package.json'), 'utf8'));
+			const localization = manifest.contributes?.localizations?.find(item => item.languageId === language.id);
+			const translations = Object.fromEntries(localization?.translations.map(({ id, path }) => [id, join(extensionPath, path)]) ?? []);
+			if (!translations.vscode || !await Promises.exists(translations.vscode)) {
+				continue;
+			}
+			packs[language.id] = {
+				// Extension translations are cached as absolute paths. Include the install location so moves and Web deployments cannot reuse stale paths.
+				hash: createHash('sha256').update(extension.sha256).update(extensionPath).digest('hex'),
+				label: language.label,
+				extensions: [{ extensionIdentifier: { id: extension.name.toLowerCase() }, version: extension.version }],
+				translations,
+			};
+		} catch {
+			// A damaged application payload must still be able to start with English or a separately installed pack.
+		}
+	}
+	return packs;
 }
 
 /**

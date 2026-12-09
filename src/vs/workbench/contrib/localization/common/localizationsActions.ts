@@ -12,17 +12,20 @@ import { ILanguagePackItem, ILanguagePackService } from '../../../../platform/la
 import { ILocaleService } from '../../../services/localization/common/locale.js';
 import { IExtensionsWorkbenchService } from '../../extensions/common/extensions.js';
 import { studioLocaleStrings } from '../../../services/localization/common/studioLocaleStrings.js';
+import { IProductService } from '../../../../platform/product/common/productService.js';
 
 export async function setStudioDisplayLanguage(accessor: ServicesAccessor, language: string): Promise<string> {
 	const localeService = accessor.get(ILocaleService);
 	if (language === 'system') {
 		await localeService.clearLocalePreference();
-	} else if (language === 'en' || language === 'zh-cn') {
+	} else if (language === 'en') {
+		await localeService.setLocale({ id: language, label: 'English' });
+	} else if (language === 'zh-cn') {
 		const packs = accessor.get(ILanguagePackService);
+		const bundled = accessor.get(IProductService).builtInExtensions?.some(extension => extension.languagePack?.id === language);
 		const installed = await packs.getInstalledLanguages();
 		let item = installed.find(item => item.id === language);
-		if (!item && language === 'en') { item = { id: language, label: 'English' }; }
-		if (!item) { item = (await packs.getAvailableLanguages()).find(item => item.id === language); }
+		if (!item && !bundled) { item = (await packs.getAvailableLanguages()).find(item => item.id === language); }
 		if (!item) { throw new Error(studioLocaleStrings.unavailable); }
 		await localeService.setLocale(item);
 	} else {

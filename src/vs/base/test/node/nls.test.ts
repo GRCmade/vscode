@@ -112,6 +112,43 @@ suite('NLS configuration', () => {
 		});
 	});
 
+	test('a packaged language resolves from app resources before the user profile exists', async () => {
+		const extension = {
+			name: 'example.simplified-chinese', version: '1.0.0', repo: '', metadata: undefined,
+			sha256: '1'.repeat(64), languagePack: { id: 'zh-cn', label: '简体中文' }
+		};
+		const directory = join(testDir, 'extensions', extension.name);
+		const metadata = await writeMetadata('out', [['vs/base/test', ['first', 'second']]], ['First', 'Fallback']);
+		const runtimeFile = join(directory, 'core.i18n.json');
+		const extensionFile = join(directory, 'extension.i18n.json');
+		await promises.mkdir(directory, { recursive: true });
+		await Promise.all([
+			promises.rm(userDataPath, { recursive: true }),
+			promises.writeFile(runtimeFile, JSON.stringify({ contents: { 'vs/base/test': { first: '第一' } } })),
+			promises.writeFile(extensionFile, JSON.stringify({ contents: {} })),
+			promises.writeFile(join(directory, 'package.json'), JSON.stringify({
+				contributes: { localizations: [{ languageId: 'zh-cn', translations: [
+					{ id: 'vscode', path: 'core.i18n.json' },
+					{ id: 'vscode.git', path: 'extension.i18n.json' }
+				] }] }
+			})),
+		]);
+		const resolve = (userLocale: string) => resolveNLSConfiguration({
+			userLocale, osLocale: userLocale, userDataPath, commit, ...metadata, builtInExtensions: [extension]
+		});
+		const chinese = await resolve('zh-cn');
+		assert.strictEqual(chinese.resolvedLanguage, 'zh-cn');
+		assert.ok(chinese.languagePack);
+		assert.deepStrictEqual(JSON.parse(await promises.readFile(chinese.languagePack.messagesFile, 'utf8')), ['第一', 'Fallback']);
+		assert.deepStrictEqual(JSON.parse(await promises.readFile(chinese.languagePack.translationsConfigFile, 'utf8')), { vscode: runtimeFile, 'vscode.git': extensionFile });
+		const registryFile = join(userDataPath, 'languagepacks.json');
+		assert.strictEqual(await Promises.exists(registryFile), false);
+		await promises.writeFile(registryFile, JSON.stringify({ 'zh-cn': { hash: 'old', translations: { vscode: join(testDir, 'uninstalled.json') } } }));
+		assert.strictEqual((await resolve('zh-tw')).resolvedLanguage, 'zh-cn');
+		assert.strictEqual((await resolve('zh-cn')).languagePack?.messagesFile, chinese.languagePack.messagesFile);
+		assert.strictEqual((await resolve('en-us')).resolvedLanguage, 'en');
+	});
+
 	test('distinguishes key order when the default messages are identical', async () => {
 		const firstMetadata = await writeMetadata('first', [['vs/base/test', ['first', 'second']]], ['Same', 'Same']);
 		const secondMetadata = await writeMetadata('second', [['vs/base/test', ['second', 'first']]], ['Same', 'Same']);

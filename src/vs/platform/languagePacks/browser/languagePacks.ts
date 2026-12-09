@@ -9,12 +9,14 @@ import { IExtensionGalleryService } from '../../extensionManagement/common/exten
 import { IExtensionResourceLoaderService } from '../../extensionResourceLoader/common/extensionResourceLoader.js';
 import { ILanguagePackItem, LanguagePackBaseService } from '../common/languagePacks.js';
 import { ILogService } from '../../log/common/log.js';
+import { IProductService } from '../../product/common/productService.js';
 
 export class WebLanguagePacksService extends LanguagePackBaseService {
 	constructor(
 		@IExtensionResourceLoaderService private readonly extensionResourceLoaderService: IExtensionResourceLoaderService,
 		@IExtensionGalleryService extensionGalleryService: IExtensionGalleryService,
-		@ILogService private readonly logService: ILogService
+		@ILogService private readonly logService: ILogService,
+		@IProductService private readonly productService: IProductService
 	) {
 		super(extensionGalleryService);
 	}
@@ -70,8 +72,9 @@ export class WebLanguagePacksService extends LanguagePackBaseService {
 		return URI.joinPath(uri, translation.path);
 	}
 
-	// Web doesn't have a concept of language packs, so we just return an empty array
-	getInstalledLanguages(): Promise<ILanguagePackItem[]> {
-		return Promise.resolve([]);
+	async getInstalledLanguages(): Promise<ILanguagePackItem[]> {
+		return (this.productService.builtInExtensions ?? []).flatMap(({ name, languagePack }) => languagePack
+			? [{ ...this.createQuickPickItem(languagePack.id, languagePack.label), extensionId: name.toLowerCase() }]
+			: []);
 	}
 }

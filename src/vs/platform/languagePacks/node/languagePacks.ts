@@ -18,6 +18,10 @@ import { ILogService } from '../../log/common/log.js';
 import { ILocalizationContribution } from '../../extensions/common/extensions.js';
 import { ILanguagePackItem, LanguagePackBaseService } from '../common/languagePacks.js';
 import { URI } from '../../../base/common/uri.js';
+import { FileAccess } from '../../../base/common/network.js';
+import { readBundledLanguagePacks } from '../../../base/node/nls.js';
+import { ILanguagePacks } from '../../../nls.js';
+import { IProductService } from '../../product/common/productService.js';
 
 interface ILanguagePack {
 	hash: string;
@@ -31,12 +35,14 @@ interface ILanguagePack {
 
 export class NativeLanguagePackService extends LanguagePackBaseService {
 	private readonly cache: LanguagePacksCache;
+	private bundledLanguagePacks: Promise<ILanguagePacks> | undefined;
 
 	constructor(
 		@IExtensionManagementService private readonly extensionManagementService: IExtensionManagementService,
 		@INativeEnvironmentService environmentService: INativeEnvironmentService,
 		@IExtensionGalleryService extensionGalleryService: IExtensionGalleryService,
-		@ILogService private readonly logService: ILogService
+		@ILogService private readonly logService: ILogService,
+		@IProductService private readonly productService: IProductService
 	) {
 		super(extensionGalleryService);
 		this.cache = this._register(new LanguagePacksCache(environmentService, logService));
@@ -50,8 +56,14 @@ export class NativeLanguagePackService extends LanguagePackBaseService {
 		});
 	}
 
+	private async getLanguagePacks(): Promise<ILanguagePacks> {
+		this.bundledLanguagePacks ??= readBundledLanguagePacks(FileAccess.asFileUri('').fsPath, this.productService.builtInExtensions);
+		const [installed, bundled] = await Promise.all([this.cache.getLanguagePacks(), this.bundledLanguagePacks]);
+		return { ...installed, ...bundled };
+	}
+
 	async getBuiltInExtensionTranslationsUri(id: string, language: string): Promise<URI | undefined> {
-		const packs = await this.cache.getLanguagePacks();
+		const packs = await this.getLanguagePacks();
 		const pack = packs[language];
 		if (!pack) {
 			this.logService.warn(`No language pack found for ${language}`);
@@ -63,15 +75,13 @@ export class NativeLanguagePackService extends LanguagePackBaseService {
 	}
 
 	async getInstalledLanguages(): Promise<Array<ILanguagePackItem>> {
-		const languagePacks = await this.cache.getLanguagePacks();
-		const languages: ILanguagePackItem[] = Object.keys(languagePacks).map(locale => {
-			const languagePack = languagePacks[locale];
-			const baseQuickPick = this.createQuickPickItem(locale, languagePack.label);
-			return {
-				...baseQuickPick,
-				extensionId: languagePack.extensions[0].extensionIdentifier.id,
-			};
-		});
+		const languagePacks = await this.getLanguagePacks();
+		const languages: ILanguagePackItem[] = [];
+		for (const [locale, languagePack] of Object.entries(languagePacks)) {
+			if (languagePack) {
+				languages.push({ ...this.createQuickPickItem(locale, languagePack.label), extensionId: languagePack.extensions?.[0]?.extensionIdentifier.id });
+			}
+		}
 		languages.push(this.createQuickPickItem('en', 'English'));
 		languages.sort((a, b) => a.label.localeCompare(b.label));
 		return languages;

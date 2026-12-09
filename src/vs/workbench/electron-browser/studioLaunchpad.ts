@@ -177,6 +177,7 @@ export class StudioLaunchpad extends Disposable {
 			open: () => run(dialogs.pickFolderAndOpen({ forceNewWindow: true })),
 			workspace: () => run(dialogs.pickWorkspaceAndOpen({ forceNewWindow: true })),
 			create: () => run(commands.executeCommand('studio.createProject')),
+			controlTransfer: (id, scope, action, source) => run(commands.executeCommand(source === 'server' ? 'studio.internalControlSourceDownload' : 'studio.internalControlProjectTransfer', id, scope, action)),
 			importLink: () => run(commands.executeCommand('studio.importProjectFromLink')),
 			importProjects: () => run(this.pickProjectsToImport()),
 			project: (project, entryId) => { if (!this.previewOpens.has(`${this.previewEpoch}:${project.uri}`)) { run(entryId === undefined && project.windowId !== undefined ? this.switchToProjectWindow(project) : this.openProject(project, entryId)); } },
@@ -320,6 +321,7 @@ export class StudioLaunchpad extends Disposable {
 		this._register(CommandsRegistry.registerCommand('studio.internalProjectTransfer', (_accessor, progress: ProjectTransfer, reveal?: boolean) => {
 			if (reveal) { this.showHome(); }
 			this.view.projectTransfer(progress, !!reveal);
+			return true;
 		}));
 		this._register(CommandsRegistry.registerCommand('studio.internalOpenStoreTab', () => { this.showHome(); this.view.select('store'); }));
 		const socialChanged = () => this.refreshSocialState();

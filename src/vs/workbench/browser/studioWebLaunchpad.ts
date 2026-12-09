@@ -140,6 +140,7 @@ export class StudioWebLaunchpad extends Disposable {
 			open: () => run(this.pickAndOpen('folder')),
 			workspace: () => run(this.pickAndOpen('workspace')),
 			create: () => run(commands.executeCommand('studio.createProject')),
+			controlTransfer: (id, scope, action, source) => run(commands.executeCommand(source === 'server' ? 'studio.internalControlSourceDownload' : 'studio.internalControlProjectTransfer', id, scope, action)),
 			importLink: () => run(commands.executeCommand('studio.importProjectFromLink')),
 			importProjects: () => run(this.importFolders()),
 			project: project => run(this.openProject(project, project.builtin ? {} : undefined)),
@@ -267,6 +268,7 @@ export class StudioWebLaunchpad extends Disposable {
 		this._register(CommandsRegistry.registerCommand('studio.internalProjectTransfer', (_accessor, progress: ProjectTransfer, reveal?: boolean) => {
 			if (reveal) { showHome(); }
 			this.view.projectTransfer(progress, !!reveal);
+			return true;
 		}));
 		this._register(CommandsRegistry.registerCommand('studio.internalRevealStore', () => {
 			showHome(); this.view.select('store'); return true;

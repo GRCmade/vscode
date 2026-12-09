@@ -6,12 +6,18 @@
 import { Disposable } from '../../base/common/lifecycle.js';
 import { element, type StudioLabel } from './studioUiElements.js';
 
+export type TransferAction = 'retry' | 'cancel' | 'open' | 'dismiss';
+export type ControlTransfer = (id: string, scope: string, action: TransferAction, source?: 'server') => void;
+
 export interface ProjectTransfer {
 	id: string;
 	scope: string;
 	title: string;
 	version: string;
-	stage: 'downloading' | 'verifying' | 'extracting' | 'complete' | 'failed';
+	stage: 'downloading' | 'verifying' | 'extracting' | 'preparing' | 'complete' | 'failed' | 'cancelled';
+	reason?: string;
+	source?: 'server';
+	controllable?: boolean;
 	received: number;
 	total: number;
 }
@@ -20,9 +26,9 @@ export interface ProjectTransfer {
 export class LaunchpadTransfers extends Disposable {
 	readonly element = element('section', 'lp-transfers');
 	private scope?: string;
-	private readonly rows = new Map<string, { scope: string; node: HTMLElement; status: HTMLElement; bar: HTMLProgressElement; remove: HTMLButtonElement; timer?: ReturnType<typeof setTimeout> }>();
+	private readonly rows = new Map<string, { scope: string; node: HTMLElement; status: HTMLElement; bar: HTMLProgressElement; action: HTMLButtonElement; remove: HTMLButtonElement; timer?: ReturnType<typeof setTimeout> }>();
 
-	constructor(private readonly t: StudioLabel) {
+	constructor(private readonly t: StudioLabel, private readonly control?: ControlTransfer) {
 		super();
 		this.element.setAttribute('aria-label', t('Project imports', '项目导入'));
 		this.element.hidden = true;
@@ -38,7 +44,7 @@ export class LaunchpadTransfers extends Disposable {
 	}
 
 	update(p: ProjectTransfer): void {
-		if (!p || !p.scope || (this.scope && p.scope !== this.scope) || typeof p.title !== 'string' || !Number.isSafeInteger(p.total) || p.total <= 0) { return; }
+		if (!p || !p.scope || (this.scope && p.scope !== this.scope) || typeof p.title !== 'string' || !Number.isSafeInteger(p.total) || p.total < 0 || (!p.total && p.source !== 'server')) { return; }
 		let row = this.rows.get(p.id);
 		if (!row) {
 			if (p.stage !== 'downloading') { return; }
@@ -47,26 +53,37 @@ export class LaunchpadTransfers extends Disposable {
 			const status = element('span', 'lp-transfer-state');
 			const bar = element('progress');
 			bar.setAttribute('aria-label', p.title);
-			bar.max = p.total;
+			bar.max = p.total || 1;
 			const remove = element('button', 'lp-outline', this.t('Dismiss', '关闭'));
 			remove.type = 'button';
 			remove.hidden = true;
-			remove.onclick = () => this.remove(p.id);
-			node.append(title, status, bar, remove);
+			remove.onclick = () => { this.control?.(p.id, p.scope, 'dismiss', p.source); this.remove(p.id); };
+			const action = element('button', 'lp-outline');
+			node.append(title, status, bar, action, remove);
 			this.element.append(node);
-			row = { scope: p.scope, node, status, bar, remove };
+			row = { scope: p.scope, node, status, bar, action, remove };
 			this.rows.set(p.id, row);
 		}
-		row.bar.value = Math.max(0, Math.min(p.received, p.total));
-		const percent = Math.floor(100 * row.bar.value / p.total);
+		const ended = p.stage === 'failed' || p.stage === 'complete' || p.stage === 'cancelled';
+		row.remove.hidden = !ended;
+		row.action.hidden = !p.controllable || !this.control;
+		const action: TransferAction = !ended ? 'cancel' : p.stage === 'complete' ? 'open' : 'retry';
+		row.action.textContent = action === 'cancel' ? this.t('Cancel', '取消') : action === 'open' ? this.t('Open project', '打开项目') : this.t('Retry', '重试');
+		row.action.onclick = () => this.control?.(p.id, p.scope, action, p.source);
+		if (p.stage === 'complete') row.bar.value = row.bar.max;
+		else if (p.total && p.stage === 'downloading') row.bar.value = Math.max(0, Math.min(p.received, p.total));
+		else row.bar.removeAttribute('value');
+		row.bar.hidden = ended && p.stage !== 'complete';
 		switch (p.stage) {
-			case 'downloading': row.status.textContent = `${this.t('Downloading', '下载中')} ${percent}%`; break;
+			case 'downloading': row.status.textContent = p.total ? `${this.t('Downloading', '下载中')} ${Math.floor(100 * row.bar.value / p.total)}%` : this.t('Downloading', '下载中'); break;
 			case 'verifying': row.status.textContent = this.t('Verifying package', '正在校验安装包'); break;
 			case 'extracting': row.status.textContent = this.t('Extracting project', '正在解包'); break;
-			case 'failed': row.status.textContent = this.t('Import failed', '导入失败'); row.remove.hidden = false; break;
+			case 'preparing': row.status.textContent = this.t('Preparing project runtime', '正在准备运行环境'); break;
+			case 'cancelled': row.status.textContent = this.t('Import cancelled', '已取消导入'); break;
+			case 'failed': row.status.textContent = [this.t('Import failed', '导入失败'), p.reason].filter(Boolean).join(' · '); break;
 			case 'complete':
-				row.status.textContent = this.t('Imported', '已导入');
-				row.timer ??= setTimeout(() => this.remove(p.id), 3000);
+				row.status.textContent = this.t('Ready to open', '项目已就绪');
+				if (row.action.hidden) row.timer ??= setTimeout(() => this.remove(p.id), 3000);
 				break;
 		}
 		row.bar.setAttribute('aria-valuetext', row.status.textContent ?? '');

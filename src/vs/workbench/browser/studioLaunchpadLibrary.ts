@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { LaunchpadTransfers } from './studioLaunchpadTransfers.js';
+import { LaunchpadTransfers, type ControlTransfer } from './studioLaunchpadTransfers.js';
 import { addDisposableListener } from '../../base/browser/dom.js';
 import type { IDelayedHoverOptions } from '../../base/browser/ui/hover/hover.js';
 import { HoverPosition } from '../../base/browser/ui/hover/hoverWidget.js';
@@ -46,6 +46,7 @@ export interface LibraryActions {
 	publishedCover?(key: string): Promise<string | undefined>;
 	create(): void;
 	importProjects(): void;
+	controlTransfer?: ControlTransfer;
 	project(p: LaunchpadProject, entryId?: string): void;
 	openPreview?(p: LaunchpadProject, scopeKey?: string): Promise<void>;
 	runProject?(p: LaunchpadProject, entryId?: string): void;
@@ -160,7 +161,7 @@ export class LaunchpadLibrary extends Disposable {
 		caption.append(element('span', 'lp-library-skeleton-title'), element('span', 'lp-library-skeleton-meta'));
 		skeleton.append(element('div', 'lp-library-skeleton-cover'), caption);
 		this.loading.append(status, skeleton); this.loading.hidden = true;
-		this.transfers = this._register(new LaunchpadTransfers(t));
+		this.transfers = this._register(new LaunchpadTransfers(t, actions.controlTransfer));
 		this.toolbar.append(heading, this.filters); this.shelf.append(this.toolbar, this.transfers.element, this.loading, this.content);
 		this.element.append(rail, this.shelf);
 	}

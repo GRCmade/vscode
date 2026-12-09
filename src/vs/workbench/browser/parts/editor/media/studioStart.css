@@ -26,6 +26,13 @@
 .studio-start-skeleton-row { display:flex; align-items:center; min-height:60px; border-top:1px solid var(--studio-start-border); }
 .studio-start-skeleton-row > .studio-start-skeleton { width:min(48%,190px); height:12px; }
 .studio-start-current > .lp-project-details + .lp-project-details { margin-top:32px; }
+.studio-start-store { margin:0 0 20px; padding-top:10px; border-top:1px solid var(--studio-start-border); }
+.studio-start-store > h2 { margin:0; font-size:14px; line-height:20px; font-weight:600; }
+.studio-start-store > .lp-detail-facts { margin:4px 0 0; }
+.studio-start-store-links { display:flex; flex-wrap:wrap; gap:4px 16px; }
+.studio-start-store-link { display:inline-flex; align-items:baseline; gap:5px; color:var(--vscode-textLink-foreground); text-decoration:underline; }
+.studio-start-store-link:hover { color:var(--vscode-textLink-activeForeground); }
+.studio-start-store-link:focus-visible { outline:1px solid var(--vscode-focusBorder); outline-offset:2px; }
 .studio-start-empty p { margin:0; }
 .studio-start-project-actions { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; min-width:0; }
 .studio-start-action {

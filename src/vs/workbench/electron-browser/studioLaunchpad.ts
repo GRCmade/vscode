@@ -259,7 +259,7 @@ export class StudioLaunchpad extends Disposable {
 				readAllNotices: () => this.markAllNoticesRead(),
 			},
 			resource: id => run(id === 'github' ? opener.open(URI.parse('https://github.com/steamharness/steamharness'), { openExternal: true }) : commands.executeCommand('studio.openLaunchpadResource', id)),
-		}, quickInput, storeFrame, {
+		}, quickInput, commands, notifications, storeFrame, {
 			version: product.studioVersion,
 			openAbout: () => run(commands.executeCommand('studio.openSettings', { section: 'about', target: 'user' })),
 			updater: product.updateUrl ? updates : undefined,

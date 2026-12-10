@@ -223,7 +223,7 @@ export class StudioWebLaunchpad extends Disposable {
 				return page;
 			},
 			createExample: id => run(commands.executeCommand('studio.createExample', id)),
-		}, quickInput, storeFrame, {
+		}, quickInput, commands, notifications, storeFrame, {
 			version: product.studioVersion,
 			openAbout: () => run(commands.executeCommand('studio.openSettings', { section: 'about', target: 'user' })),
 		}));

@@ -5,10 +5,14 @@
 
 import type { ProjectTransfer } from './studioLaunchpadTransfers.js';
 import { addDisposableListener, AnimationFrameScheduler, DisposableResizeObserver, getWindow } from '../../base/browser/dom.js';
+import { mainWindow } from '../../base/browser/window.js';
+import { RunOnceScheduler } from '../../base/common/async.js';
 import { Disposable } from '../../base/common/lifecycle.js';
+import type { ICommandService } from '../../platform/commands/common/commands.js';
+import type { INotificationService } from '../../platform/notification/common/notification.js';
 import type { IQuickInputService } from '../../platform/quickinput/common/quickInput.js';
 import { STEAMHARNESS_ICON_DATA_URI } from '../common/studioBranding.js';
-import { glyph, LaunchpadProject, picture } from './studioLaunchpadCards.js';
+import { glyph, LaunchpadProject, openProjectLabel, picture } from './studioLaunchpadCards.js';
 import { LaunchpadLibrary, LibraryActions, LibraryProjectCategory } from './studioLaunchpadLibrary.js';
 import { button, element, icon, LaunchpadLabel, LaunchpadOption, LaunchpadPicker, LaunchpadSearch } from './studioLaunchpadPicker.js';
 import { avatar, InboxAction, LaunchpadAccount, LaunchpadInbox, LaunchpadProfile, ProfileActions, StudioNotice } from './studioLaunchpadProfile.js';
@@ -66,8 +70,13 @@ export class StudioLaunchpadView extends Disposable {
 	private readonly t: LaunchpadLabel;
 	private active: Tab = 'library';
 	private state?: LaunchpadState;
+	private remoteProjects: LaunchpadProject[] = [];
+	private remoteRevision = 0;
+	private readonly remoteRefresh = this._register(new RunOnceScheduler(() => { void this.refreshRemoteProjects(); }, 100));
 
-	constructor(language: string, private readonly actions: LaunchpadActions, quickInput: IQuickInputService, private readonly onlineStore?: StudioLaunchpadStoreFrame, release?: LaunchpadVersion) {
+	constructor(language: string, private readonly actions: LaunchpadActions, quickInput: IQuickInputService,
+		private readonly commands: ICommandService, private readonly notifications: INotificationService,
+		private readonly onlineStore?: StudioLaunchpadStoreFrame, release?: LaunchpadVersion) {
 		super();
 		const zh = language.toLowerCase().startsWith('zh'), t = this.t = (en, cn) => zh ? cn : en;
 		this.picker = new LaunchpadPicker(t);
@@ -93,7 +102,7 @@ export class StudioLaunchpadView extends Disposable {
 		this.commandCenter.setAttribute('aria-expanded', 'false');
 		this.search = this._register(new LaunchpadSearch(t, quickInput, this.commandCenter, commands => commands
 			? [...this.fileOptions(), ...(this.state?.platform && this.profile ? [{ label: t('View recent chats', '查看最近会话'), glyph: 'comment', run: () => this.showSocial('activity') }] : [])]
-			: (this.state?.recent ?? []).map(p => ({ id: p.uri, label: p.name, glyph: glyph(p), avatarUrl: projectAvatarSource(p.avatarUrl, p.projectType),
+			: [...(this.state?.recent ?? []), ...this.remoteProjects].map(p => ({ id: p.uri, label: p.name, glyph: glyph(p), avatarUrl: projectAvatarSource(p.avatarUrl, p.projectType),
 				description: p.path, run: () => this.select('library', p.uri) }))));
 		this.bell = tool(t('Studio notifications', 'Studio 通知'), 'bell', () => { this.select('profile'); this.profile?.select('notifications'); });
 		this.bell.hidden = !actions.profile;
@@ -125,16 +134,22 @@ export class StudioLaunchpadView extends Disposable {
 		navigation.append(this.tabs);
 		this.library = this._register(new LaunchpadLibrary(t, {
 			...actions,
+			project: (project, entryId) => project.remote ? this.runRemoteAction('studio.internalOpenRemoteLibraryProject', project) : actions.project(project, entryId),
+			openLabel: project => project.remote ? t('Open remote project', '打开远程项目') : actions.openLabel?.(project) ?? openProjectLabel(project, t),
+			canRemove: project => project.remote ? !!this.remoteOwner() : actions.canRemove?.(project) ?? true,
+			remove: project => project.remote ? this.runRemoteAction('studio.internalRemoveRemoteLibraryProject', project, true) : actions.remove(project),
 			importProjects: () => {
 				if (!this.state?.platform) { actions.importProjects(); return; }
 				const choices = [
 					{ label: t('Local import', '本地导入'), description: t('Choose a project folder', '选择项目文件夹'), run: actions.importProjects },
 					{ label: t('Link import', '链接导入'), description: t('Paste a Store release link', '粘贴商店版本链接'), run: actions.importLink },
+					{ label: t('Remote project', '远程项目'), description: t('Paste a project link or connection code', '粘贴项目链接或连接码'), run: () => this.importRemoteProject() },
 				];
 				void quickInput.pick(choices, { title: t('Import project', '导入项目') }).then(choice => choice?.run());
 			},
 		}));
 		this._register(addDisposableListener(this.element.ownerDocument, 'visibilitychange', () => this.updateLibraryVisibility()));
+		this._register(addDisposableListener(mainWindow, 'focus', () => { if (this.remoteOwner()) { this.remoteRefresh.schedule(); } }));
 		this.store = this._register(new LaunchpadStore(t, actions));
 		this.storePage.append(this.store.element);
 		if (onlineStore) {
@@ -223,8 +238,54 @@ export class StudioLaunchpadView extends Disposable {
 	refreshDirectory(): void { this.profile?.refreshDirectory(); }
 	showSocial(section: 'activity' | 'people' | 'favorites'): void { if (this.profile) { this.select('profile'); this.profile.select(section); } }
 	showImportedProjects(singleUri?: string): void { this.library.resetFilters(); this.select('library', singleUri); }
+
+	private remoteOwner(): string | undefined {
+		return this.state?.platform && this.state.account?.signedIn ? this.state.account.workspaceOwner : undefined;
+	}
+
+	private async refreshRemoteProjects(): Promise<void> {
+		const owner = this.remoteOwner();
+		if (!owner) { return; }
+		const revision = ++this.remoteRevision;
+		const result = await this.commands.executeCommand<{ owner: string; projects: LaunchpadProject[] }>('studio.internalListRemoteLibraryProjects').catch(() => undefined);
+		if (this._store.isDisposed || revision !== this.remoteRevision || owner !== this.remoteOwner() || result?.owner !== owner) { return; }
+		this.remoteProjects = result.projects;
+		this.updateLibrary();
+		this.search.update();
+	}
+
+	private async importRemoteProject(): Promise<void> {
+		try {
+			const owner = await this.commands.executeCommand<string>('studio.internalImportRemoteLibraryProject');
+			if (!owner || owner !== this.remoteOwner() || this._store.isDisposed) { return; }
+			await this.refreshRemoteProjects();
+			if (owner === this.remoteOwner() && !this._store.isDisposed) { this.showImportedProjects(); }
+		} catch (error) { this.notifications.error(error instanceof Error ? error : String(error)); }
+	}
+
+	private runRemoteAction(command: string, project: LaunchpadProject, refresh = false): void {
+		const owner = this.remoteOwner();
+		if (!owner) { return; }
+		void this.commands.executeCommand(command, project.uri, owner).then(async () => {
+			if (refresh && owner === this.remoteOwner()) { await this.refreshRemoteProjects(); }
+		}, error => this.notifications.error(error));
+	}
+
+	private updateLibrary(): void {
+		const state = this.state;
+		if (!state) { return; }
+		this.library.update([...state.recent, ...this.remoteProjects], state.windows, state.canCreate, state.platform && state.account?.signedIn ? state.account.scopeKey ?? 'signed-in' : '',
+			state.libraryCategory, state.builtinProjects, state.libraryLoading, state.libraryPreview, state.account?.workspaceOwner, state.libraryAppearance);
+	}
+
 	update(state: LaunchpadState): void {
+		const previousOwner = this.remoteOwner();
 		const previous = this.state; this.state = state;
+		if (previousOwner !== this.remoteOwner()) {
+			++this.remoteRevision;
+			this.remoteProjects = [];
+			if (this.remoteOwner()) { this.remoteRefresh.schedule(); } else { this.remoteRefresh.cancel(); }
+		}
 		this.library.transfers.setScope(state.account?.signedIn ? state.account.scopeKey : undefined);
 		if (state.libraryLoading || state.libraryPreview) { this.setProjectDropActive(false); }
 		this.consoleButton.hidden = !state.platform;
@@ -242,7 +303,7 @@ export class StudioLaunchpadView extends Disposable {
 		const preview = notice ? `${notice.title}${notice.detail ? `: ${notice.detail}` : ''}` : '';
 		if (this.noticeContent.textContent !== preview) { this.noticeContent.textContent = this.latestNotice.title = preview; }
 		this.bell.classList.toggle('lp-has-unread', toolbar.unread);
-		this.library.update(state.recent, state.windows, state.canCreate, state.platform && state.account?.signedIn ? state.account.scopeKey ?? 'signed-in' : '', state.libraryCategory, state.builtinProjects, state.libraryLoading, state.libraryPreview, state.account?.workspaceOwner, state.libraryAppearance);
+		this.updateLibrary();
 		this.updateStoreVisibility();
 		this.profile?.update(this.active === 'profile', state.platform, state.account, state.inbox, state.notices, state.notificationUnread, state.dismissedSocialNoticeIds);
 		this.picker.update();

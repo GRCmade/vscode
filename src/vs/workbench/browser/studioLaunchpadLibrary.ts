@@ -302,15 +302,16 @@ export class LaunchpadLibrary extends Disposable {
 			this.actions.contextMenu.showContextMenu({ getAnchor: () => point ?? origin, getActions: () => items, autoSelectFirstItem: !point });
 			return;
 		}
-		if (!p.builtin && this.actions.setPinned) {
+		if (!p.builtin && !p.remote && this.actions.setPinned) {
 			const pinned = !!p.pinnedAt;
 			items.push(action(pinned ? 'unpin' : 'pin', this.pinLabel(p), () => this.actions.setPinned!(p, !pinned)));
 		}
 		items.push(new Separator());
 		if (this.actions.reveal && p.uri.startsWith('file:') && !p.missing) { items.push(action('reveal', t('Show in file manager', '在文件管理器中显示'), () => this.actions.reveal?.(p))); }
-		items.push(action('copyPath', t('Copy path', '复制路径'), () => this.actions.copyPath(p)));
+		items.push(action('copyPath', p.remote ? t('Copy project link', '复制项目链接') : t('Copy path', '复制路径'), () => this.actions.copyPath(p)));
 		if (!p.builtin && (p.managed || this.history.has(p.uri)) && (this.actions.canRemove?.(p) ?? true)) {
-			items.push(new Separator(), action('forget', p.managed ? t('Remove folder Bot…', '移除分身…') : t('Remove from history…', '移除打开记录…'), () => this.actions.remove(p)));
+			const label = p.remote ? t('Remove from library', '从项目仓库移除') : p.managed ? t('Remove folder Bot…', '移除分身…') : t('Remove from history…', '移除打开记录…');
+			items.push(new Separator(), action('forget', label, () => this.actions.remove(p)));
 		}
 		this.actions.contextMenu.showContextMenu({ getAnchor: () => point ?? origin, getActions: () => items, autoSelectFirstItem: !point });
 	}
@@ -486,9 +487,11 @@ export class LaunchpadLibrary extends Disposable {
 		let state: string | undefined;
 		if (project.missing) { state = t('Not found', '路径失效'); }
 		else if (project.windowId !== undefined) { state = project.dirty ? t('Unsaved', '未保存') : t('Open', '已打开'); }
+		const purpose = projectPurpose(project, t);
+		const copy = project.distribution || project.remote ? edition(project, t) : undefined;
 		return {
-			purpose: projectPurpose(project, t),
-			edition: project.distribution ? edition(project, t) : undefined,
+			purpose,
+			edition: copy !== purpose ? copy : undefined,
 			listing: project.published ? listingLabel('listed', t) : undefined,
 			version: displayVersion(project.version),
 			state,
@@ -568,7 +571,7 @@ export class LaunchpadLibrary extends Disposable {
 		const lineFor = (p: LaunchpadProject, nested: boolean) => {
 			const project = row(p, nested);
 			const line = element('div', 'lp-index-line'); line.append(project);
-			if (!this.preview && !p.previewOnly && !p.builtin && this.actions.setPinned) {
+			if (!this.preview && !p.previewOnly && !p.builtin && !p.remote && this.actions.setPinned) {
 				const pin = button('', p.pinnedAt ? 'pinned' : 'pin', () => this.actions.setPinned!(p, !p.pinnedAt), 'lp-index-pin');
 				pin.dataset.key = 'pin:' + p.uri;
 				pin.title = `${this.pinLabel(p)}: ${project.getAttribute('aria-label') ?? p.name}`; pin.setAttribute('aria-label', pin.title);
@@ -677,7 +680,7 @@ export class LaunchpadLibrary extends Disposable {
 			switch (filter) {
 				case 'installed': return p.distribution === 'release' || p.distribution === 'download';
 				case 'source': return p.distribution === 'source';
-				case 'folder': return p.kind === 'folder' && !p.projectType && !p.distribution;
+				case 'folder': return p.kind === 'folder' && !p.projectType && !p.distribution && !p.remote;
 				case 'product': return !p.missing && members?.has(p.uri) === true;
 				default: return true;
 			}

@@ -282,8 +282,13 @@ export class BrowserWindow extends BaseWindow {
 			}
 		}));
 
-		// Prevent the back/forward gestures in macOS
-		this._register(addDisposableListener(this.layoutService.mainContainer, EventType.WHEEL, e => e.preventDefault(), { passive: false }));
+		// The Launchpad uses native scroll containers and the web workbench's CSS overscroll containment.
+		const options = this.browserEnvironmentService.options;
+		const studioLaunchpad = options?.studioWeb && options.studioLaunchpad;
+		if (!studioLaunchpad) {
+			// Prevent the back/forward gestures in macOS.
+			this._register(addDisposableListener(this.layoutService.mainContainer, EventType.WHEEL, e => e.preventDefault(), { passive: false }));
+		}
 
 		// Prevent native context menus in web
 		this._register(addDisposableListener(this.layoutService.mainContainer, EventType.CONTEXT_MENU, e => EventHelper.stop(e, true)));

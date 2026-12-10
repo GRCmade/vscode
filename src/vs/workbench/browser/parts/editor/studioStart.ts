@@ -37,6 +37,7 @@ interface StoreProjectDetails {
 	canEditProfile?: boolean;
 	canPrefillProfile?: boolean;
 	canSubmitVersion?: boolean;
+	codeReviewUrl?: string;
 	consoleUrl?: string;
 	listingUrl?: string;
 }
@@ -420,7 +421,7 @@ export class StudioStartView extends Disposable {
 		const fact = (label: string, value: string | HTMLElement) => append(facts, $('div', undefined, $('dt', undefined, label), $('dd', undefined, value)));
 		if (store?.review) {
 			const profileStatus = reviewStatuses[store.review.profile];
-			const profile = $('div.studio-start-store-profile', undefined, $('span', undefined, profileStatus));
+			const profile = $('div.studio-start-store-review', undefined, $('span', undefined, profileStatus));
 			if (store.canEditProfile || store.canPrefillProfile) {
 				const edit = this.button(t('Edit Store Profile', '编辑商店资料'), 'edit', 'studio.editStoreProjectProfile', { uri }, 'studio-project-action lp-outline');
 				const prefill = this.button(t('Send Local Info and Edit', '发送本地信息并编辑'), 'cloud-upload', 'studio.prefillStoreProjectProfile', { uri }, 'studio-project-action lp-outline');
@@ -431,7 +432,13 @@ export class StudioStartView extends Disposable {
 				profile.append(edit, prefill);
 			}
 			fact(t('Profile review status', '资料审核状态'), profile);
-			fact(t('Code review status', '代码审核状态'), reviewStatuses[store.review.code]);
+			const code = $('div.studio-start-store-review', undefined, $('span', undefined, reviewStatuses[store.review.code]));
+			if (store.review.code === 'pending' && store.codeReviewUrl) {
+				const view = this.button(t('View Review', '查看审核'), 'eye', 'vscode.open', store.codeReviewUrl, 'studio-project-action lp-outline');
+				view.dataset.key = `view-store-code-review:${uri}`;
+				append(code, view);
+			}
+			fact(t('Code review status', '代码审核状态'), code);
 		} else {
 			fact(t('Store status', '商店状态'), statuses[store?.status ?? 'checking']);
 		}

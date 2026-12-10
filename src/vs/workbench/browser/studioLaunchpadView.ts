@@ -37,6 +37,7 @@ export interface LaunchpadState {
 }
 interface LaunchpadActions extends LibraryActions, StoreActions {
 	importLink(): void;
+	connectRemoteProject(): void;
 	open(): void; workspace(): void; settings(): void;
 	account?(): void;
 	profile?: ProfileActions & { readNotice(id: string): void };
@@ -121,6 +122,7 @@ export class StudioLaunchpadView extends Disposable {
 				const choices = [
 					{ label: t('Local import', '本地导入'), description: t('Choose a project folder', '选择项目文件夹'), run: actions.importProjects },
 					{ label: t('Link import', '链接导入'), description: t('Paste a Store release link', '粘贴商店版本链接'), run: actions.importLink },
+					{ label: t('Remote project', '远程项目'), description: t('Paste a project link or connection code', '粘贴项目链接或连接码'), run: actions.connectRemoteProject },
 				];
 				void quickInput.pick(choices, { title: t('Import project', '导入项目') }).then(choice => choice?.run());
 			},

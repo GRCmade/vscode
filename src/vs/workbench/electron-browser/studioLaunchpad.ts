@@ -179,7 +179,6 @@ export class StudioLaunchpad extends Disposable {
 			create: () => run(commands.executeCommand('studio.createProject')),
 			controlTransfer: (id, scope, action, source) => run(commands.executeCommand(source === 'server' ? 'studio.internalControlSourceDownload' : 'studio.internalControlProjectTransfer', id, scope, action)),
 			importLink: () => run(commands.executeCommand('studio.importProjectFromLink')),
-			connectRemoteProject: () => run(commands.executeCommand('studio.internalConnectRemoteProjectFromLaunchpad')),
 			importProjects: () => run(this.pickProjectsToImport()),
 			project: (project, entryId) => { if (!this.previewOpens.has(`${this.previewEpoch}:${project.uri}`)) { run(entryId === undefined && project.windowId !== undefined ? this.switchToProjectWindow(project) : this.openProject(project, entryId)); } },
 			openPreview: (project, key) => this.openPreviewProject(project, key).catch(error => { notifications.error(error); }),
@@ -260,7 +259,7 @@ export class StudioLaunchpad extends Disposable {
 				readAllNotices: () => this.markAllNoticesRead(),
 			},
 			resource: id => run(id === 'github' ? opener.open(URI.parse('https://github.com/steamharness/steamharness'), { openExternal: true }) : commands.executeCommand('studio.openLaunchpadResource', id)),
-		}, quickInput, storeFrame, {
+		}, quickInput, commands, notifications, storeFrame, {
 			version: product.studioVersion,
 			openAbout: () => run(commands.executeCommand('studio.openSettings', { section: 'about', target: 'user' })),
 			updater: product.updateUrl ? updates : undefined,

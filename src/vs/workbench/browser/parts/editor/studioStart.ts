@@ -34,6 +34,7 @@ interface StoreProjectDetails {
 	entryId?: string;
 	status?: 'notApplied' | 'checking' | 'unverified' | 'listed';
 	review?: { profile: StoreReviewStatus; code: StoreReviewStatus };
+	canEditProfile?: boolean;
 	canSubmitVersion?: boolean;
 	consoleUrl?: string;
 	listingUrl?: string;
@@ -421,7 +422,14 @@ export class StudioStartView extends Disposable {
 		const facts = append(section, $('dl.lp-detail-facts'));
 		const fact = (label: string, value: string | HTMLElement) => append(facts, $('div', undefined, $('dt', undefined, label), $('dd', undefined, value)));
 		if (store?.review) {
-			fact(t('Profile review status', '资料审核状态'), reviewStatuses[store.review.profile]);
+			const profileStatus = reviewStatuses[store.review.profile];
+			const profile = $('div.studio-start-store-profile', undefined, $('span', undefined, profileStatus));
+			if (store.canEditProfile) {
+				const edit = this.button(t('Edit Store Profile', '编辑商店资料'), 'edit', 'studio.editStoreProjectProfile', { uri });
+				edit.dataset.key = `studio.editStoreProjectProfile:${uri}`;
+				append(profile, edit);
+			}
+			fact(t('Profile review status', '资料审核状态'), profile);
 			fact(t('Code review status', '代码审核状态'), reviewStatuses[store.review.code]);
 		} else {
 			fact(t('Store status', '商店状态'), statuses[store?.status ?? 'checking']);

@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import type { ProjectTransfer } from './studioLaunchpadTransfers.js';
-import { addDisposableListener } from '../../base/browser/dom.js';
+import { addDisposableListener, AnimationFrameScheduler, DisposableResizeObserver, getWindow } from '../../base/browser/dom.js';
 import { Disposable } from '../../base/common/lifecycle.js';
 import type { IQuickInputService } from '../../platform/quickinput/common/quickInput.js';
 import { STEAMHARNESS_ICON_DATA_URI } from '../common/studioBranding.js';
@@ -78,7 +78,7 @@ export class StudioLaunchpadView extends Disposable {
 		const brand = element('span', 'lp-brand'), wordmark = element('span', 'lp-wordmark');
 		wordmark.append(element('strong', '', 'SteamHarness'), ' Studio'); brand.append(picture(STEAMHARNESS_ICON_DATA_URI), wordmark);
 		const tool = (name: string, glyph: string, run: () => void) => { const b = button('', glyph, run, 'lp-tool'); b.title = name; b.setAttribute('aria-label', name); return b; };
-		const resources = element('div', 'lp-resources'); resources.setAttribute('role', 'group'); resources.setAttribute('aria-label', t('Resources', '资源'));
+		const resources = element('div', 'lp-resources lp-resources-compact'); resources.setAttribute('role', 'group'); resources.setAttribute('aria-label', t('Resources', '资源'));
 		const resource = (id: 'docs' | 'github' | 'server', name: string, glyph: string) => {
 			const b = tool(name, glyph, () => actions.resource(id)); b.append(element('span', 'lp-resource-label', name)); return b;
 		};
@@ -103,6 +103,15 @@ export class StudioLaunchpadView extends Disposable {
 		this.accountButton.classList.add('lp-account');
 		const utilities = element('div', 'lp-utilities'); utilities.append(resources, this.bell, this.settingsButton, this.accountButton);
 		chrome.append(brand, this.commandCenter, utilities);
+		const fitResourceLabels = this._register(new AnimationFrameScheduler(chrome, () => {
+			if (!chrome.getClientRects().length) { return; }
+			// Measure the full labels against the space left by search and the utility buttons.
+			resources.classList.remove('lp-resources-compact');
+			resources.classList.toggle('lp-resources-compact', resources.scrollWidth > resources.clientWidth);
+		}));
+		const resize = this._register(new DisposableResizeObserver('StudioLaunchpadView.resourceLabels', () => fitResourceLabels.schedule(), getWindow(chrome)));
+		for (const node of [chrome, utilities, resources, this.consoleButton, this.accountButton]) { resize.observe(node); }
+		this._register(addDisposableListener(chrome.ownerDocument.fonts, 'loadingdone', () => fitResourceLabels.schedule()));
 		const navigation = element('div', 'lp-navigation'); this.tabs.setAttribute('role', 'tablist'); this.tabs.setAttribute('aria-label', t('Launchpad navigation', '启动台导航'));
 		for (const [id, name] of [['store', t('Store', '商店')], ['library', t('Library', '仓库')], ['community', t('Community', '社区')], ['profile', t('My Studio', '我的')]] as const) {
 			if (id === 'profile' && !actions.profile) { continue; }

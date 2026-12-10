@@ -31,6 +31,15 @@ import { IWorkbenchLayoutService } from '../../layout/browser/layoutService.js';
 
 export const IAuxiliaryWindowService = createDecorator<IAuxiliaryWindowService>('auxiliaryWindowService');
 
+export function trackAuxiliaryWindowClasses(mainContainer: HTMLElement, container: HTMLElement, disposables: DisposableStore): void {
+	const sync = () => {
+		// The resident Launchpad hides its editor parts. That state belongs to its own window.
+		container.className = Array.from(mainContainer.classList).filter(className => className !== 'studio-launchpad-window').join(' ');
+	};
+	sync();
+	disposables.add(sharedMutationObserver.observe(mainContainer, disposables, { attributes: true, attributeFilter: ['class'] })(sync));
+}
+
 export interface IAuxiliaryWindowOpenEvent {
 	readonly window: IAuxiliaryWindow;
 	readonly disposables: DisposableStore;
@@ -568,7 +577,7 @@ export class BrowserAuxiliaryWindowService extends Disposable implements IAuxili
 		// Track attributes
 		disposables.add(trackAttributes(mainWindow.document.documentElement, auxiliaryWindow.document.documentElement));
 		disposables.add(trackAttributes(mainWindow.document.body, auxiliaryWindow.document.body));
-		disposables.add(trackAttributes(this.layoutService.mainContainer, container, ['class'])); // only class attribute
+		trackAuxiliaryWindowClasses(this.layoutService.mainContainer, container, disposables);
 
 		mark('code/auxiliaryWindow/didApplyHTML');
 

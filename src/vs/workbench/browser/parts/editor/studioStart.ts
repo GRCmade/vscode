@@ -35,6 +35,7 @@ interface StoreProjectDetails {
 	status?: 'notApplied' | 'checking' | 'unverified' | 'listed';
 	review?: { profile: StoreReviewStatus; code: StoreReviewStatus };
 	canEditProfile?: boolean;
+	canPrefillProfile?: boolean;
 	canSubmitVersion?: boolean;
 	consoleUrl?: string;
 	listingUrl?: string;
@@ -420,10 +421,14 @@ export class StudioStartView extends Disposable {
 		if (store?.review) {
 			const profileStatus = reviewStatuses[store.review.profile];
 			const profile = $('div.studio-start-store-profile', undefined, $('span', undefined, profileStatus));
-			if (store.canEditProfile) {
-				const edit = this.button(t('Edit Store Profile', '编辑商店资料'), 'edit', 'studio.editStoreProjectProfile', { uri });
+			if (store.canEditProfile || store.canPrefillProfile) {
+				const edit = this.button(t('Edit Store Profile', '编辑商店资料'), 'edit', 'studio.editStoreProjectProfile', { uri }, 'studio-project-action lp-outline');
+				const prefill = this.button(t('Send Local Info and Edit', '发送本地信息并编辑'), 'cloud-upload', 'studio.prefillStoreProjectProfile', { uri }, 'studio-project-action lp-outline');
+				edit.disabled = !store.canEditProfile;
+				prefill.disabled = !store.canPrefillProfile;
 				edit.dataset.key = `studio.editStoreProjectProfile:${uri}`;
-				append(profile, edit);
+				prefill.dataset.key = `studio.prefillStoreProjectProfile:${uri}`;
+				profile.append(edit, prefill);
 			}
 			fact(t('Profile review status', '资料审核状态'), profile);
 			fact(t('Code review status', '代码审核状态'), reviewStatuses[store.review.code]);

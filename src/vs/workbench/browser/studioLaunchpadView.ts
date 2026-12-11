@@ -135,7 +135,7 @@ export class StudioLaunchpadView extends Disposable {
 		this.library = this._register(new LaunchpadLibrary(t, {
 			...actions,
 			readStoreUpdate: project => this.state?.platform ? commands.executeCommand<string>('studio.internalGetStoreProjectUpdate', { uri: project.uri }) : Promise.resolve(undefined),
-			installStoreUpdate: project => commands.executeCommand('studio.upgradeStoreInstallation', { uri: project.uri }),
+			installStoreUpdate: (project, install) => commands.executeCommand('studio.upgradeStoreInstallation', { uri: project.uri, waitForInstall: true, install }),
 			project: (project, entryId) => project.remote ? this.runRemoteAction('studio.internalOpenRemoteLibraryProject', project) : actions.project(project, entryId),
 			openLabel: project => project.remote ? t('Open remote project', '打开远程项目') : actions.openLabel?.(project) ?? openProjectLabel(project, t),
 			canRemove: project => project.remote ? !!this.remoteOwner() : actions.canRemove?.(project) ?? true,

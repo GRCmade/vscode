@@ -65,7 +65,7 @@ export interface LibraryActions {
 	usage?: ProjectUsageBridge;
 	readRuntimeDependencies?: StudioRuntimeDependencyReader;
 	readStoreUpdate?(project: LaunchpadProject): Promise<string | undefined>;
-	installStoreUpdate?(project: LaunchpadProject): Promise<unknown>;
+	installStoreUpdate?(project: LaunchpadProject, ready: boolean): Promise<unknown>;
 	openLabel?(p: LaunchpadProject): string;
 	cover(p: LaunchpadProject): Promise<string | undefined>;
 	readActivity?(projects: ActivityProject[]): Promise<string[] | undefined>;
@@ -884,12 +884,10 @@ export class LaunchpadLibrary extends Disposable {
 				if (!disposed) { control.update(version); }
 			}, () => undefined).finally(() => { pending = false; });
 		};
-		const control = storeUpgradeControl(this.t, project.uri, async () => {
-			if (!disposed && this.visible && await install(project) === true) { control.update(); }
-		});
+		const control = storeUpgradeControl(this.t, project.uri, ready => !disposed && this.visible ? install(project, ready) : Promise.resolve(false));
 		const host = this.element.ownerDocument.defaultView!;
 		const timer = host.setInterval(refresh, 60_000);
-		this.selectedStoreUpdate.value = { refresh, dispose: () => { disposed = true; host.clearInterval(timer); } };
+		this.selectedStoreUpdate.value = { refresh, dispose: () => { disposed = true; control.dispose(); host.clearInterval(timer); } };
 		refresh();
 		return control.element;
 	}

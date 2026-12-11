@@ -396,7 +396,7 @@ export class StudioStartView extends Disposable {
 		}
 		const view = this.projectView(project);
 		const upgrade = platform && project.version && project.storeUpdate
-			? storeUpgradeControl(t, uri, () => this.commands.executeCommand('studio.upgradeStoreInstallation', { uri })) : undefined;
+			? this.contentDisposables.add(storeUpgradeControl(t, uri, install => this.commands.executeCommand('studio.upgradeStoreInstallation', { uri, waitForInstall: true, install }))) : undefined;
 		upgrade?.update(project.storeUpdate);
 		append(root, projectDetails({ ...project, kind: 'folder', path: folderPath, distribution,
 			listingStatus: storeDetails ? undefined : project.listingStatus, published: storeDetails ? undefined : project.published,

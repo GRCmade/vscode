@@ -10,6 +10,11 @@
 .studio-project-store-upgrade[hidden] { display: none; }
 .studio-project-store-upgrade-version { color: var(--vscode-descriptionForeground); }
 .studio-project-store-upgrade-icon { display: inline-grid; place-items: center; flex: 0 0 24px; inline-size: 24px; block-size: 24px; border-radius: 4px; color: var(--vscode-button-foreground); background: var(--vscode-button-background); cursor: pointer; }
+.monaco-workbench .lp-project-details .studio-project-store-upgrade-icon > .codicon { color: inherit; }
+.studio-project-store-upgrade-icon.studio-project-store-upgrade-install { display: inline-flex; flex: none; gap: 4px; inline-size: auto; padding-inline: 6px; }
+.studio-project-store-upgrade-icon > span:empty:not(.codicon),
+.studio-project-store-upgrade-status:empty { display: none; }
+.studio-project-store-upgrade-status { color: var(--vscode-descriptionForeground); }
 .studio-project-store-upgrade-icon:hover { background: var(--vscode-button-hoverBackground); }
 .studio-project-store-upgrade-icon:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
 .studio-project-store-upgrade-icon[aria-disabled=true] { opacity: .65; cursor: default; }

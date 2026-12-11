@@ -14,7 +14,7 @@ import { createStudioBotDialog, type StudioBotDialogOutlet } from './studioBotDi
 import { IContextMenuService } from '../../platform/contextview/browser/contextView.js';
 import type { IHoverService } from '../../platform/hover/browser/hover.js';
 import { studioBotIcon } from '../common/studioProjectIcons.js';
-import { projectDetails, type StudioRuntimeDependencyReader } from './studioProjectDetails.js';
+import { projectDetails, storeUpgradeControl, type StudioRuntimeDependencyReader } from './studioProjectDetails.js';
 import { PublishedProjectLookup, type LibraryAppearance, type PublishedProjects, type PublishedReader } from './studioPublishedProjects.js';
 import { listingLabel, projectPurpose, publishedBadge, projectBotAction, projectBotManagementLabel, projectDetailActionGroup, projectRuntimeDependencyView, type ProjectBotAction } from './studioProjectDetailsView.js';
 import { projectUsageKey, StudioProjectUsage, type ProjectUsageBridge } from './studioProjectUsage.js';
@@ -64,6 +64,8 @@ export interface LibraryActions {
 	hoverService: IHoverService;
 	usage?: ProjectUsageBridge;
 	readRuntimeDependencies?: StudioRuntimeDependencyReader;
+	readStoreUpdate?(project: LaunchpadProject): Promise<string | undefined>;
+	installStoreUpdate?(project: LaunchpadProject): Promise<unknown>;
 	openLabel?(p: LaunchpadProject): string;
 	cover(p: LaunchpadProject): Promise<string | undefined>;
 	readActivity?(projects: ActivityProject[]): Promise<string[] | undefined>;
@@ -118,6 +120,7 @@ export class LaunchpadLibrary extends Disposable {
 	private visible = false;
 	private usage?: { key: string; view: StudioProjectUsage };
 	private runtimeDependencies?: { key: string; view: ReturnType<typeof projectRuntimeDependencyView> };
+	private readonly selectedStoreUpdate = this._register(new MutableDisposable<{ refresh(): void; dispose(): void }>());
 	private readonly botModal = this._register(new MutableDisposable<{ key: string; dispose(): void }>());
 
 	get hasBotModal(): boolean { return !!this.botModal.value; }
@@ -663,6 +666,7 @@ export class LaunchpadLibrary extends Disposable {
 	}
 
 	private render(): void {
+		this.selectedStoreUpdate.clear();
 		for (const b of this.filters.querySelectorAll('button')) { b.setAttribute('aria-pressed', String(b.dataset.id === this.filter)); }
 		const selected = this.selected && this.projects.get(this.selected);
 		if (this.botModal.value && (!selected || selected.missing || this.botModal.value.key !== this.botProjectKey(selected))) { this.closeBotModal(); }
@@ -812,7 +816,7 @@ export class LaunchpadLibrary extends Disposable {
 			this.updateDetailActions();
 			const usage = this.projectUsage(selected);
 			const detail = projectDetails(selected, t, { actions, secondaryActions, usage: usage?.element,
-				runtimeDependencies: this.projectRuntimeDependencies(selected),
+				runtimeDependencies: this.projectRuntimeDependencies(selected), versionAction: this.projectStoreUpdate(selected),
 				openEntry: canRun ? runProject : undefined });
 			showDetails(detail);
 			usage?.setVisible(this.visible);
@@ -865,6 +869,29 @@ export class LaunchpadLibrary extends Disposable {
 		if (visible && !this.visible) { this.runtimeDependencies?.view.refresh(); }
 		this.visible = visible;
 		this.usage?.view.setVisible(visible);
+		if (visible) { this.selectedStoreUpdate.value?.refresh(); }
+	}
+
+	private projectStoreUpdate(project: LaunchpadProject): HTMLElement | undefined {
+		const read = this.actions.readStoreUpdate, install = this.actions.installStoreUpdate;
+		if (!read || !install || !project.storeImported || !project.version || project.missing || !project.uri.startsWith('file:')) { return undefined; }
+		let disposed = false;
+		let pending = false;
+		const refresh = () => {
+			if (disposed || pending || !this.visible) { return; }
+			pending = true;
+			void read(project).then(version => {
+				if (!disposed) { control.update(version); }
+			}, () => undefined).finally(() => { pending = false; });
+		};
+		const control = storeUpgradeControl(this.t, project.uri, async () => {
+			if (!disposed && this.visible && await install(project) === true) { control.update(); }
+		});
+		const host = this.element.ownerDocument.defaultView!;
+		const timer = host.setInterval(refresh, 60_000);
+		this.selectedStoreUpdate.value = { refresh, dispose: () => { disposed = true; host.clearInterval(timer); } };
+		refresh();
+		return control.element;
 	}
 
 	private projectRuntimeDependencies(project: LaunchpadProject): HTMLElement | undefined {

@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { $ } from '../../base/browser/dom.js';
 import type { ICommandService } from '../../platform/commands/common/commands.js';
 import { studioProjectCardIcon, studioProjectIcon } from '../common/studioProjectIcons.js';
 import { picture, type StudioLabel } from './studioUiElements.js';
@@ -51,7 +52,47 @@ function withEntryAvatars(entries: readonly ProjectDetailsEntry[]): ProjectDetai
 	return entries.map(entry => ({ ...entry, avatarUrl: projectAvatarSource(entry.avatarUrl, entry.type) }));
 }
 
+/** A compact, keyboard-accessible Store upgrade action shared by both detail views. */
+export function storeUpgradeControl(t: StudioLabel, uri: string, install: () => Promise<unknown>) {
+	const action = $('span.studio-project-store-upgrade', { hidden: true });
+	const versionLabel = $('span.studio-project-store-upgrade-version');
+	const trigger = $('span.studio-project-store-upgrade-icon', { role: 'button', tabindex: 0 }, $('span.codicon.codicon-arrow-up', { 'aria-hidden': 'true' }));
+	action.append(versionLabel, trigger);
+	trigger.dataset.key = 'store-upgrade:' + uri;
+	let busy = false;
+	const activate = async () => {
+		if (busy || action.hidden) { return; }
+		busy = true;
+		trigger.setAttribute('aria-disabled', 'true');
+		trigger.setAttribute('aria-busy', 'true');
+		try { await install(); } catch { /* The host reports an installation failure. */ }
+		finally {
+			busy = false;
+			trigger.setAttribute('aria-disabled', 'false');
+			trigger.removeAttribute('aria-busy');
+		}
+	};
+	trigger.onclick = () => { void activate(); };
+	trigger.onkeydown = event => {
+		if (event.key !== 'Enter' && event.key !== ' ') { return; }
+		event.preventDefault();
+		if (!event.repeat) { void activate(); }
+	};
+	return {
+		element: action,
+		update(version?: string) {
+			action.hidden = !version;
+			if (!version) { return; }
+			versionLabel.textContent = version;
+			const label = t(`Upgrade to ${version}`, `升级到 ${version}`);
+			trigger.title = label;
+			trigger.setAttribute('aria-label', label);
+		},
+	};
+}
+
 interface ProjectDetailsOptions {
+	versionAction?: HTMLElement;
 	actions: readonly HTMLElement[];
 	secondaryActions?: HTMLElement;
 	openEntry?(entryId: string): void;
@@ -63,8 +104,16 @@ interface ProjectDetailsOptions {
 
 /** Native surfaces add window state and their own actions to the shared details view. */
 export function projectDetails(p: StudioProjectDetails, t: StudioLabel, options: ProjectDetailsOptions): HTMLElement {
-	return renderProjectDetails(document, { ...p, avatarUrl: projectAvatarSource(p.avatarUrl, p.projectType), entries: p.entries && withEntryAvatars(p.entries) },
+	const versionAction = p.version && options.versionAction;
+	const detail = renderProjectDetails(document, { ...p, version: versionAction ? undefined : p.version, avatarUrl: projectAvatarSource(p.avatarUrl, p.projectType), entries: p.entries && withEntryAvatars(p.entries) },
 		t, { ...options, fallbackIcon: glyph(p), showWindowStatus: true });
+	if (versionAction) {
+		const facts = detail.querySelector('.lp-detail-facts');
+		const row = $('div', undefined, $('dt', undefined, t('Project version', '项目版本')),
+			$('dd.studio-project-version-value', undefined, $('span', undefined, p.version!), versionAction));
+		facts?.insertBefore(row, facts.querySelector('.lp-detail-location')?.parentElement ?? null);
+	}
+	return detail;
 }
 
 export function projectEntryList(entries: readonly ProjectDetailsEntry[], t: StudioLabel): HTMLElement {

@@ -18,7 +18,7 @@ import { IProductService } from '../../../../platform/product/common/productServ
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { STEAMHARNESS_ICON_DATA_URI } from '../../../common/studioBranding.js';
 import { PublishedProjectLookup, type PublishedProjects } from '../../studioPublishedProjects.js';
-import { projectDetails, projectRuntimeDependencyReader, type StudioProjectDetails, type StudioRuntimeDependencyReader } from '../../studioProjectDetails.js';
+import { projectDetails, storeUpgradeControl, projectRuntimeDependencyReader, type StudioProjectDetails, type StudioRuntimeDependencyReader } from '../../studioProjectDetails.js';
 import { projectRuntimeDependencyView } from '../../studioProjectDetailsView.js';
 import { projectUsageBridge, projectUsageKey, StudioProjectUsage, type ProjectUsageBridge } from '../../studioProjectUsage.js';
 import './media/studioStart.css';
@@ -395,22 +395,15 @@ export class StudioStartView extends Disposable {
 			if (project.store?.canSubmitVersion) { action(t('Submit Version for Review', '提交版本审核'), 'package', 'studio.submitStoreProjectVersion'); }
 		}
 		const view = this.projectView(project);
-		const update = platform && project.version && project.storeUpdate;
-		const detail = projectDetails({ ...project, version: update ? undefined : project.version, kind: 'folder', path: folderPath, distribution,
+		const upgrade = platform && project.version && project.storeUpdate
+			? storeUpgradeControl(t, uri, () => this.commands.executeCommand('studio.upgradeStoreInstallation', { uri })) : undefined;
+		upgrade?.update(project.storeUpdate);
+		append(root, projectDetails({ ...project, kind: 'folder', path: folderPath, distribution,
 			listingStatus: storeDetails ? undefined : project.listingStatus, published: storeDetails ? undefined : project.published,
 			entries: entries.map(entry => ({ ...entry, type: entry.projectType, primary: entry.entryId === defaultEntry })),
 		}, t, { actions, currentWindow: true, usage: view.usage.element, runtimeDependencies: view.runtimeDependencies?.element,
-			secondaryActions: storeDetails,
-			openEntry: entryId => { void this.commands.executeCommand('studio.internalRunProjectEntry', { uri, entryId }).catch(() => undefined); } });
-		if (update) {
-			const upgrade = this.button(t(`Upgrade to ${update}`, `升级到 ${update}`), 'arrow-circle-up', 'studio.upgradeStoreInstallation', { uri }, 'studio-project-action lp-outline');
-			upgrade.dataset.key = `store-upgrade:${uri}`;
-			const row = $('div', undefined, $('dt', undefined, t('Project version', '项目版本')),
-				$('dd', undefined, $('span', undefined, project.version), ' ', upgrade));
-			const facts = detail.querySelector('.lp-detail-facts');
-			if (facts) { facts.insertBefore(row, facts.querySelector('.lp-detail-location')?.parentElement ?? null); }
-		}
-		append(root, detail);
+			secondaryActions: storeDetails, versionAction: upgrade?.element,
+			openEntry: entryId => { void this.commands.executeCommand('studio.internalRunProjectEntry', { uri, entryId }).catch(() => undefined); } }));
 	}
 
 	private renderStoreDetails(uri: string, store: StoreProjectDetails | undefined): HTMLElement {

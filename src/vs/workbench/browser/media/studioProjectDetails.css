@@ -5,6 +5,14 @@
 
 .monaco-workbench .lp-project-details .lp-detail-title[tabindex="-1"]:focus { outline: none; }
 .lp-detail-actions { --detail-action-size: 32px; }
+.lp-project-details .studio-project-version-value,
+.studio-project-store-upgrade { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.studio-project-store-upgrade[hidden] { display: none; }
+.studio-project-store-upgrade-version { color: var(--vscode-descriptionForeground); }
+.studio-project-store-upgrade-icon { display: inline-grid; place-items: center; flex: 0 0 24px; inline-size: 24px; block-size: 24px; border-radius: 4px; color: var(--vscode-button-foreground); background: var(--vscode-button-background); cursor: pointer; }
+.studio-project-store-upgrade-icon:hover { background: var(--vscode-button-hoverBackground); }
+.studio-project-store-upgrade-icon:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.studio-project-store-upgrade-icon[aria-disabled=true] { opacity: .65; cursor: default; }
 .lp-project-details .lp-detail-actions > .studio-project-action {
 	box-sizing: border-box; min-block-size: var(--detail-action-size); padding: 4px 10px; text-align: center;
 }

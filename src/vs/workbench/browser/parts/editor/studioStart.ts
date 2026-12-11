@@ -43,6 +43,7 @@ interface StoreProjectDetails {
 }
 
 interface StudioOverviewProject {
+	storeUpdate?: string;
 	storeImported?: boolean;
 	listingStatus?: StudioProjectDetails['listingStatus'];
 	published?: boolean;
@@ -392,16 +393,24 @@ export class StudioStartView extends Disposable {
 		if (platform && distribution === 'source') {
 			if (project.store?.status === 'notApplied') { action(t('Request Store Publication', '申请发布项目'), 'cloud-upload', 'studio.publishProjectToStore'); }
 			if (project.store?.canSubmitVersion) { action(t('Submit Version for Review', '提交版本审核'), 'package', 'studio.submitStoreProjectVersion'); }
-		} else if (platform && project.storeImported) {
-			action(t('Upgrade Store Installation', '升级商店项目'), 'arrow-circle-up', 'studio.upgradeStoreInstallation');
 		}
 		const view = this.projectView(project);
-		append(root, projectDetails({ ...project, kind: 'folder', path: folderPath, distribution,
+		const update = platform && project.version && project.storeUpdate;
+		const detail = projectDetails({ ...project, version: update ? undefined : project.version, kind: 'folder', path: folderPath, distribution,
 			listingStatus: storeDetails ? undefined : project.listingStatus, published: storeDetails ? undefined : project.published,
 			entries: entries.map(entry => ({ ...entry, type: entry.projectType, primary: entry.entryId === defaultEntry })),
 		}, t, { actions, currentWindow: true, usage: view.usage.element, runtimeDependencies: view.runtimeDependencies?.element,
 			secondaryActions: storeDetails,
-			openEntry: entryId => { void this.commands.executeCommand('studio.internalRunProjectEntry', { uri, entryId }).catch(() => undefined); } }));
+			openEntry: entryId => { void this.commands.executeCommand('studio.internalRunProjectEntry', { uri, entryId }).catch(() => undefined); } });
+		if (update) {
+			const upgrade = this.button(t(`Upgrade to ${update}`, `升级到 ${update}`), 'arrow-circle-up', 'studio.upgradeStoreInstallation', { uri }, 'studio-project-action lp-outline');
+			upgrade.dataset.key = `store-upgrade:${uri}`;
+			const row = $('div', undefined, $('dt', undefined, t('Project version', '项目版本')),
+				$('dd', undefined, $('span', undefined, project.version), ' ', upgrade));
+			const facts = detail.querySelector('.lp-detail-facts');
+			if (facts) { facts.insertBefore(row, facts.querySelector('.lp-detail-location')?.parentElement ?? null); }
+		}
+		append(root, detail);
 	}
 
 	private renderStoreDetails(uri: string, store: StoreProjectDetails | undefined): HTMLElement {

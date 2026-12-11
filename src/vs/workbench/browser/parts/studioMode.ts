@@ -264,8 +264,8 @@ export class StudioModeLoading extends Disposable {
 		this.element = append(parent, $('.studio-mode-loading', { role: 'status', 'aria-live': 'polite' }));
 		this.element.hidden = true;
 		append(this.element, $('.studio-mode-loading-drag', { 'aria-hidden': 'true' }));
-		this.indicator = append(this.element, $('span.codicon.codicon-loading.codicon-modifier-spin', { 'aria-hidden': 'true' }));
-		this.label = append(this.element, $('span'));
+		this.indicator = append(this.element, $('span.studio-mode-loading-spinner', { 'aria-hidden': 'true' }));
+		this.label = append(this.element, $('span.studio-mode-loading-label'));
 		this.action = append(this.element, $<HTMLButtonElement>('button.studio-release-recovery', { type: 'button' }));
 		this.action.hidden = true;
 		this._register(addDisposableListener(this.action, 'click', recover));
@@ -276,7 +276,7 @@ export class StudioModeLoading extends Disposable {
 	}
 
 	show(issue?: StudioModeState['releaseIssue']): void {
-		this.indicator.className = issue && !issue.installing ? 'codicon codicon-info' : 'codicon codicon-loading codicon-modifier-spin';
+		this.indicator.className = issue && !issue.installing ? 'codicon codicon-info' : 'studio-mode-loading-spinner';
 		this.label.textContent = issue?.message ?? studioModeState.state.labels.loading ?? 'Loading project...';
 		this.action.textContent = issue?.action ?? '';
 		this.action.hidden = !issue?.action;

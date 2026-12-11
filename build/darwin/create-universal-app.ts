@@ -7,8 +7,7 @@ import path from 'path';
 import fs from 'fs';
 import minimatch from 'minimatch';
 import { makeUniversalApp } from 'vscode-universal-bundler';
-
-const root = path.dirname(path.dirname(import.meta.dirname));
+import { product } from '../lib/product.ts';
 
 const nodeModulesBases = [
 	path.join('Contents', 'Resources', 'app', 'node_modules'),
@@ -41,7 +40,6 @@ async function main(buildDir?: string) {
 		throw new Error('Build dir not provided');
 	}
 
-	const product = JSON.parse(fs.readFileSync(path.join(root, 'product.json'), 'utf8'));
 	const appName = product.nameLong + '.app';
 	const x64AppPath = path.join(buildDir, 'VSCode-darwin-x64', appName);
 	const arm64AppPath = path.join(buildDir, 'VSCode-darwin-arm64', appName);

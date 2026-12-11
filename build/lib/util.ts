@@ -16,8 +16,7 @@ import { pathToFileURL } from 'url';
 import ternaryStream from 'ternary-stream';
 import type { Transform } from 'stream';
 import * as tar from 'tar';
-
-const root = path.dirname(path.dirname(import.meta.dirname));
+import { product } from './product.ts';
 
 export interface ICancellationToken {
 	isCancellationRequested(): boolean;
@@ -374,8 +373,7 @@ export function streamToPromise(stream: NodeJS.ReadWriteStream): Promise<void> {
 }
 
 export function getVersionedResourcesFolder(platform: string, commit: string): string {
-	const productJson = JSON.parse(fs.readFileSync(path.join(root, 'product.json'), 'utf8'));
-	const useVersionedUpdate = platform === 'win32' && productJson.win32VersionedUpdate;
+	const useVersionedUpdate = platform === 'win32' && product.win32VersionedUpdate;
 	return useVersionedUpdate ? commit.substring(0, 10) : '';
 }
 

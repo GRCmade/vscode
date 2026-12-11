@@ -11,6 +11,7 @@ import { filter, jsonEditor } from './gulp/facade.ts';
 import * as util from './util.ts';
 import { getElectronVersion } from './electronVersion.ts';
 import { getVersion } from './getVersion.ts';
+import { product } from './product.ts';
 import { downloadFeedPackage } from './azureFeed.ts';
 import electron from '@vscode/gulp-electron';
 
@@ -29,9 +30,8 @@ function isDocumentSuffix(str?: string): str is DarwinDocumentSuffix {
 }
 
 const root = path.dirname(path.dirname(import.meta.dirname));
-const product = JSON.parse(fs.readFileSync(path.join(root, 'product.json'), 'utf8'));
 const commit = getVersion(root);
-const useVersionedUpdate = process.platform === 'win32' && (product as typeof product & { win32VersionedUpdate?: boolean })?.win32VersionedUpdate;
+const useVersionedUpdate = process.platform === 'win32' && product.win32VersionedUpdate;
 const versionedResourcesFolder = useVersionedUpdate ? commit!.substring(0, 10) : '';
 
 function createTemplate(input: string): (params: Record<string, string>) => string {
@@ -235,7 +235,7 @@ export const config = {
 		urlSchemes: [product.urlProtocol]
 	}],
 	darwinForceDarkModeSupport: true,
-	darwinCredits: darwinCreditsTemplate ? Buffer.from(darwinCreditsTemplate({ commit: commit, date: new Date().toISOString() })) : undefined,
+	darwinCredits: darwinCreditsTemplate ? Buffer.from(darwinCreditsTemplate({ commit: commit ?? '', date: new Date().toISOString() })) : undefined,
 	linuxExecutableName: product.applicationName,
 	winIcon: 'resources/win32/code.ico',
 	token: process.env['GITHUB_TOKEN'],

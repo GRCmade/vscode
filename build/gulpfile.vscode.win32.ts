@@ -10,7 +10,7 @@ import * as path from 'path';
 import rcedit from 'rcedit';
 import vfs from 'vinyl-fs';
 import pkg from '../package.json' with { type: 'json' };
-import product from '../product.json' with { type: 'json' };
+import { product } from './lib/product.ts';
 import { getVersion } from './lib/getVersion.ts';
 import * as task from './lib/gulp/task.ts';
 import * as util from './lib/util.ts';

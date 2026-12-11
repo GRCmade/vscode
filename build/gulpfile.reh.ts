@@ -11,7 +11,7 @@ import { getVersion } from './lib/getVersion.ts';
 import * as task from './lib/gulp/task.ts';
 import { inlineMeta } from './lib/inlineMeta.ts';
 import { computeNLSMetadataHash } from './lib/nlsMetadata.ts';
-import product from '../product.json' with { type: 'json' };
+import { product } from './lib/product.ts';
 import { getProductionDependencies } from './lib/dependencies.ts';
 import { readISODate, writeISODate } from './lib/date.ts';
 import vfs from 'vinyl-fs';
@@ -294,7 +294,7 @@ function packageTask(type: string, platform: string, arch: string, sourceFolderN
 				return !isUIExtension(manifest);
 			}).map((extensionPath) => path.basename(path.dirname(extensionPath)))
 			.filter(name => name !== 'vscode-api-tests' && name !== 'vscode-test-resolver'); // Do not ship the test extensions
-		const builtInExtensions: Array<{ name: string; platforms?: string[]; clientOnly?: boolean }> = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'product.json'), 'utf8')).builtInExtensions;
+		const builtInExtensions: Array<{ name: string; platforms?: string[]; clientOnly?: boolean }> = product.builtInExtensions;
 		const marketplaceExtensions = builtInExtensions
 			.filter(entry => !entry.platforms || new Set(entry.platforms).has(platform))
 			.filter(entry => !entry.clientOnly)
@@ -326,7 +326,8 @@ function packageTask(type: string, platform: string, arch: string, sourceFolderN
 
 		let productJsonContents = '';
 		const productJsonStream = gulp.src(['product.json'], { base: '.' })
-			.pipe(jsonEditor((json: Record<string, unknown>) => {
+			.pipe(jsonEditor(() => {
+				const json: Record<string, unknown> = { ...product };
 				json.commit = commit;
 				json.nlsMetadataHash = computeNLSMetadataHash(path.join(REPO_ROOT, sourceFolderName), commit);
 				json.date = readISODate(sourceFolderName);

@@ -6,7 +6,7 @@ import fs from 'fs';
 import debug from 'debug';
 import path from 'path';
 import { downloadArtifact } from '@electron/get';
-import productJson from '../../product.json' with { type: 'json' };
+import { product as productJson } from '../lib/product.ts';
 
 interface ProductConfiguration {
 	quality?: string;

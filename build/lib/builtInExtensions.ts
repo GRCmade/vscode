@@ -15,12 +15,13 @@ import { getCurrentExtensionTarget, getPlatformSpecificAssetName } from './exten
 import fancyLog from 'fancy-log';
 import ansiColors from 'ansi-colors';
 import { Stream } from 'stream';
+import { product as productjson } from './product.ts';
 
 export interface IExtensionDefinition {
 	name: string;
 	version: string;
 	sha256: string;
-	repo: string;
+	repo?: string;
 	platforms?: string[];
 	vsix?: string;
 	/** License to include with an otherwise unmodified third-party payload that omits it. */
@@ -33,7 +34,7 @@ export interface IExtensionDefinition {
 	 * The matching release asset is resolved by convention as `<name>-<osAlias>-<arch>.vsix`.
 	 */
 	platformSpecific?: { [target: string]: string };
-	metadata: {
+	metadata?: {
 		id: string;
 		publisherId: {
 			publisherId: string;
@@ -46,9 +47,8 @@ export interface IExtensionDefinition {
 }
 
 const root = path.dirname(path.dirname(import.meta.dirname));
-const productjson = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../product.json'), 'utf8'));
-const builtInExtensions = productjson.builtInExtensions as IExtensionDefinition[] || [];
-const webBuiltInExtensions = productjson.webBuiltInExtensions as IExtensionDefinition[] || [];
+const builtInExtensions = productjson.builtInExtensions ?? [];
+const webBuiltInExtensions = productjson.webBuiltInExtensions ?? [];
 const controlFilePath = path.join(os.homedir(), '.vscode-oss-dev', 'extensions', 'control.json');
 const ENABLE_LOGGING = !process.env['VSCODE_BUILD_BUILTIN_EXTENSIONS_SILENCE_PLEASE'];
 

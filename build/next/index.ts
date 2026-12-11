@@ -14,7 +14,7 @@ import { rewriteSourceMappingURL } from './source-map-url.ts';
 import { getVersion } from '../lib/getVersion.ts';
 import { getGitCommitDate } from '../lib/date.ts';
 import { getBootstrapEntryPointsForTarget, type BuildTarget } from '../lib/esbuild.ts';
-import product from '../../product.json' with { type: 'json' };
+import { product } from '../lib/product.ts';
 import packageJson from '../../package.json' with { type: 'json' };
 import { isWebExtension, type IScannedBuiltinExtension } from '../lib/extensions.ts';
 import { runBuildFast } from './build-fast.ts';

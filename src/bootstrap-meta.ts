@@ -11,6 +11,15 @@ const require = createRequire(import.meta.url);
 let productObj: Partial<IProductConfiguration> & { BUILD_INSERT_PRODUCT_CONFIGURATION?: string } = { BUILD_INSERT_PRODUCT_CONFIGURATION: 'BUILD_INSERT_PRODUCT_CONFIGURATION' }; // DO NOT MODIFY, PATCHED DURING BUILD
 if (productObj['BUILD_INSERT_PRODUCT_CONFIGURATION']) {
 	productObj = require('../product.json'); // Running out of sources
+	if (process.env['VSCODE_DEV']) {
+		try {
+			productObj = require('../.build/studio/product.json');
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== 'MODULE_NOT_FOUND') {
+				throw error;
+			}
+		}
+	}
 }
 
 let pkgObj = { BUILD_INSERT_PACKAGE_CONFIGURATION: 'BUILD_INSERT_PACKAGE_CONFIGURATION' }; // DO NOT MODIFY, PATCHED DURING BUILD

@@ -6,9 +6,9 @@
 import fs from 'fs';
 import path from 'path';
 import { spawn } from '@malept/cross-spawn-promise';
+import { product } from '../lib/product.ts';
 
 const root = path.dirname(path.dirname(import.meta.dirname));
-const product = JSON.parse(fs.readFileSync(path.join(root, 'product.json'), 'utf8'));
 
 const DMGBUILD_REPO = 'https://github.com/dmgbuild/dmgbuild.git';
 const DMGBUILD_COMMIT = '75c8a6c7835c5b73dfd4510d92a8f357f93a5fbf';

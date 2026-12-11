@@ -10,11 +10,11 @@ fi
 pushd $ROOT
 
 if [[ "$OSTYPE" == "darwin"* ]]; then
-	NAME=`node -p "require('./product.json').nameLong"`
-	EXE_NAME=`node -p "require('./product.json').nameShort"`
+	NAME=`node -p "require('./build/lib/product.ts').product.nameLong"`
+	EXE_NAME=`node -p "require('./build/lib/product.ts').product.nameShort"`
 	CODE="$ROOT/.build/electron/$NAME.app/Contents/MacOS/$EXE_NAME"
 else
-	NAME=`node -p "require('./product.json').applicationName"`
+	NAME=`node -p "require('./build/lib/product.ts').product.applicationName"`
 	CODE="$ROOT/.build/electron/$NAME"
 fi
 

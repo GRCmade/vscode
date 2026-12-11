@@ -10,7 +10,7 @@ import * as util from './lib/util.ts';
 import { getVersion } from './lib/getVersion.ts';
 import * as task from './lib/gulp/task.ts';
 import { writeISODate } from './lib/date.ts';
-import product from '../product.json' with { type: 'json' };
+import { product } from './lib/product.ts';
 import { getProductionDependencies } from './lib/dependencies.ts';
 import vfs from 'vinyl-fs';
 import packageJson from '../package.json' with { type: 'json' };

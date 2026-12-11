@@ -825,7 +825,8 @@ export class ChatTeardownContribution extends Disposable implements IWorkbenchCo
 				return;
 			}
 
-			this.handleChatDisabled(true);
+			// Extension defaults can arrive while the project sidebar is still registering its views.
+			this.handleChatDisabled(e.source !== ConfigurationTarget.DEFAULT);
 		}));
 
 		// Extension installation

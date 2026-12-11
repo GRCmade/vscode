@@ -85,7 +85,9 @@ CommandsRegistry.registerCommand('studio.internalSyncSidebarTabs', (accessor, ta
 	void layout.whenRestored.then(async () => {
 		if (!layout.isVisible(Parts.AUXILIARYBAR_PART)) { return; }
 		const active = panes.getActivePaneComposite(location)?.getId();
-		const restore = active ?? (registered.has(lastActive) ? lastActive : 'studio-assistant');
+		// A disabled Chat container can still be selected even though it has no views.
+		const selected = active && viewsService.isViewContainerActive(active) ? active : undefined;
+		const restore = selected ?? (registered.has(lastActive) ? lastActive : 'studio-assistant');
 		const viewId = registered.get(restore)?.tab.viewId;
 		if (viewId && !viewsService.isViewVisible(viewId)) {
 			await viewsService.openView(viewId, false);

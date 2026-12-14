@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { localize } from '../../../nls.js';
+import { studioLocaleStrings } from '../../services/localization/common/studioLocaleStrings.js';
 import { isStudioSidebarTab } from '../../common/studioSidebar.js';
 import { Action, IAction, Separator } from '../../../base/common/actions.js';
 import { $, addDisposableListener, append, clearNode, EventHelper, EventType, getDomNodePagePosition, hide, show } from '../../../base/browser/dom.js';
@@ -151,6 +152,7 @@ export interface ICompositeBarActionViewItemOptions extends IActionViewItemOptio
 	readonly hoverOptions: IActivityHoverOptions;
 	readonly hasPopup?: boolean;
 	readonly compact?: boolean;
+	readonly studioActivityLabels?: boolean;
 }
 
 export class CompositeBarActionViewItem extends BaseActionViewItem {
@@ -400,6 +402,20 @@ export class CompositeBarActionViewItem extends BaseActionViewItem {
 
 		if (!this.options.icon) {
 			this.label.textContent = this.action.label;
+		} else if (this.options.studioActivityLabels) {
+			let label: string;
+			switch (this.action.id) {
+				case 'workbench.view.explorer': label = studioLocaleStrings.files; break;
+				case 'workbench.view.search': label = studioLocaleStrings.search; break;
+				case 'workbench.view.scm': label = studioLocaleStrings.changes; break;
+				case 'workbench.view.debug': label = studioLocaleStrings.run; break;
+				case 'workbench.view.extensions': label = studioLocaleStrings.extensions; break;
+				case 'studio-info': label = studioLocaleStrings.project; break;
+				default: label = this.action.label;
+			}
+			this.container.dataset.studioLabel = label;
+			const caption = this.container.querySelector('.studio-activity-label') ?? append(this.container, $('span.studio-activity-label', { 'aria-hidden': 'true' }));
+			caption.textContent = label;
 		}
 	}
 

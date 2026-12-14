@@ -7,6 +7,14 @@ import { language } from '../../../../base/common/platform.js';
 import { localize } from '../../../../nls.js';
 
 const defaults = {
+	filesCommands: localize('studio.filesCommands', "Files and Commands"),
+	sidebar: localize('studio.sidebar', "Toggle Side Bar"),
+	files: localize('studio.files', "Files"),
+	search: localize('studio.search', "Search"),
+	changes: localize('studio.changes', "Changes"),
+	run: localize('studio.run', "Run"),
+	extensions: localize('studio.extensions', "Extensions"),
+	project: localize('studio.project', "Project"),
 	loadingProject: localize('studio.release.loading', "Loading project..."),
 	showTools: localize('studio.release.showTools', "Show Tools"),
 	hideTools: localize('studio.release.hideTools', "Hide Tools"),
@@ -21,6 +29,14 @@ const defaults = {
 
 // Studio-specific messages are not included in upstream language packs.
 const chinese: typeof defaults = {
+	filesCommands: '文件与命令',
+	sidebar: '切换侧栏',
+	files: '文件',
+	search: '搜索',
+	changes: '变更',
+	run: '运行',
+	extensions: '扩展',
+	project: '项目',
 	loadingProject: "正在加载项目…",
 	showTools: "显示工具区",
 	hideTools: "隐藏工具区",

@@ -256,8 +256,7 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 		const wcoEnabled = isWeb && isWCOEnabled();
 		let value = this.isCommandCenterVisible || wcoEnabled ? DEFAULT_CUSTOM_TITLEBAR_HEIGHT : 30;
 		if (this.hasStudioModeSwitcher) {
-			// Leave a 6px inset above and below the 32px mode control.
-			value = Math.max(value, 44);
+			value = Math.max(value, 52);
 		}
 		if (wcoEnabled) {
 			value = Math.max(value, getWCOTitlebarAreaRect(getWindow(this.element))?.height ?? 0);
@@ -312,6 +311,7 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 	protected appIcon: HTMLElement | undefined;
 	private appIconBadge: HTMLElement | undefined;
 	protected menubar?: HTMLElement;
+	private studioMenuHost?: HTMLElement;
 	private lastLayoutDimensions: Dimension | undefined;
 
 	private actionToolBar!: WorkbenchToolBar;
@@ -425,7 +425,10 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 		// Custom menu bar (disabled if auxiliary)
 		if (!this.isAuxiliary && !hasNativeMenu(this.configurationService, this.titleBarStyle) && (!isMacintosh || isWeb)) {
 			if (event.affectsConfiguration(MenuSettings.MenuBarVisibility)) {
-				if (this.currentMenubarVisibility === 'compact') {
+				if (this.studioMenuHost) {
+					this.uninstallMenubar();
+					this.installMenubar();
+				} else if (this.currentMenubarVisibility === 'compact') {
 					this.uninstallMenubar();
 				} else {
 					this.installMenubar();
@@ -480,7 +483,8 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 		const customMenubar = this.instantiationService.createInstance(CustomMenubarControl);
 		this.customMenubar.value = customMenubar;
 
-		this.menubar = append(this.leftContent, $('div.menubar'));
+		const compactHost = this.currentMenubarVisibility === 'compact' ? this.studioMenuHost : undefined;
+		this.menubar = append(compactHost ?? this.leftContent, $('div.menubar'));
 		this.menubar.setAttribute('role', 'menubar');
 
 		this.customMenubarDisposables.add(customMenubar.onVisibilityChange(e => this.onMenubarVisibilityChanged(e)));
@@ -527,7 +531,12 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 		this.centerContent = append(this.rootContainer, $('.titlebar-center'));
 		this.rightContent = append(this.rootContainer, $('.titlebar-right'));
 		if (this.hasStudioModeSwitcher) {
-			this._register(this.instantiationService.createInstance(StudioModeSwitcher, this.leftContent, this.rightContent));
+			const switcher = this._register(this.instantiationService.createInstance(StudioModeSwitcher, this.leftContent, this.rightContent));
+			this.studioMenuHost = switcher.menuHost;
+			append(this.leftContent, $('.studio-editor-strip-slot', { 'aria-hidden': 'true' }));
+			const updateProject = () => switcher.setWorkspaceName(this.windowTitle.workspaceName);
+			this._register(this.windowTitle.onDidChange(updateProject));
+			updateProject();
 			this._register(studioModeState.onDidChangeState(() => this.reportTitlebarContentChange.schedule()));
 		}
 
@@ -545,7 +554,7 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 			!this.isAuxiliary &&
 			!hasNativeMenu(this.configurationService, this.titleBarStyle) &&
 			(!isMacintosh || isWeb) &&
-			this.currentMenubarVisibility !== 'compact'
+			(this.currentMenubarVisibility !== 'compact' || this.studioMenuHost)
 		) {
 			this.installMenubar();
 		}
@@ -825,7 +834,7 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 				fillInActionBarActions(
 					this.layoutToolbarMenu.getActions(),
 					actions,
-					(group) => group === 'navigation'
+					(group) => group === 'navigation' || (this.hasStudioModeSwitcher && !this.isStudioTitlebarNarrow && group === '1_workbench_layout')
 				);
 			}
 

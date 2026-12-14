@@ -47,7 +47,7 @@ export class StudioSteamWorkspace extends Disposable {
 	private readonly split: SplitView;
 	private readonly sidebarHost: HTMLElement;
 	private readonly sidebar = this._register(new MutableDisposable<IEmbeddedSideBar>());
-	private sidebarRequested = true;
+	private sidebarRequested: boolean | undefined;
 	private sidebarOpened = false;
 	private sidebarWidth: number;
 	private readonly refresh = this._register(new RunOnceScheduler(() => this.syncEditors(), 0));
@@ -207,7 +207,7 @@ export class StudioSteamWorkspace extends Disposable {
 			}
 		}
 		this.enabled = true;
-		this.sidebarRequested = true;
+		this.sidebarRequested = undefined;
 		this.sidebarOpened = false;
 		this.sidebar.value = this.layout.createEmbeddedSideBar(this.sidebarHost, visible => {
 			this.sidebarRequested = visible;
@@ -495,12 +495,15 @@ export class StudioSteamWorkspace extends Disposable {
 		this.empty.hidden = !visible || hasInput;
 		this.surface.parentElement?.classList.toggle('studio-steam-editor-active', visible);
 		for (const [id, { part, host }] of this.parts) { host.hidden = !visible || id !== category || !hasInput; part.setVisible(!host.hidden); }
-		this.sidebar.value?.setVisible(visible && code && this.sidebarRequested);
-		if (visible && code && this.sidebarRequested && !this.sidebarOpened) {
+		// At the default one-third tool width, leave enough room to read the file.
+		// An explicit Explorer request always wins over the automatic breakpoint.
+		const showFiles = visible && code && (this.sidebarRequested ?? this.surface.clientWidth >= 560);
+		this.sidebar.value?.setVisible(showFiles);
+		if (showFiles && !this.sidebarOpened) {
 			this.sidebarOpened = true;
 			void this.views.openViewContainer('workbench.view.explorer', false).catch(onUnexpectedError);
 		}
-		this.split.setViewVisible(1, visible && code && this.sidebarRequested);
+		this.split.setViewVisible(1, showFiles);
 		if (visible) {
 			const title = this.surface.parentElement?.querySelector(':scope > .title');
 			if (title) { this.surface.style.top = `${title.getBoundingClientRect().height}px`; }

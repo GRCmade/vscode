@@ -23,9 +23,16 @@ import { IStorageService, StorageScope } from '../../../platform/storage/common/
 import { studioBotIcon } from '../../common/studioProjectIcons.js';
 import { studioLocaleStrings } from '../../services/localization/common/studioLocaleStrings.js';
 import { icon as studioIcon } from '../studioUiElements.js';
+import { IKeybindingService } from '../../../platform/keybinding/common/keybinding.js';
 
 /** Space reserved by the embedded project for the retained native workbench controls. */
-export const studioWindowChrome = { active: false, projectUri: undefined as string | undefined, height: 52, left: 0, right: 0, revision: 0 };
+export const studioWindowChrome = { active: false, projectUri: undefined as string | undefined, height: 52, railHeight: 0, left: 0, right: 0, revision: 0 };
+const projectMenuWidth = new Emitter<number | undefined>();
+CommandsRegistry.registerCommand('studio.internalProjectMenuWidth', (_accessor, uri: string, width?: number) => {
+	if (studioWindowChrome.active && uri === studioWindowChrome.projectUri && (width === undefined || Number.isInteger(width) && (width === 0 || (width >= 200 && width <= 320)))) {
+		projectMenuWidth.fire(width);
+	}
+});
 CommandsRegistry.registerCommand('studio.internalGetWindowChrome', () => ({ ...studioWindowChrome }));
 CommandsRegistry.registerCommand('studio.internalIsReleaseWindow', () => !!studioModeState.state.releaseOnly);
 
@@ -121,58 +128,126 @@ CommandsRegistry.registerCommand('studio.internalUpdateModeState', (_accessor, s
 
 /** Title bar controls share the native window-control spacing and drag exclusion. */
 export class StudioModeSwitcher extends Disposable {
+	readonly menuHost: HTMLElement;
+	private workspaceName = '';
+	private readonly updateCaption: () => void;
+
+	setWorkspaceName(name: string): void {
+		this.workspaceName = name;
+		this.updateCaption();
+	}
+
 	constructor(left: HTMLElement, right: HTMLElement,
 		@ICommandService private readonly commands: ICommandService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IWorkbenchLayoutService layout: IWorkbenchLayoutService,
 		@IHoverService hoverService: IHoverService,
+		@IKeybindingService keys: IKeybindingService,
 	) {
 		super();
 		// Reserve title-bar space while the actual control stays in one live overlay.
 		const slot = append(left, $('.studio-mode-slot', { 'aria-hidden': 'true' }));
 		const dock = append(layout.mainContainer, $('.studio-steam-window-chrome'));
+		layout.mainContainer.classList.add('studio-project-window');
+		const caption = append(dock, $('.studio-project-caption'));
+		this.menuHost = append(caption, $('.studio-project-menu'));
+		const name = append(caption, $('button.studio-project-name', { type: 'button' }));
+		const text = append(name, $('span'));
+		append(name, studioIcon('chevron-down'));
+		const sidebar = append(caption, $('button.studio-sidebar-toggle', { type: 'button', 'aria-label': studioLocaleStrings.sidebar }));
+		const sidebarIcon = append(sidebar, studioIcon('layout-sidebar-left'));
 		const element = append(dock, $('.studio-mode-switcher', { role: 'group' }));
+		const ide = append(element, $('button.studio-mode-ide', { type: 'button' })) as HTMLButtonElement;
 		const mode = append(element, $('button.studio-mode-toggle', { type: 'button' })) as HTMLButtonElement;
-		append(mode, $('span.studio-mode-label.studio-mode-label-ide', { 'aria-hidden': 'true' }, 'IDE'));
-		append(mode, $('span.studio-mode-label.studio-mode-label-steam', { 'aria-hidden': 'true' }, 'Steam'));
-		const thumb = append(mode, $('span.studio-mode-thumb', { 'aria-hidden': 'true' }));
-		append(thumb, $('span.codicon.codicon-code'));
+		ide.append(studioIcon('code'), $('span', undefined, 'IDE'));
+		mode.append(studioIcon('play'), $('span', undefined, 'Steam'));
+		const search = append(dock, $('button.studio-project-search', { type: 'button', 'aria-label': studioLocaleStrings.filesCommands }));
+		search.append(studioIcon('search'), $('span', undefined, studioLocaleStrings.filesCommands));
+		const key = append(search, $('kbd'));
+		const updateKey = () => { key.textContent = keys.lookupKeybinding('workbench.action.quickOpen')?.getLabel() ?? ''; };
+		this._register(keys.onDidUpdateKeybindings(updateKey));
+		updateKey();
+		const hover = (target: HTMLElement, value = '') => this._register(hoverService.setupManagedHover(getDefaultHoverDelegate('mouse'), target, value));
+		const nameHover = hover(name);
+		hover(search, studioLocaleStrings.filesCommands);
+		hover(sidebar, studioLocaleStrings.sidebar);
+		const ideHover = hover(ide);
+		this.updateCaption = () => {
+			const title = studioModeState.state.project?.name || this.workspaceName || 'SteamHarness';
+			if (text.textContent !== title) { text.textContent = title; nameHover.update(title); }
+		};
 		const identity = append(element, $('span.studio-release-project', { hidden: true }));
 		const logo = append(identity, $('img.studio-release-project-logo', { alt: '' })) as HTMLImageElement;
 		const projectName = append(identity, $('span.studio-release-project-name'));
-		const modeHover = this._register(hoverService.setupManagedHover(getDefaultHoverDelegate('mouse'), mode, ''));
+		const modeHover = hover(mode);
 		const toggle = append(right, $('button.studio-steam-toggle-tools', { type: 'button', 'aria-controls': Parts.AUXILIARYBAR_PART })) as HTMLButtonElement;
 		const toggleIcon = append(toggle, $('span.codicon', { 'aria-hidden': 'true' }));
 		const toggleHover = this._register(hoverService.setupManagedHover(getDefaultHoverDelegate('mouse'), toggle, ''));
 		const toolsDock = append(layout.mainContainer, $('.studio-steam-tools-chrome'));
+		const files = append(toolsDock, $('button.studio-steam-toggle-files', { type: 'button', 'aria-label': studioLocaleStrings.files }));
+		append(files, studioIcon('files'));
+		hover(files, studioLocaleStrings.files);
+		const updateFiles = () => {
+			files.hidden = !studioModeState.steam || studioSteamWorkspaceState.tool !== 'editor' || !isStudioSteamToolAvailable('editor') || !layout.isVisible(Parts.AUXILIARYBAR_PART);
+			files.setAttribute('aria-pressed', String(layout.isVisible(Parts.SIDEBAR_PART)));
+		};
+		this._register(studioSteamWorkspaceState.onDidChange(updateFiles));
+		this._register(addDisposableListener(files, 'click', () => {
+			void this.commands.executeCommand('workbench.action.toggleSidebarVisibility').catch(error => this.notifications.error(error));
+		}));
 		toolsDock.hidden = true;
-		let lastChrome = '', timer: number | undefined;
+		let lastChrome = '', timer: number | undefined, menuWidth: number | undefined;
+		let observedRail: HTMLElement | undefined;
 		const positionMode = () => {
 			const active = studioModeState.steam;
+			const win = getWindow(dock);
+			const rail = !active && layout.isVisible(Parts.SIDEBAR_PART) ? layout.getContainer(win, Parts.SIDEBAR_PART)?.querySelector<HTMLElement>(':scope > .studio-project-header > .studio-rail-slot') ?? undefined : undefined;
+			if (rail !== observedRail) {
+				if (observedRail) { observer.unobserve(observedRail); }
+				if (rail) { observer.observe(rail); }
+				observedRail = rail;
+			}
+			const railRect = rail?.getBoundingClientRect();
+			const expanded = !studioModeState.state.releaseOnly && (active ? !!menuWidth : !!railRect?.width && railRect.height > 0);
+			dock.classList.toggle('studio-rail-open', expanded);
+			slot.classList.toggle('studio-rail-open', expanded);
+			sidebar.hidden = active;
+			sidebar.setAttribute('aria-expanded', String(layout.isVisible(Parts.SIDEBAR_PART)));
+			sidebarIcon.className = `codicon codicon-layout-sidebar-left${layout.isVisible(Parts.SIDEBAR_PART) ? '' : '-off'}`;
 			dock.classList.toggle('studio-mode-in-ide', !active);
 			if (active) {
 				dock.hidden = false;
 				dock.style.left = dock.style.top = '0px';
-				dock.style.height = `${studioWindowChrome.height}px`;
+				dock.style.height = `${expanded ? studioWindowChrome.railHeight : studioWindowChrome.height}px`;
+				// Old projects reserve one title row and cannot report whether their 248px menu is open.
+				dock.style.width = expanded && menuWidth ? `${menuWidth - 1}px` : menuWidth === undefined ? 'min(244px, 55vw)' : '';
+				const rightInset = toolsDock.parentElement === layout.mainContainer ? toolsDock.offsetWidth : 0;
+				const projectWidth = layout.getContainer(win, Parts.EDITOR_PART)?.clientWidth || layout.mainContainer.clientWidth;
+				dock.style.maxWidth = `${Math.max(0, projectWidth - rightInset - 8)}px`;
 				dock.style.zoom = '';
 			} else {
+				const parent = layout.mainContainer.getBoundingClientRect();
+				const bar = left.parentElement!;
+				const scale = bar.getBoundingClientRect().width / bar.offsetWidth || 1;
+				const inset = left.getBoundingClientRect().left - parent.left;
+				slot.style.width = expanded && railRect ? `${Math.max(0, (railRect.right - parent.left - inset) / scale)}px` : '';
 				const rect = slot.getBoundingClientRect();
-				// An IDE without a title bar has no anchor for the floating switcher.
 				dock.hidden = !rect.width || !rect.height;
 				if (dock.hidden) { return; }
-				const parent = layout.mainContainer.getBoundingClientRect();
-				const scale = rect.width / slot.offsetWidth;
-				dock.style.zoom = String(scale);
-				dock.style.left = `${(rect.left - parent.left) / scale}px`;
-				dock.style.top = `${(rect.top - parent.top) / scale}px`;
-				dock.style.height = `${rect.height / scale}px`;
+				dock.style.zoom = '';
+				dock.style.maxWidth = '';
+				dock.style.left = `${(expanded && railRect ? railRect.left : rect.left) - parent.left}px`;
+				dock.style.top = `${rect.top - parent.top}px`;
+				dock.style.width = `${expanded && railRect ? railRect.width : rect.width}px`;
+				dock.style.height = `${expanded && railRect ? railRect.bottom - rect.top : rect.height}px`;
+				dock.style.setProperty('--studio-caption-height', `${rect.height}px`);
 			}
 		};
 		const publishChrome = () => {
+			studioWindowChrome.railHeight = studioModeState.steam && !studioModeState.state.releaseOnly ? 152 : 0;
 			positionMode();
 			studioWindowChrome.active = studioModeState.steam;
 			studioWindowChrome.left = dock.offsetWidth;
-			slot.style.width = studioModeState.state.releaseOnly ? `${element.offsetWidth}px` : '';
 			studioWindowChrome.right = studioWindowChrome.active && toolsDock.parentElement === layout.mainContainer ? toolsDock.offsetWidth : 0;
 			const { revision, ...geometry } = studioWindowChrome;
 			const serialized = JSON.stringify(geometry);
@@ -190,8 +265,12 @@ export class StudioModeSwitcher extends Disposable {
 			timer = getWindow(dock).setTimeout(publishChrome, 0);
 		};
 		const observer = new (getWindow(dock).ResizeObserver)(scheduleChrome);
+		this._register(projectMenuWidth.event(width => {
+			if (width !== menuWidth) { menuWidth = width; scheduleChrome(); }
+		}));
 		observer.observe(dock); observer.observe(toolsDock); observer.observe(slot); observer.observe(left);
 		this._register(toDisposable(() => {
+			layout.mainContainer.classList.remove('studio-project-window');
 			observer.disconnect(); getWindow(dock).clearTimeout(timer);
 			layout.mainContainer.style.removeProperty('--studio-window-chrome-height');
 			layout.mainContainer.style.removeProperty('--studio-window-chrome-left');
@@ -200,7 +279,10 @@ export class StudioModeSwitcher extends Disposable {
 		}));
 		const update = () => {
 			const { state, steam: active, busy, targetSteam } = studioModeState;
-			mode.hidden = state.releaseOnly === true;
+			updateFiles();
+			if (!active || state.releaseOnly) { menuWidth = undefined; }
+			this.updateCaption();
+			caption.hidden = search.hidden = ide.hidden = mode.hidden = state.releaseOnly === true;
 			identity.hidden = !state.releaseOnly;
 			element.classList.toggle('studio-release-caption', !!state.releaseOnly);
 			projectName.textContent = state.project?.name ?? '';
@@ -219,11 +301,14 @@ export class StudioModeSwitcher extends Disposable {
 			element.setAttribute('aria-label', state.releaseOnly ? state.project?.name ?? '' : state.labels.mode ?? 'Workspace Mode');
 			element.setAttribute('aria-busy', String(busy));
 			element.classList.toggle('steam', active);
-			const leavingSteam = busy ? targetSteam : active;
-			const modeLabel = leavingSteam ? state.labels.switchToIde ?? 'Switch to IDE Mode'
-				: state.labels[state.available ? 'switchToSteam' : 'unavailable'] ?? 'Steam Mode';
+			const selectedSteam = busy ? targetSteam : active;
+			const modeLabel = state.labels[state.available ? 'switchToSteam' : 'unavailable'] ?? 'Steam Mode';
+			const ideLabel = state.labels.switchToIde ?? 'Switch to IDE Mode';
+			ide.setAttribute('aria-label', ideLabel);
+			ide.setAttribute('aria-pressed', String(!selectedSteam));
+			ideHover.update(ideLabel);
 			mode.setAttribute('aria-label', modeLabel);
-			mode.setAttribute('aria-pressed', String(active));
+			mode.setAttribute('aria-pressed', String(selectedSteam));
 			modeHover.update(modeLabel);
 			mode.disabled = !state.available && !active && !busy;
 			const visible = layout.isVisible(Parts.AUXILIARYBAR_PART);
@@ -237,14 +322,15 @@ export class StudioModeSwitcher extends Disposable {
 			// Keep the hit area in sync as the controls move between the sidebar and the window edge.
 			publishChrome();
 		};
-		for (const [button, command] of [[mode, 'studio.internalToggleMode'], [toggle, 'workbench.action.toggleAuxiliaryBar']] as const) {
+		for (const [button, command] of [[mode, 'studio.internalEnterSteamMode'], [ide, 'studio.internalEnterIdeMode'], [sidebar, 'workbench.action.toggleSidebarVisibility'], [search, 'workbench.action.quickOpen'], [name, 'studio.showProjectActions'], [toggle, 'workbench.action.toggleAuxiliaryBar']] as const) {
 			this._register(addDisposableListener(button, 'click', () => {
-				void this.commands.executeCommand(command).catch(error => this.notifications.error(error));
+				if (button.getAttribute('aria-pressed') === 'true') { return; }
+				void this.commands.executeCommand(button === name && !studioModeState.state.available ? 'workbench.action.openRecent' : command).catch(error => this.notifications.error(error));
 			}));
 		}
 		this._register(studioModeState.onDidChangeState(update));
 		this._register(studioModeState.onDidChangeMode(update));
-		this._register(layout.onDidChangePartVisibility(event => { if (event.partId === Parts.AUXILIARYBAR_PART) { update(); } }));
+		this._register(layout.onDidChangePartVisibility(event => { if (event.partId === Parts.AUXILIARYBAR_PART || event.partId === Parts.SIDEBAR_PART) { update(); } }));
 		this._register(layout.onDidLayoutMainContainer(scheduleChrome));
 		this._register(onDidChangeFullscreen(scheduleChrome));
 		this._register(onDidChangeZoomLevel(scheduleChrome));

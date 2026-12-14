@@ -1,36 +1,71 @@
-.monaco-workbench .studio-mode-slot,
-.monaco-workbench .studio-mode-switcher {
+.monaco-workbench .studio-mode-slot { height: 100%; flex: 0 1 365px; min-width: 0; }
+.monaco-workbench .studio-mode-slot.studio-rail-open { flex: none; }
+.monaco-workbench .studio-editor-strip-slot { flex: 1 1 auto; min-width: 0; height: 100%; margin: 0 38px 0 5px; }
+.monaco-workbench.studio-steam-mode .studio-editor-strip-slot { display: none; }
+.monaco-workbench.studio-project-window .part.editor > .content .editor-group-container > .title > .tabs-and-actions-container.studio-title-tabs {
+	position: fixed;
+	top: var(--studio-tabs-y);
+	left: var(--studio-tabs-x);
+	width: var(--studio-tabs-width);
+	height: var(--studio-tabs-height);
+	align-items: center;
+	z-index: 20;
+	background: var(--vscode-titleBar-activeBackground);
+	-webkit-app-region: drag;
+}
+.monaco-workbench .studio-title-tabs :is(.tab, .editor-actions, .scrollbar, .tabs-bar-add-tab) { -webkit-app-region: no-drag; }
+.monaco-workbench.studio-project-window .part.editor > .content .editor-group-container > .title > .studio-title-tabs > .monaco-scrollable-element { align-self: center; height: calc(var(--editor-group-tab-height) + 8px) !important; }
+.monaco-workbench.studio-project-window .part.editor > .content .editor-group-container > .title > .studio-title-tabs { background-color: var(--vscode-titleBar-activeBackground) !important; }
+.monaco-workbench.studio-project-window .titlebar-container:has(.studio-mode-slot.studio-rail-open) .studio-global-action { display: none !important; }
+.monaco-workbench .part.sidebar .studio-project-footer { padding: 0 12px; border-top: 1px solid var(--vscode-panel-border); }
+.monaco-workbench .studio-project-footer > div { flex: 1; }
+.monaco-workbench .studio-project-footer .actions-container { justify-content: space-between; }
+.monaco-workbench .studio-project-footer .action-item { position: relative; }
+.monaco-workbench .studio-project-footer .action-label { display: flex; justify-content: center; align-items: center; height: 28px; min-width: 28px; border-radius: 4px; }
+.monaco-workbench .studio-project-footer .action-label:hover { background: var(--vscode-toolbar-hoverBackground); }
+.monaco-workbench .studio-project-footer .accounts-avatar { height: 22px; width: 22px; border-radius: 50%; }
+.monaco-workbench .studio-project-footer .has-avatar::before { display: none; }
+.monaco-workbench .studio-project-footer .badge { position: absolute; top: 0; right: 0; pointer-events: none; }
+.monaco-workbench.studio-project-window:not(.studio-steam-mode) .part.titlebar > .titlebar-container:not(.studio-auxiliary-titlebar) > .titlebar-center { display: none; }
+.monaco-workbench.studio-project-window .part.titlebar > .titlebar-container:not(.studio-auxiliary-titlebar) > .titlebar-left { width: auto; min-width: 0; flex: 1; }
+.monaco-workbench.studio-project-window .part.titlebar > .titlebar-container:not(.studio-auxiliary-titlebar) > .titlebar-right { width: auto; flex: none; }
+.monaco-workbench.studio-project-window .titlebar-left:has(.studio-mode-slot) > .window-appicon { display: none; }
+.monaco-workbench .studio-steam-window-chrome {
 	box-sizing: border-box;
-	flex: 0 0 auto;
-	width: 92px;
-	height: var(--vscode-spacing-size320);
-	margin: var(--vscode-spacing-size60) var(--vscode-spacing-size80);
+	gap: 10px;
+	padding: 0 10px;
+	color: var(--vscode-foreground);
+	container: studio-caption / inline-size;
 }
-
-/* Native window controls stay unscaled when the workbench is zoomed. */
-.monaco-workbench.mac:not(.web):not(.fullscreen) .studio-mode-slot,
-.monaco-workbench.mac:not(.web):not(.fullscreen) .studio-steam-window-chrome:not(.studio-mode-in-ide) .studio-mode-switcher {
-	margin-left: calc(70px / var(--zoom-factor, 1) + 8px);
+.monaco-workbench .studio-steam-window-chrome:not(.studio-mode-in-ide, .studio-rail-open) { width: min(340px, 42vw); }
+.monaco-workbench .studio-steam-window-chrome.studio-rail-open {
+	flex-direction: column;
+	align-items: stretch;
+	padding: 0 13px;
+	gap: 10px;
+	background: var(--vscode-sideBar-background);
+	color: var(--vscode-sideBar-foreground, var(--vscode-foreground));
 }
-.monaco-workbench.mac:not(.web):not(.fullscreen) .titlebar-container.counter-zoom .studio-mode-slot { margin-left: 78px; }
-
-.monaco-workbench .studio-mode-switcher {
-	position: relative;
-	z-index: 2500;
-	padding: var(--vscode-spacing-size20);
-	border: var(--vscode-strokeThickness) solid var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 10%, transparent));
-	border-radius: var(--vscode-cornerRadius-medium);
-	background: color-mix(in srgb, var(--vscode-foreground) 8%, var(--vscode-titleBar-activeBackground, var(--vscode-editor-background)));
-	color: var(--vscode-titleBar-activeForeground, var(--vscode-foreground));
-	-webkit-app-region: no-drag;
-	transition: background-color 220ms ease, border-color 220ms ease;
+.monaco-workbench .studio-steam-window-chrome [hidden] { display: none !important; }
+.monaco-workbench .studio-project-menu { flex: none; -webkit-app-region: no-drag; }
+.monaco-workbench .studio-project-menu:empty { display: none; }
+.monaco-workbench .studio-project-menu .menubar { height: 30px; width: 26px; }
+.monaco-workbench .studio-steam-toggle-files { display: flex; padding: 5px; color: inherit; background: transparent; border: none; border-radius: 4px; cursor: pointer; -webkit-app-region: no-drag; }
+.monaco-workbench .studio-steam-toggle-files:is([aria-pressed=true], :hover) { background: var(--vscode-toolbar-hoverBackground); }
+.monaco-workbench .studio-steam-toggle-files[hidden] { display: none; }
+.monaco-workbench .studio-project-caption, .monaco-workbench .studio-steam-window-chrome button {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+	gap: 6px;
 }
-.monaco-workbench .studio-mode-switcher.steam {
-	background: color-mix(in srgb, var(--vscode-testing-iconPassed, var(--vscode-textLink-foreground)) 12%, var(--vscode-editor-background));
-	border-color: color-mix(in srgb, var(--vscode-testing-iconPassed, var(--vscode-textLink-foreground)) 24%, var(--vscode-contrastBorder, transparent));
-	color: var(--vscode-testing-iconPassed, var(--vscode-textLink-foreground));
+.monaco-workbench .studio-project-caption { flex: 1; }
+.monaco-workbench .studio-rail-open .studio-project-caption { flex: 0 0 calc(var(--studio-caption-height, 52px) - 6px); }
+.monaco-workbench .studio-rail-open:not(.studio-mode-in-ide) .studio-project-caption { flex-basis: 46px; }
+.monaco-workbench.mac:not(.web):not(.fullscreen) .studio-steam-window-chrome :is(.studio-project-caption,.studio-release-project) {
+	margin-left: calc(70px / var(--zoom-factor, 1));
 }
-.monaco-workbench .studio-mode-switcher button,
+.monaco-workbench .studio-steam-window-chrome button,
 .monaco-workbench .studio-steam-toggle-tools {
 	position: relative;
 	z-index: 2500;
@@ -45,38 +80,52 @@
 	-webkit-user-select: text;
 	-webkit-app-region: no-drag;
 }
-.monaco-workbench .studio-mode-toggle { display: block; width: 100%; height: 100%; padding: 0; }
-.monaco-workbench .studio-mode-thumb {
-	position: absolute;
-	inset: 0 auto 0 0;
+.monaco-workbench .studio-project-caption .studio-project-name { font-size: 15px; font-weight: 600; padding: 4px; }
+.monaco-workbench .studio-project-name > span:first-child, .monaco-workbench .studio-project-search > span:not(.codicon) { overflow: hidden; text-overflow: ellipsis; }
+.monaco-workbench .studio-steam-window-chrome .codicon { flex: none; }
+.monaco-workbench .studio-project-caption .studio-sidebar-toggle { flex: none; padding: 5px; margin-left: auto; }
+.monaco-workbench .studio-steam-window-chrome button:hover:not(:disabled, [aria-pressed=true]) { background: var(--vscode-toolbar-hoverBackground); }
+.monaco-workbench .studio-mode-switcher {
+	box-sizing: border-box;
 	display: flex;
-	align-items: center;
-	justify-content: center;
-	width: var(--vscode-spacing-size240);
-	border-radius: var(--vscode-cornerRadius-small);
-	background: var(--vscode-editor-background);
-	color: var(--vscode-foreground);
-	box-shadow: var(--vscode-shadow-sm);
-	transition: left 220ms cubic-bezier(.22, 1, .36, 1);
+	width: 156px;
+	height: 32px;
+	padding: 3px;
+	border-radius: 8px;
+	background: color-mix(in srgb, var(--vscode-foreground) 9%, var(--vscode-sideBar-background));
+	outline: 1px solid var(--vscode-contrastBorder, transparent);
+	-webkit-app-region: no-drag;
 }
-.monaco-workbench .studio-mode-switcher.steam .studio-mode-thumb { left: calc(100% - var(--vscode-spacing-size240)); }
-.monaco-workbench .studio-mode-label {
-	position: absolute;
-	inset: 0 0 0 var(--vscode-spacing-size240);
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	font-size: var(--vscode-fontSize-label1);
-	font-weight: var(--vscode-fontWeight-semiBold);
-	transition: opacity 160ms ease, transform 220ms ease;
+.monaco-workbench .studio-rail-open .studio-mode-switcher { width: 100%; height: 38px; flex-shrink: 0; }
+.monaco-workbench .studio-mode-switcher button { justify-content: center; padding: 0 4px; flex: 1; font-weight: 550; border-radius: 5px; }
+.monaco-workbench .studio-mode-switcher button[aria-pressed=true] {
+	background: var(--vscode-editor-foreground);
+	color: var(--vscode-editor-background);
+	outline: 1px solid var(--vscode-contrastActiveBorder, transparent);
 }
-.monaco-workbench .studio-mode-label-steam { inset: 0 var(--vscode-spacing-size240) 0 0; opacity: 0; transform: translateX(4px); }
-.monaco-workbench .studio-mode-switcher.steam .studio-mode-label-ide { opacity: 0; transform: translateX(-4px); }
-.monaco-workbench .studio-mode-switcher.steam .studio-mode-label-steam { opacity: 1; transform: translateX(0); }
-.monaco-workbench .studio-mode-toggle:disabled { opacity: .45; cursor: default; }
-.monaco-workbench .studio-mode-toggle:hover .studio-mode-thumb { box-shadow: var(--vscode-shadow-md); }
+.monaco-workbench .studio-mode-switcher button[aria-pressed=true] .codicon { color: inherit; }
+.monaco-workbench .studio-mode-toggle:disabled { opacity: .48; cursor: default; }
+.monaco-workbench .studio-steam-window-chrome .studio-project-search { flex: none; padding: 5px; }
+.monaco-workbench .studio-rail-open .studio-project-search {
+	padding: 0 9px; gap: 8px; height: 34px; font-size: 13px; border-radius: 6px;
+	color: var(--vscode-descriptionForeground); background: var(--vscode-editor-background);
+	border: 1px solid var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 16%, transparent));
+}
+.monaco-workbench .studio-project-search kbd { margin-left: auto; padding: 1px 4px; border: 1px solid var(--vscode-widget-border, #8884); border-radius: 4px; font: inherit; font-size: 11px; }
+.monaco-workbench .studio-project-search kbd:empty,
+.monaco-workbench .studio-steam-window-chrome:not(.studio-rail-open) .studio-project-search > :not(.codicon) { display: none; }
+@container studio-caption (max-width: 300px) {
+	.monaco-workbench .studio-steam-window-chrome:not(.studio-rail-open) .studio-mode-switcher:not(.studio-release-caption) { width: 110px; }
+	.monaco-workbench .studio-steam-window-chrome:not(.studio-rail-open) .studio-mode-switcher button .codicon { display: none; }
+}
+@container studio-caption (max-width: 235px) {
+	.monaco-workbench .studio-steam-window-chrome:not(.studio-rail-open) .studio-mode-switcher:not(.studio-release-caption) { width: 66px; }
+	.monaco-workbench .studio-steam-window-chrome:not(.studio-rail-open) .studio-mode-switcher button .codicon { display: block; }
+	.monaco-workbench .studio-steam-window-chrome:not(.studio-rail-open) .studio-mode-switcher button span:not(.codicon),
+	.monaco-workbench .studio-steam-window-chrome:not(.studio-rail-open) .studio-project-name .codicon { display: none; }
+}
 
-.monaco-workbench .studio-mode-switcher button:focus-visible,
+.monaco-workbench .studio-steam-window-chrome button:focus-visible,
 .monaco-workbench .studio-steam-toggle-tools:focus-visible,
 .monaco-workbench .studio-steam-tool:focus-visible {
 	outline: 1px solid var(--vscode-focusBorder);
@@ -110,6 +159,64 @@
 }
 .monaco-workbench.studio-steam-mode .titlebar-right > .window-controls-container { order: 2; }
 
+.monaco-workbench .studio-rail-slot { display: none; }
+.monaco-workbench .part.sidebar.pane-composite-part > .header.studio-project-header {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	height: 154px !important;
+	box-sizing: border-box;
+	padding-inline: 0;
+	background: var(--vscode-sideBar-background) !important;
+}
+.monaco-workbench .studio-project-header > .studio-rail-slot { display: block; order: -1; flex: 0 0 100px; }
+.monaco-workbench .part.sidebar > .studio-project-header > .composite-bar-container { align-items: center; padding-inline: 4px; }
+.monaco-workbench .part.sidebar > .studio-project-header .composite-bar { flex: 1; min-width: 0; }
+.monaco-workbench .part.sidebar > .header.studio-project-header > .composite-bar-container :is(.composite-bar, .monaco-action-bar, .actions-container) { height: 52px !important; max-height: none; }
+.monaco-workbench .part.sidebar > .studio-project-header .composite-bar > .monaco-action-bar .actions-container { justify-content: space-evenly; }
+.monaco-workbench .part.sidebar > .header.studio-project-header .composite-bar > .monaco-action-bar .action-item.icon[data-studio-label] {
+	height: 51px !important;
+	max-height: none !important;
+	min-height: 51px;
+	position: relative;
+	width: 54px !important;
+	min-width: 54px;
+	max-width: none !important;
+	padding: 0 2px !important;
+	box-sizing: border-box;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	text-transform: none;
+}
+.monaco-workbench .part.sidebar > .studio-project-header .composite-bar .action-item[data-studio-label] .action-label {
+	display: grid;
+	justify-items: center;
+	align-items: center;
+	height: 22px !important;
+	width: 23px !important;
+}
+.monaco-workbench .part.sidebar > .studio-project-header .action-item[data-studio-label] .action-label::before { position: static !important; }
+.monaco-workbench .part.sidebar > .studio-project-header .action-item[data-studio-label] .badge.compact { position: absolute !important; inset: 0 !important; }
+.monaco-workbench .part.sidebar > .studio-project-header .action-item[data-studio-label] .badge.compact .badge-content { top: 3px !important; right: 2px !important; }
+.monaco-workbench .studio-project-header .action-item.icon[data-studio-label] .active-item-indicator { display: none; }
+.monaco-workbench .studio-project-header .action-item.icon[data-studio-label]:focus-visible { outline: 1px solid var(--vscode-focusBorder) !important; outline-offset: -1px; }
+.monaco-workbench .studio-project-header .action-item.icon.checked[data-studio-label] { box-shadow: inset 0 -2px var(--vscode-foreground); }
+.monaco-workbench .studio-project-header .action-item[data-studio-label] > .studio-activity-label {
+	flex: none;
+	height: 18px;
+	line-height: 18px;
+	font-size: 11px;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--vscode-descriptionForeground);
+	user-select: text;
+	-webkit-user-select: text;
+}
+.monaco-workbench .studio-project-header .action-item.checked > .studio-activity-label { color: var(--vscode-foreground); font-weight: 600; }
+.monaco-workbench .part.sidebar > :not(.studio-project-header) .studio-activity-label { display: none; }
 .monaco-workbench .studio-steam-tabs { display: none; }
 .monaco-workbench.studio-steam-mode .part.auxiliarybar > .title > .title-label,
 .monaco-workbench.studio-steam-mode .part.auxiliarybar > .title > .global-actions { display: none; }
@@ -118,7 +225,8 @@
 	box-sizing: border-box;
 	/* Steam navigation keeps its insets across the native density presets. */
 	padding: 0 var(--vscode-spacing-size120) !important;
-	background: color-mix(in srgb, var(--vscode-foreground) 8%, var(--vscode-sideBar-background, var(--vscode-editor-background)));
+	background: var(--vscode-sideBar-background);
+	border-bottom: 1px solid var(--vscode-panel-border);
 	-webkit-app-region: drag;
 }
 .monaco-workbench.studio-steam-mode .studio-steam-tabs {
@@ -147,23 +255,22 @@
 .monaco-workbench .studio-steam-tab {
 	display: flex;
 	align-items: center;
-	flex: 1 1 0;
-	min-width: 96px;
-	height: var(--vscode-spacing-size280);
+	flex: 0 0 auto;
+	max-width: 166px;
+	height: 100%;
 	box-sizing: border-box;
 	gap: var(--vscode-spacing-size20);
 	padding: 0 var(--vscode-spacing-size60);
 	font-size: var(--vscode-fontSize-body1);
-	border: var(--vscode-strokeThickness) solid var(--vscode-contrastBorder, transparent);
-	border-radius: var(--vscode-cornerRadius-small);
-	background: color-mix(in srgb, var(--vscode-foreground) 6%, var(--vscode-sideBar-background, var(--vscode-editor-background)));
+	border: 0;
+	border-bottom: 2px solid transparent;
+	background: transparent;
 	color: var(--vscode-tab-inactiveForeground);
 	transition: background-color 160ms ease, border-color 160ms ease;
 }
 .monaco-workbench .studio-steam-tab.active {
 	color: var(--vscode-tab-activeForeground);
-	background: color-mix(in srgb, var(--vscode-foreground) 10%, var(--vscode-sideBar-background, var(--vscode-editor-background)));
-	border-color: var(--vscode-contrastActiveBorder, color-mix(in srgb, var(--vscode-foreground) 20%, transparent));
+	border-bottom-color: var(--vscode-contrastActiveBorder, var(--vscode-foreground));
 }
 .monaco-workbench .studio-steam-tab:hover { background: var(--vscode-tab-hoverBackground); }
 .monaco-workbench .studio-steam-tabs button {
@@ -361,7 +468,7 @@
 
 .monaco-workbench.studio-mode-changing-layout :is(.part, .webview-overlay-content, .studio-steam-tools-chrome) { opacity: 0; pointer-events: none; }
 
-.monaco-workbench.monaco-reduce-motion :is(.studio-mode-switcher, .studio-mode-thumb, .studio-mode-label, .studio-mode-loading) { transition: none; }
+.monaco-workbench.monaco-reduce-motion :is(.studio-mode-switcher, .studio-mode-loading) { transition: none; }
 
 @media (prefers-reduced-motion: reduce) {
 	.monaco-workbench .studio-mode-switcher,
@@ -416,11 +523,19 @@
 .monaco-workbench.fullscreen .studio-steam-tools-chrome > .window-controls-container { display: none; }
 .monaco-workbench.studio-steam-mode > .monaco-grid-view .part.editor:not(.modal-editor-part) { border: 0; border-radius: 0; }
 /* Keep these row heights in sync with the auxiliary PartLayout title metric. */
-.monaco-workbench.studio-steam-mode .part.auxiliarybar > .title { height: var(--vscode-spacing-size400); }
+.monaco-workbench.studio-steam-mode .part.auxiliarybar > .title { height: 52px; container: steam-tools / inline-size; }
+.monaco-workbench.studio-steam-mode .part.auxiliarybar > .title > .studio-steam-tools-chrome { height: 52px; }
+.monaco-workbench.studio-steam-mode .part.auxiliarybar > .studio-steam-editor-workspace { top: 52px; }
+.monaco-workbench.studio-steam-mode .studio-steam-tab .studio-steam-tab-select > .codicon { color: inherit; }
+@container steam-tools (max-width: 380px) {
+	.monaco-workbench .studio-steam-tabs { gap: 2px; padding-right: 2px; }
+	.monaco-workbench .studio-steam-tab:not(.active) .studio-steam-tab-label { display: none; }
+	.monaco-workbench .studio-steam-tab-list { gap: 0; }
+}
 
 /* Native editor groups own the secondary tabs, their menus, and their layout. */
 .monaco-workbench.studio-steam-mode .part.auxiliarybar > .title > .title-actions { display: none; }
-.monaco-workbench.studio-steam-mode .studio-steam-tabs { height: var(--vscode-spacing-size400); }
+.monaco-workbench.studio-steam-mode .studio-steam-tabs { height: 100%; }
 .monaco-workbench .studio-steam-editors > .content { height: 100%; }
 .monaco-workbench .studio-steam-editors .editor-instance > .pane { height: 100%; }
 

@@ -515,6 +515,7 @@ export class ActivityBarCompositeBar extends PaneCompositeBar {
 	}
 
 	private installMenubar() {
+		if (this.layoutService.mainContainer.classList.contains('studio-project-window')) { return; }
 		if (this.menuBar.value) {
 			return; // prevent menu bar from installing twice #110720
 		}

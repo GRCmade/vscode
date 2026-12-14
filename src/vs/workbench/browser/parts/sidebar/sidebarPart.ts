@@ -36,6 +36,8 @@ import { localize2 } from '../../../../nls.js';
 import { IHoverService } from '../../../../platform/hover/browser/hover.js';
 import { VisibleViewContainersTracker } from '../visibleViewContainersTracker.js';
 import { Extensions } from '../../panecomposite.js';
+import { $, append } from '../../../../base/browser/dom.js';
+import { GlobalCompositeBar } from '../globalCompositeBar.js';
 
 const PRIMARY_SIDE_BAR_SASH_CLASS = 'primary-sidebar-sash';
 
@@ -91,7 +93,8 @@ export class SidebarPart extends AbstractPaneCompositePart {
 	) {
 		super(
 			Parts.SIDEBAR_PART,
-			{ hasTitle: true, trailingSeparator: false, borderWidth: () => (this.getColor(SIDE_BAR_BORDER) || this.getColor(contrastBorder)) ? 1 : 0 },
+			{ hasTitle: true, trailingSeparator: false, headerHeight: () => this.projectHeader?.classList.contains('studio-project-header') ? 154 : undefined,
+				borderWidth: () => (this.getColor(SIDE_BAR_BORDER) || this.getColor(contrastBorder)) ? 1 : 0 },
 			SidebarPart.activeViewletSettingsKey,
 			ActiveViewletContext.bindTo(contextKeyService),
 			SidebarFocusContext.bindTo(contextKeyService),
@@ -147,10 +150,10 @@ export class SidebarPart extends AbstractPaneCompositePart {
 		}
 	}
 
-	private onDidChangeActivityBarLocation(): void {
+	private onDidChangeActivityBarLocation(recreate = false): void {
 		this.activityBarPart.hide();
 
-		this.updateCompositeBar();
+		this.updateCompositeBar(recreate);
 
 		const id = this.getActiveComposite()?.getId();
 		if (id) {
@@ -167,7 +170,7 @@ export class SidebarPart extends AbstractPaneCompositePart {
 	/** Retain native view containers while presenting their activity tabs in a nested workspace. */
 	setEmbedded(embedded: boolean): void {
 		this.embedded = embedded;
-		this.onDidChangeActivityBarLocation();
+		this.onDidChangeActivityBarLocation(true);
 	}
 
 	override updateStyles(): void {
@@ -189,11 +192,40 @@ export class SidebarPart extends AbstractPaneCompositePart {
 		container.style.outlineColor = this.getColor(SIDE_BAR_DRAG_AND_DROP_BACKGROUND) ?? '';
 	}
 
+	private projectHeader: HTMLElement | undefined;
+
+	protected override createHeaderArea(): HTMLElement {
+		const header = super.createHeaderArea();
+		append(header, $('.studio-rail-slot', { 'aria-hidden': 'true' }));
+		this.projectHeader = header;
+		return header;
+	}
+
+	protected override setHeaderArea(header: HTMLElement): void {
+		super.setHeaderArea(header);
+		if (!this.embedded && this.layoutService.mainContainer.classList.contains('studio-project-window')) {
+			const footer = $('.studio-project-footer');
+			const bar: GlobalCompositeBar = this.headerFooterCompositeBarDispoables.add(this.instantiationService.createInstance(GlobalCompositeBar,
+				() => bar.getContextMenuActions(), this.getCompositeBarOptions().colors, { position: () => HoverPosition.ABOVE, orientation: ActionsOrientation.HORIZONTAL }));
+			bar.create(footer);
+			this.setFooterArea(footer);
+		}
+	}
+
+	protected override removeHeaderArea(): void {
+		this.removeFooterArea();
+		this.projectHeader = undefined;
+		super.removeHeaderArea();
+	}
+
 	override layout(width: number, height: number, top: number, left: number): void {
 		if (!this.layoutService.isVisible(Parts.SIDEBAR_PART)) {
 			return;
 		}
 
+		this.projectHeader?.classList.toggle('studio-project-header', !this.embedded && height >= 280 && width >= 198 &&
+			this.layoutService.getSideBarPosition() === SideBarPosition.LEFT && this.layoutService.mainContainer.classList.contains('studio-project-window') &&
+			this.layoutService.isVisible(Parts.TITLEBAR_PART, this.element.ownerDocument.defaultView!));
 		super.layout(width, height, top, left);
 	}
 

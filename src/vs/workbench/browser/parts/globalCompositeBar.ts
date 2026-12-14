@@ -71,7 +71,7 @@ export class GlobalCompositeBar extends Disposable {
 	constructor(
 		private readonly contextMenuActionsProvider: () => IAction[],
 		private readonly colors: (theme: IColorTheme) => ICompositeBarColors,
-		private readonly activityHoverOptions: IActivityHoverOptions,
+		private readonly activityHoverOptions: IActivityHoverOptions & { orientation?: ActionsOrientation },
 		@IConfigurationService configurationService: IConfigurationService,
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 		@IStorageService private readonly storageService: IStorageService,
@@ -110,7 +110,7 @@ export class GlobalCompositeBar extends Disposable {
 
 				throw new Error(`No view item for action '${action.id}'`);
 			},
-			orientation: ActionsOrientation.VERTICAL,
+			orientation: activityHoverOptions.orientation ?? ActionsOrientation.VERTICAL,
 			ariaLabel: localize('manage', "Manage"),
 			preventLoopNavigation: true
 		}));
@@ -207,6 +207,7 @@ abstract class AbstractGlobalActivityActionViewItem extends CompositeBarActionVi
 
 	override render(container: HTMLElement): void {
 		super.render(container);
+		container.classList.add('studio-global-action');
 
 		this._register(addDisposableListener(this.container, EventType.MOUSE_DOWN, async (e: MouseEvent) => {
 			EventHelper.stop(e, true);

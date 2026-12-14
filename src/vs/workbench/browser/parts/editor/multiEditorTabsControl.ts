@@ -149,6 +149,7 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 
 	private lastMouseWheelEventTime = 0;
 	private isMouseOverTabs = false;
+	private studioStrip: HTMLElement | undefined;
 
 	constructor(
 		parent: HTMLElement,
@@ -1965,7 +1966,7 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 	private computeHeight(): number {
 		let height: number;
 
-		if (!this.visible) {
+		if (!this.visible || this.tabsAndActionsContainer?.classList.contains('studio-title-tabs')) {
 			height = 0;
 		} else if (this.groupsView.partOptions.wrapTabs && this.tabsAndActionsContainer?.classList.contains('wrapping')) {
 			// Wrap: we need to ask `offsetHeight` to get
@@ -2038,7 +2039,32 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 		}
 	}
 
+	// Keep native drag/drop, menus and editor-group ownership. Only a single unwrapped
+	// main group may occupy the free title-bar space between the two control docks.
+	private layoutStudioStrip(): void {
+		if (this.groupsView !== this.editorPartsView.mainPart || !this.tabsAndActionsContainer) { return; }
+		if (!this.studioStrip) {
+			this.studioStrip = this.parent.closest('.monaco-workbench')?.querySelector<HTMLElement>('.studio-editor-strip-slot') ?? undefined;
+			if (!this.studioStrip) { return; }
+			const observer = new (getWindow(this.parent).ResizeObserver)(() => this.layout(this.dimensions));
+			this._register(toDisposable(() => observer.disconnect()));
+			observer.observe(this.studioStrip);
+		}
+		const { wrapTabs, pinnedTabsOnSeparateRow } = this.groupsView.partOptions;
+		const bounds = this.studioStrip.getBoundingClientRect();
+		const docked = !wrapTabs && !pinnedTabsOnSeparateRow && this.groupsView.groups.length === 1 && bounds.width >= 216 && bounds.height >= this.tabHeight;
+		this.tabsAndActionsContainer.classList.toggle('studio-title-tabs', docked);
+		if (docked) {
+			const style = this.tabsAndActionsContainer.style;
+			style.setProperty('--studio-tabs-x', `${bounds.left}px`);
+			style.setProperty('--studio-tabs-y', `${bounds.top}px`);
+			style.setProperty('--studio-tabs-width', `${bounds.width}px`);
+			style.setProperty('--studio-tabs-height', `${bounds.height}px`);
+		}
+	}
+
 	private doLayoutTabs(dimensions: IEditorTitleControlDimensions, options?: IMultiEditorTabsControlLayoutOptions): void {
+		this.layoutStudioStrip();
 		const connected = Boolean(this.parent.closest(CONNECTED_EDITOR_TABS_SELECTOR));
 		this.parent.classList.toggle('connected-tabs-labels', connected);
 		if (connected !== this.connectedTabLabels) {

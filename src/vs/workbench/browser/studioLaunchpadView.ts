@@ -40,6 +40,7 @@ export interface LaunchpadState {
 	toolbar?: LaunchpadToolbar;
 }
 interface LaunchpadActions extends LibraryActions, StoreActions {
+	rememberRemoteProjects?(owner: string, projects: LaunchpadProject[]): void;
 	importLink(): void;
 	open(): void; workspace(): void; settings(): void;
 	account?(): void;
@@ -71,6 +72,7 @@ export class StudioLaunchpadView extends Disposable {
 	private active: Tab = 'library';
 	private state?: LaunchpadState;
 	private remoteProjects: LaunchpadProject[] = [];
+	private remotePending = false;
 	private remoteRevision = 0;
 	private readonly remoteRefresh = this._register(new RunOnceScheduler(() => { void this.refreshRemoteProjects(); }, 100));
 
@@ -250,8 +252,11 @@ export class StudioLaunchpadView extends Disposable {
 		if (!owner) { return; }
 		const revision = ++this.remoteRevision;
 		const result = await this.commands.executeCommand<{ owner: string; projects: LaunchpadProject[] }>('studio.internalListRemoteLibraryProjects').catch(() => undefined);
-		if (this._store.isDisposed || revision !== this.remoteRevision || owner !== this.remoteOwner() || result?.owner !== owner) { return; }
+		if (this._store.isDisposed || revision !== this.remoteRevision || owner !== this.remoteOwner()) { return; }
+		this.remotePending = false;
+		if (result?.owner !== owner) { this.updateLibrary(); return; }
 		this.remoteProjects = result.projects;
+		this.actions.rememberRemoteProjects?.(owner, result.projects);
 		this.updateLibrary();
 		this.search.update();
 	}
@@ -276,8 +281,10 @@ export class StudioLaunchpadView extends Disposable {
 	private updateLibrary(): void {
 		const state = this.state;
 		if (!state) { return; }
+		const restoringRemote = this.remotePending || !this.remoteOwner() && (state.libraryPreview || state.account?.status === 'checking');
 		this.library.update([...state.recent, ...this.remoteProjects], state.windows, state.canCreate, state.platform && state.account?.signedIn ? state.account.scopeKey ?? 'signed-in' : '',
-			state.libraryCategory, state.builtinProjects, state.libraryLoading, state.libraryPreview, state.account?.workspaceOwner, state.libraryAppearance);
+			state.libraryCategory, state.builtinProjects, state.libraryLoading, state.libraryPreview, state.account?.workspaceOwner, state.libraryAppearance,
+			restoringRemote ? state.libraryAppearance?.remoteRows : undefined);
 	}
 
 	update(state: LaunchpadState): void {
@@ -286,7 +293,8 @@ export class StudioLaunchpadView extends Disposable {
 		if (previousOwner !== this.remoteOwner()) {
 			++this.remoteRevision;
 			this.remoteProjects = [];
-			if (this.remoteOwner()) { this.remoteRefresh.schedule(); } else { this.remoteRefresh.cancel(); }
+			this.remotePending = !!this.remoteOwner();
+			if (this.remotePending) { this.remoteRefresh.schedule(0); } else { this.remoteRefresh.cancel(); }
 		}
 		this.library.transfers.setScope(state.account?.signedIn ? state.account.scopeKey : undefined);
 		if (state.libraryLoading || state.libraryPreview) { this.setProjectDropActive(false); }

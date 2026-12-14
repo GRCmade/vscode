@@ -13,11 +13,11 @@ import { createStudioBotDialog, type StudioBotDialogOutlet } from './studioBotDi
 import { IContextMenuService } from '../../platform/contextview/browser/contextView.js';
 import type { IHoverService } from '../../platform/hover/browser/hover.js';
 import { studioBotIcon } from '../common/studioProjectIcons.js';
-import { projectDetails, storeUpgradeControl, type StudioRuntimeDependencyReader } from './studioProjectDetails.js';
+import { projectDetails, projectTypeMark, storeUpgradeControl, type StudioRuntimeDependencyReader } from './studioProjectDetails.js';
 import { PublishedProjectLookup, type LibraryAppearance, type PublishedProjects, type PublishedReader } from './studioPublishedProjects.js';
 import { listingLabel, projectPurpose, publishedBadge, projectBotAction, projectBotManagementLabel, projectDetailActionGroup, projectRuntimeDependencyView, type ProjectBotAction } from './studioProjectDetailsView.js';
 import { projectUsageKey, StudioProjectUsage, type ProjectUsageBridge } from './studioProjectUsage.js';
-import { edition, LaunchpadProject, libraryArtwork, openProjectLabel, projectMark } from './studioLaunchpadCards.js';
+import { edition, LaunchpadProject, libraryArtwork, openProjectLabel, projectMark, typeLabel } from './studioLaunchpadCards.js';
 import { compareLibraryRows, displayVersion, libraryGroups, libraryVariants, type LibraryGroup, type LibraryVariant } from './studioLaunchpadVariants.js';
 import { button, element, icon, LaunchpadLabel } from './studioLaunchpadPicker.js';
 
@@ -103,6 +103,7 @@ export class LaunchpadLibrary extends Disposable {
 	private originals = new Map<string, LaunchpadProject>();
 	private readonly published = new PublishedProjectLookup();
 	private appearance?: LibraryAppearance;
+	private remoteRows?: LibraryAppearance['remoteRows'];
 	private history = new Set<string>();
 	private selected?: string;
 	private selectedGroup?: LibraryGroupSelection;
@@ -177,7 +178,7 @@ export class LaunchpadLibrary extends Disposable {
 		this.element.append(rail, this.shelf);
 	}
 
-	update(recent: LaunchpadProject[], windows: LaunchpadProject[], canCreate: boolean, actionScope: string, category?: LibraryProjectCategory, builtinProjects: LaunchpadProject[] = [], loading = false, preview = false, workspaceOwner?: string, appearance?: LibraryAppearance): void {
+	update(recent: LaunchpadProject[], windows: LaunchpadProject[], canCreate: boolean, actionScope: string, category?: LibraryProjectCategory, builtinProjects: LaunchpadProject[] = [], loading = false, preview = false, workspaceOwner?: string, appearance?: LibraryAppearance, remoteRows?: LibraryAppearance['remoteRows']): void {
 		this.createButton.disabled = loading || preview || !canCreate;
 		this.importButton.disabled = loading || preview;
 		const wasLoading = !this.loading.hidden;
@@ -197,6 +198,7 @@ export class LaunchpadLibrary extends Disposable {
 		this.workspaceOwner = workspaceOwner;
 		this.preview = preview;
 		this.appearance = appearance;
+		this.remoteRows = remoteRows;
 		if (wasLoading !== loading) {
 			this.loading.hidden = !loading;
 			if (loading) {
@@ -211,7 +213,7 @@ export class LaunchpadLibrary extends Disposable {
 			} else { this.content.removeAttribute('aria-busy'); }
 		}
 		if (loading) { this.published.update([], '', undefined, () => {}); this.originals.clear(); this.signature = ''; return; }
-		const signature = JSON.stringify([recent, windows, actionScope, workspaceOwner, category, builtinProjects, preview, appearance?.key, appearance?.categoryLabel]); if (signature === this.signature) { this.readPublished(); return; }
+		const signature = JSON.stringify([recent, windows, actionScope, workspaceOwner, category, builtinProjects, preview, appearance?.key, appearance?.categoryLabel, remoteRows]); if (signature === this.signature) { this.readPublished(); return; }
 		this.signature = signature; this.history = new Set(recent.map(p => p.uri));
 		this.category = category;
 		this.linkedProjects = new Set(category?.projectUris);
@@ -655,6 +657,18 @@ export class LaunchpadLibrary extends Disposable {
 			entries.push(this.indexGroup(group, members, group === current, entries.length, locations));
 		}
 		if (this.indexExpansion === this.expansion) {
+			if (this.remoteRows?.length) {
+				const names = new Set(groups.map(g => g.title));
+				for (const { name, entryTypes } of this.remoteRows) {
+					if (names.has(name)) { continue; }
+					names.add(name);
+					const line = element('div', 'lp-index-line'), row = element('div', 'lp-index-row lp-remote-preview');
+					const purpose = entryTypes.map(type => typeLabel(type, t)).join(' + ') || t('Remote project', '远程项目');
+					row.append(projectTypeMark(entryTypes.length === 1 ? entryTypes[0] : undefined, icon('folder')),
+						element('span', 'lp-project-name lp-ellipsis', name), element('small', 'lp-purpose lp-ellipsis', purpose));
+					line.append(row); entries.push(line);
+				}
+			}
 			const pinned = rows.filter(p => p.pinnedAt).sort((a, b) => b.pinnedAt! - a.pinnedAt! || a.uri.localeCompare(b.uri));
 			if (pinned.length) { sections.push(this.indexSection('pinned', t('Pinned', '已固定'), pinned.map(p => this.indexLine(p, 'shortcut', locations.get(p.uri))))); }
 		}

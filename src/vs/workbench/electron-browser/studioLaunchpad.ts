@@ -92,7 +92,7 @@ export class StudioLaunchpad extends Disposable {
 	private builtinPending = true;
 	private readonly saveLibrary = this._register(new RunOnceScheduler(() => this.rememberLibrary(), 150));
 	private latestLibrary?: { scope: LibraryPreviewScope; data: LibrarySnapshot };
-	private managedWorkspaceUris = new Set<string>();
+	private managedWorkspaceRoots?: URI[];
 	private builtinWorkspaceUris = new Set<string>();
 	private readonly savedProjects = new Map<string, LaunchpadProjectMetadata & { name?: string; lastOpened?: number }>();
 	private readonly missing = new Set<string>();
@@ -201,6 +201,12 @@ export class StudioLaunchpad extends Disposable {
 			cover: projectCoverReader(files),
 			storeAvailable: () => !!this.start.state?.platform,
 			readPublished: async ids => this.start.state?.platform ? commands.executeCommand('studio.internalReadPublishedProjects', ids) : undefined,
+			rememberRemoteProjects: (owner, projects) => {
+				const scope = this.previewScope, appearance = this.appearance;
+				if (!validPreviewScope(scope) || scope.owner !== owner || owner === 'local' || appearance?.key !== scope.key) { return; }
+				appearance.remoteRows = projects.map(p => ({ name: p.name, entryTypes: [...(p.entryTypes ?? [])] }));
+				this.cache.writeAppearance(scope, this.language, appearance);
+			},
 			rememberPublished: (key, result, ids) => {
 				const scope = this.previewScope, appearance = this.appearance;
 				if (!validPreviewScope(scope) || scope.key !== key || appearance?.key !== key) { return; }
@@ -367,6 +373,11 @@ export class StudioLaunchpad extends Disposable {
 				this.blockedOwner = scope ? undefined : this.previewScope?.owner;
 				this.latestLibrary = undefined;
 				this.preview = scope && this.cache.read(scope);
+				if (scope && this.preview) {
+					// Older snapshots could contain bare workspace names saved before the catalogue arrived.
+					const roots = [...this.workspaceRoots(scope.owner)];
+					this.preview.recent = this.preview.recent.filter(p => p.managed || !this.isManagedWorkspace(p, roots));
+				}
 				this.appearance = scope && this.cache.readAppearance(scope, this.language);
 				this.unreadPreview.select(scope);
 			}
@@ -399,7 +410,8 @@ export class StudioLaunchpad extends Disposable {
 			this.account = account;
 			if (workspaceChanged) {
 				++this.windowRevision; ++this.libraryCategoryRevision; this.hasProjectSnapshot = false;
-				this.recent = []; this.libraryExtras = undefined; this.builtinProjects = undefined; this.builtinPending = true; this.missing.clear(); this.savedProjects.clear();
+				this.recent = []; this.libraryExtras = undefined; this.managedWorkspaceRoots = undefined;
+				this.builtinProjects = undefined; this.builtinPending = true; this.missing.clear(); this.savedProjects.clear();
 				this.refreshProjects.schedule();
 				this.refreshBuiltins.schedule();
 			}
@@ -765,13 +777,23 @@ export class StudioLaunchpad extends Disposable {
 		}
 	}
 
-	private async readManagedWorkspaceRoots(): Promise<URI[]> {
+	private workspaceRoots(owner = this.account?.workspaceOwner ?? 'local'): ResourceSet {
 		const roots = new ResourceSet(uri => extUriBiasedIgnorePathCase.getComparisonKey(uri));
-		const owner = this.account?.workspaceOwner ?? 'local';
 		if (owner === 'local' || /^[a-f0-9]{64}$/.test(owner)) { roots.add(URI.joinPath(this.environment.userHome, '.steamharness', 'accounts', owner, 'folder-bots')); }
 		for (const profile of this.profiles.profiles) {
 			roots.add(URI.joinPath(profile.globalStorageHome.with({ scheme: Schemas.file }), workstationExtensionId));
 		}
+		return roots;
+	}
+
+	private isManagedWorkspace(row: LaunchpadProject, roots: URI[]): boolean {
+		if (row.kind !== 'workspace') { return false; }
+		const uri = URI.parse(row.uri);
+		return roots.some(root => extUriBiasedIgnorePathCase.isEqualOrParent(uri, root));
+	}
+
+	private async readManagedWorkspaceRoots(): Promise<URI[]> {
+		const roots = this.workspaceRoots();
 		// Generated workspaces can use canonical paths even when the profile uses an alias.
 		const canonical = await Promise.all([...roots].map(root => this.files.realpath(root).catch(() => undefined)));
 		for (const root of canonical) {
@@ -789,15 +811,11 @@ export class StudioLaunchpad extends Disposable {
 			this.native.getWindows({ includeAuxiliaryWindows: false }), owner ? undefined : this.workspaces.getRecentlyOpened(), this.readManagedWorkspaceRoots(),
 		]);
 		if (this.windowRevision !== revision) { return; }
-		const managedUris = new Set<string>();
 		const builtinUris = new Set<string>();
 		const accounts = URI.joinPath(this.environment.userHome, '.steamharness', 'accounts');
 		const project = (raw: URI, kind: LaunchpadProject['kind'], label?: string): LaunchpadProject => {
 			const uri = URI.revive(raw);
 			const key = uri.toString();
-			if (kind === 'workspace' && managedRoots.some(root => extUriBiasedIgnorePathCase.isEqualOrParent(uri, root))) {
-				managedUris.add(key);
-			}
 			if (kind === 'folder' && /^(?:local|[a-f0-9]{64})\/projects\/[a-f0-9-]{36}\/builds\/[a-f0-9]{24}(?:\/project)?$/.test(extUriBiasedIgnorePathCase.relativePath(accounts, uri) ?? '')) {
 				builtinUris.add(key);
 			}
@@ -812,7 +830,7 @@ export class StudioLaunchpad extends Disposable {
 			return isWorkspaceIdentifier(window.workspace) ? [{ ...project(window.workspace.configPath, 'workspace'), ...windowState }] : [];
 		});
 		this.recent = recent?.workspaces.map(row => isRecentFolder(row) ? project(row.folderUri, 'folder', row.label) : project(row.workspace.configPath, 'workspace', row.label)) ?? [];
-		this.managedWorkspaceUris = managedUris;
+		this.managedWorkspaceRoots = managedRoots;
 		this.builtinWorkspaceUris = builtinUris;
 		this.hasProjectSnapshot = true;
 		const scopedWindows = this.windows.filter(window => window.studioWorkspaceOwner === owner);
@@ -1021,7 +1039,9 @@ export class StudioLaunchpad extends Disposable {
 		const wrongScope = scope ? owner !== scope.owner || !validPreviewScope(scope) : !!this.blockedOwner && this.blockedOwner === owner;
 		const loading = wrongScope || !this.projectScopeReady() || !owner && !this.hasProjectSnapshot;
 		const windows = loading ? [] : this.windows.filter(window => window.studioWorkspaceOwner === owner);
-		const projects = this.libraryExtras?.projects ?? [];
+		// Account history can arrive before both the native scan and the Bot catalogue. Keep
+		// cached instances in their history slots until the authoritative list (even []) arrives.
+		const projects = this.libraryExtras?.projects ?? (state?.platform && cached ? cached.recent.filter(p => p.managed).map(p => ({ ...p, previewOnly: true as const })) : []);
 		const extra = new Map(projects.map(project => [project.uri, project]));
 		const hidden = new Set(this.libraryExtras?.hiddenUris);
 		const builtins = new Map(this.builtinProjects?.map(p => [p.uri, p]));
@@ -1030,8 +1050,9 @@ export class StudioLaunchpad extends Disposable {
 		}
 		// Extension-owned workspaces need their library record, not a filename fallback.
 		const metadata = new Map(state?.workspaceOwner === owner ? state?.recent.map(row => [row.uri, row]) : undefined);
+		const roots = this.managedWorkspaceRoots ?? [...this.workspaceRoots()];
 		const visible = (row: LaunchpadProject) => !builtins.has(row.uri) && !this.builtinWorkspaceUris.has(row.uri) && !hidden.has(row.uri)
-			&& (extra.has(row.uri) || !metadata.get(row.uri)?.managed && !this.managedWorkspaceUris.has(row.uri));
+			&& (extra.has(row.uri) || !metadata.get(row.uri)?.managed && !this.isManagedWorkspace(row, roots));
 		const live = new Map<string, LaunchpadProject>();
 		for (const window of windows) {
 			if (!live.has(window.uri) || window.dirty) { live.set(window.uri, window); }
@@ -1067,9 +1088,6 @@ export class StudioLaunchpad extends Disposable {
 			return { ...row, previewProjectId: previous.projectId, avatarUrl: row.avatarUrl ?? previous.avatarUrl, entryTypes: previous.entryTypes,
 				artwork: row.distribution ? previous.artwork : undefined };
 		});
-		if (state?.platform && !this.libraryExtras) {
-			for (const p of cachedRows.values()) { if (p.managed && !history.has(p.uri)) { recent.push({ ...p, previewOnly: true }); } }
-		}
 		const preview = loading ? cached : undefined;
 		const shownRecent = preview?.recent ?? (loading ? [] : recent);
 		const shownBuiltins = preview?.builtins ?? (loading ? [] : builtinProjects);

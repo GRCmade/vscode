@@ -87,14 +87,17 @@ export class StudioLibrarySnapshot {
 			const value = JSON.parse(raw);
 			if (value.key !== scope.key) { return empty; }
 			return { ...empty, listings: displayListings(value.listings), listingsKnown: value.listingsKnown === true,
+				remoteRows: scope.owner !== 'local' ? remoteRows(value.remoteRows) : undefined,
 				categoryLabel: value.language === language && typeof value.categoryLabel === 'string' ? value.categoryLabel.slice(0, 128) : undefined };
 		} catch { return empty; }
 	}
 
 	writeAppearance(scope: LibraryPreviewScope, language: string, appearance: LibraryAppearance): void {
 		if (!validPreviewScope(scope) || appearance.key !== scope.key) { return; }
-		appearance.listings = displayListings(appearance.listings);
+		const rows = scope.owner !== 'local' ? remoteRows(appearance.remoteRows) : undefined;
+		appearance.listings = displayListings(appearance.listings, JSON.stringify(rows ?? []).length);
 		const encoded = JSON.stringify({ key: scope.key, language, categoryLabel: appearance.categoryLabel?.slice(0, 128),
+			remoteRows: rows,
 			listingsKnown: appearance.listingsKnown === true, listings: appearance.listings });
 		if (encoded.length <= limit && this.storage.get(appearanceKey, StorageScope.PROFILE) !== encoded) { this.storage.store(appearanceKey, encoded, StorageScope.PROFILE, StorageTarget.MACHINE); }
 	}
@@ -130,9 +133,16 @@ export class StudioLibrarySnapshot {
 	}
 }
 
-function displayListings(rows: PublishedProjects): PublishedProjects {
+/** Restore the index layout only. Links and actions must come from the signed-in account. */
+function remoteRows(rows: LibraryAppearance['remoteRows']): LibraryAppearance['remoteRows'] {
+	if (!Array.isArray(rows)) { return; }
+	return rows.slice(0, 100).flatMap(row => typeof row?.name === 'string' && row.name && row.name.length <= 120
+		? [{ name: row.name, entryTypes: projectEntryTypes({ entryTypes: Array.isArray(row.entryTypes) ? row.entryTypes : [] }) }] : []);
+}
+
+function displayListings(rows: PublishedProjects, reserved = 0): PublishedProjects {
 	const result: PublishedProjects = {};
-	let remaining = limit - 2048;
+	let remaining = limit - 2048 - reserved;
 	for (const [id, row] of Object.entries(rows ?? {}).slice(0, 200)) {
 		if (!projectId.test(id) || !row || typeof row.name !== 'string' || !row.name.trim()) { continue; }
 		const item = { name: row.name.slice(0, 512), avatarUrl: '', accentColor: color.test(row.accentColor) ? row.accentColor : '',

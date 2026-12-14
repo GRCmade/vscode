@@ -17,6 +17,7 @@ export interface LibraryAppearance {
 	listings: PublishedProjects;
 	listingsKnown?: boolean;
 	categoryLabel?: string;
+	remoteRows?: readonly { name: string; entryTypes: string[] }[];
 }
 
 /** A transient presentation overlay. Never persist remote names or artwork into the scanned library. */

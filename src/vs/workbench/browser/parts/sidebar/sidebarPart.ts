@@ -196,7 +196,7 @@ export class SidebarPart extends AbstractPaneCompositePart {
 
 	protected override createHeaderArea(): HTMLElement {
 		const header = super.createHeaderArea();
-		append(header, $('.studio-rail-slot', { 'aria-hidden': 'true' }));
+		append(header, $('.studio-rail-slot'));
 		this.projectHeader = header;
 		return header;
 	}

@@ -246,8 +246,17 @@ export class StudioModeSwitcher extends Disposable {
 				if (editor) { observer.observe(editor); }
 				observedEditor = editor;
 			}
-			const railRect = side?.querySelector<HTMLElement>(':scope > .studio-project-header > .studio-rail-slot')?.getBoundingClientRect();
+			const rail = side?.querySelector<HTMLElement>(':scope > .studio-project-header > .studio-rail-slot');
+			const railRect = rail?.getBoundingClientRect();
 			const expanded = !studioModeState.state.releaseOnly && (active ? !!menuWidth : !!railRect?.width && railRect.height > 0);
+			const controlsParent = !active && expanded && rail ? rail : dock;
+			if (element.parentElement !== controlsParent) {
+				const focused = dock.ownerDocument.activeElement;
+				controlsParent.append(element, search);
+				if (focused instanceof win.HTMLElement && (element.contains(focused) || focused === search)) {
+					focused.focus({ preventScroll: true });
+				}
+			}
 			dock.classList.toggle('studio-rail-open', expanded);
 			slot.classList.toggle('studio-rail-open', expanded);
 			slot.classList.toggle('studio-has-footer', !!side?.querySelector(':scope > .studio-project-footer'));
@@ -280,12 +289,6 @@ export class StudioModeSwitcher extends Disposable {
 				dock.style.top = `${rect.top - parent.top}px`;
 				dock.style.width = `${rect.width}px`;
 				dock.style.height = `${rect.height}px`;
-				if (expanded && railRect) {
-					// A top panel or banner may separate the sidebar from the title bar.
-					dock.style.setProperty('--studio-rail-start', `${railRect.top - rect.top}px`);
-					dock.style.setProperty('--studio-rail-left', `${railRect.left - rect.left + 13}px`);
-					dock.style.setProperty('--studio-rail-width', `${Math.max(0, railRect.width - 26)}px`);
-				}
 				return dock.offsetWidth;
 			}
 		};
@@ -323,6 +326,7 @@ export class StudioModeSwitcher extends Disposable {
 			layout.mainContainer.style.removeProperty('--studio-window-chrome-height');
 			layout.mainContainer.style.removeProperty('--studio-window-chrome-left');
 			layout.mainContainer.style.removeProperty('--studio-window-chrome-right');
+			element.remove(); search.remove();
 			slot.remove(); dock.remove(); toolsDock.remove();
 		}));
 		const update = () => {

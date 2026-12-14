@@ -7,6 +7,7 @@ import { groupByMap } from '../../base/common/collections.js';
 import { edition } from './studioProjectDetailsView.js';
 import { shorten } from '../../base/common/labels.js';
 import { basename } from '../../base/common/path.js';
+import * as semver from '../../base/common/semver/semver.js';
 import type { LaunchpadProject } from './studioLaunchpadCards.js';
 import type { LaunchpadLabel } from './studioLaunchpadPicker.js';
 
@@ -19,6 +20,39 @@ export interface LibraryVariant {
 export function displayVersion(version?: string): string | undefined {
 	const value = version?.trim();
 	return value && (/^\d/.test(value) ? `v${value}` : value);
+}
+
+export interface LibraryGroup {
+	readonly title: string;
+	readonly roots: LaunchpadProject[];
+	readonly projects: LaunchpadProject[];
+}
+
+/** Group copies by display name, but attach a Bot only to its working directory, never to its source ID. */
+export function libraryGroups(projects: LaunchpadProject[]): LibraryGroup[] {
+	const directories = new Set(projects.filter(p => !p.parentUri).map(p => p.uri));
+	const children = new Map<string, LaunchpadProject[]>();
+	const roots: LaunchpadProject[] = [];
+	for (const p of projects) {
+		if (!p.parentUri || !directories.has(p.parentUri)) { roots.push(p); continue; }
+		const instances = children.get(p.parentUri) ?? [];
+		instances.push(p);
+		children.set(p.parentUri, instances);
+	}
+	// An orphaned instance stays accessible even after the folder leaves the history.
+	return Array.from(groupByMap(roots, p => p.managed ? p : p.name).values(), entries => ({
+		title: entries[0].name, roots: entries,
+		projects: entries.flatMap(p => [p, ...(children.get(p.uri) ?? [])]),
+	}));
+}
+
+/** Keep the gallery in history order. Only sort the sidebar's copy of the members. */
+export function compareLibraryRows(a: LaunchpadProject, b: LaunchpadProject): number {
+	const rank = (p: LaunchpadProject) => p.managed ? 3 : p.distribution === 'release' ? 2 : p.distribution === 'download' ? 1 : 0;
+	const order = rank(a) - rank(b);
+	if (order || a.distribution !== 'release' || b.distribution !== 'release') { return order; }
+	const left = semver.valid(a.version ?? ''), right = semver.valid(b.version ?? '');
+	return left && right ? semver.rcompare(left, right) : Number(!!right) - Number(!!left);
 }
 
 /** Labels are shared across filters and pin sections. A matching name is a display group, while actions retain the individual URI. */

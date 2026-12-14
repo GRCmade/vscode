@@ -17,6 +17,7 @@ import { IsMainWindowFullscreenContext, IsCompactTitleBarContext, TitleBarStyleC
 import { CustomTitleBarVisibility, TitleBarSetting, TitlebarStyle } from '../../../../platform/window/common/window.js';
 import { NotificationsPosition, NotificationsSettings } from '../../../common/notifications.js';
 import { studioProjectActionsMenuGroup } from '../../actions/studioProjectQuickAccess.js';
+import { studioLocaleStrings } from '../../../services/localization/common/studioLocaleStrings.js';
 
 /**
  * Menu group for actions contributed to {@link MenuId.TitleBar} that should render
@@ -26,24 +27,25 @@ import { studioProjectActionsMenuGroup } from '../../actions/studioProjectQuickA
  */
 export const TitleBarLeadingActionsGroup = '0_leading';
 
-MenuRegistry.appendMenuItem(MenuId.TitleBarAdjacentCenter, {
+const canRunProject = ContextKeyExpr.and(ContextKeyExpr.has('studio.projectAvailable'), ContextKeyExpr.has('isWorkspaceTrusted'));
+MenuRegistry.appendMenuItem(MenuId.MenubarStudioRunMenu, {
 	command: {
 		id: 'studio.openProject',
-		get title() { return MenuRegistry.getCommand('studio.openProject')?.title ?? localize('studio.runProject', "Run Project"); },
+		title: studioLocaleStrings.runProject,
+		precondition: canRunProject,
 		icon: Codicon.play
 	},
-	when: ContextKeyExpr.equals('studio.projectAvailable', true),
 	group: studioProjectActionsMenuGroup,
 	order: 0
 });
-MenuRegistry.appendMenuItem(MenuId.TitleBarAdjacentCenter, {
+MenuRegistry.appendMenuItem(MenuId.MenubarStudioRunMenu, {
 	command: {
-		id: 'studio.openProjectRelease',
-		get title() { return MenuRegistry.getCommand('studio.openProjectRelease')?.title ?? localize('studio.runProjectRelease', "Run (Release Mode)"); },
+		id: 'studio.enterSteamMode',
+		title: studioLocaleStrings.runSteam,
+		precondition: ContextKeyExpr.and(canRunProject, ContextKeyExpr.not('studio.steamMode')),
 		icon: Codicon.rocket
 	},
-	when: ContextKeyExpr.equals('studio.projectReleaseAvailable', true),
-	group: studioProjectActionsMenuGroup, order: 0.5
+	group: studioProjectActionsMenuGroup, order: 1
 });
 
 

@@ -35,7 +35,8 @@ registerAction2(class StudioProjectQuickAccess extends Action2 {
 		const quickInput = accessor.get(IQuickInputService);
 		const availableActions = () => {
 			if (!contextKeys.contextMatchesRules(studioProjectActionsContext)) { return []; }
-			const actions = menuService.getMenuActions(MenuId.TitleBarAdjacentCenter, contextKeys).find(([group]) => group === studioProjectActionsMenuGroup)?.[1] ?? [];
+			const actions = [MenuId.MenubarStudioRunMenu, MenuId.TitleBarAdjacentCenter].flatMap(menu =>
+				menuService.getMenuActions(menu, contextKeys).find(([group]) => group === studioProjectActionsMenuGroup)?.[1] ?? []);
 			return actions.filter((action): action is MenuItemAction => action instanceof MenuItemAction && action.enabled);
 		};
 		const items = availableActions().map(action => ({ id: action.id, label: action.label, iconClass: action.class }));

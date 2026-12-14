@@ -30,11 +30,17 @@ interface AccountMenuState {
 }
 
 const accountMenuChange = new Emitter<AccountMenuState>();
-CommandsRegistry.registerCommand('studio.internalUpdateAccountMenuState', (_accessor, state: AccountMenuState) => accountMenuChange.fire(state));
+let currentAccount: AccountMenuState | undefined;
+CommandsRegistry.registerCommand('studio.internalUpdateAccountMenuState', (_accessor, state: AccountMenuState) => {
+	currentAccount = state;
+	accountMenuChange.fire(state);
+});
 
 export class StudioAccountMenu extends Disposable {
 	private view: IOpenContextView | undefined;
-	private state: AccountMenuState | undefined;
+	private state = currentAccount;
+	readonly onDidChangeIdentity = accountMenuChange.event;
+	get identity(): AccountMenuState | undefined { return this.state; }
 	private updateView: (() => void) | undefined;
 	private generation = 0;
 	private updates = 0;

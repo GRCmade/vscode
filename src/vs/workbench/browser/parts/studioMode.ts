@@ -24,6 +24,9 @@ import { studioBotIcon } from '../../common/studioProjectIcons.js';
 import { studioLocaleStrings } from '../../services/localization/common/studioLocaleStrings.js';
 import { icon as studioIcon } from '../studioUiElements.js';
 import { IKeybindingService } from '../../../platform/keybinding/common/keybinding.js';
+import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
+import { IEditorService } from '../../services/editor/common/editorService.js';
+import { StudioStartInput } from './editor/studioStartInput.js';
 
 /** Space reserved by the embedded project for the retained native workbench controls. */
 export const studioWindowChrome = { active: false, projectUri: undefined as string | undefined, height: 52, railHeight: 0, left: 0, right: 0, revision: 0 };
@@ -40,7 +43,6 @@ export const studioSteamToolDefinitions = [
 	{ id: 'editor', icon: 'code', editor: true },
 	{ id: 'settings', icon: 'settings-gear', command: 'studio.openSettings' },
 	{ id: 'login', icon: 'sign-in', command: 'studio.openLogin' },
-	{ id: 'info', icon: 'package', view: 'studio.projectInfo' },
 	{ id: 'assistant', icon: studioBotIcon, view: 'studio.developerAssistant' },
 	{ id: 'trace', icon: 'history', view: 'studio.trace' },
 	{ id: 'terminal', icon: 'terminal', view: 'terminal' },
@@ -81,6 +83,7 @@ export interface StudioModeState {
 }
 
 export function isStudioSteamToolAvailable(id: string | undefined): boolean {
+	if (id === 'info') { return false; } // Retired tool in an older workspace memento.
 	if (id === 'login' && !studioModeState.state.platform) { return false; }
 	return !studioModeState.state.releaseOnly || id !== 'editor' && id !== 'assistant';
 }
@@ -152,6 +155,8 @@ export class StudioModeSwitcher extends Disposable {
 		@IWorkbenchLayoutService layout: IWorkbenchLayoutService,
 		@IHoverService hoverService: IHoverService,
 		@IKeybindingService keys: IKeybindingService,
+		@IEditorService editors: IEditorService,
+		@IInstantiationService instantiation: IInstantiationService,
 	) {
 		super();
 		// Reserve title-bar space while the actual control stays in one live overlay.
@@ -161,8 +166,17 @@ export class StudioModeSwitcher extends Disposable {
 		const caption = append(dock, $('.studio-project-caption'));
 		this.menuHost = append(caption, $('.studio-project-menu'));
 		const name = append(caption, $('button.studio-project-name', { type: 'button' }));
-		const text = append(name, $('span'));
-		append(name, studioIcon('chevron-down'));
+		const avatar = append(name, $<HTMLImageElement>('img.studio-project-avatar', { alt: '', draggable: 'false', referrerpolicy: 'no-referrer' }));
+		const folder = append(name, studioIcon('folder'));
+		const text = append(name, $('span.studio-project-label'));
+		this._register(addDisposableListener(avatar, 'error', () => { avatar.hidden = true; folder.hidden = false; }));
+		this._register(addDisposableListener(name, 'click', () => {
+			if (studioModeState.busy || studioModeState.state.releaseOnly) { return; }
+			const existing = editors.editors.find(editor => editor instanceof StudioStartInput);
+			void editors.openEditor(existing ?? instantiation.createInstance(StudioStartInput), { pinned: true, revealIfOpened: true }).then(pane => {
+				if (pane && pane.group.activeEditor === pane.input && !studioModeState.busy) { pane.group.focus(); }
+			}, error => this.notifications.error(error));
+		}));
 		const sidebar = append(caption, $('button.studio-sidebar-toggle', { type: 'button', 'aria-label': studioLocaleStrings.sidebar }));
 		const sidebarIcon = append(sidebar, studioIcon('layout-sidebar-left'));
 		const element = append(dock, $('.studio-mode-switcher', { role: 'group' }));
@@ -183,7 +197,18 @@ export class StudioModeSwitcher extends Disposable {
 		const ideHover = hover(ide);
 		this.updateCaption = () => {
 			const title = studioModeState.state.project?.name || this.workspaceName || 'SteamHarness';
-			if (text.textContent !== title) { text.textContent = title; nameHover.update(title); }
+			const source = studioModeState.state.project?.avatarUrl;
+			if (source && avatar.getAttribute('src') !== source) {
+				folder.hidden = true;
+				avatar.hidden = false;
+				avatar.src = source;
+			} else if (!source) {
+				avatar.removeAttribute('src'); avatar.hidden = true; folder.hidden = false;
+			}
+			if (text.textContent !== title) {
+				text.textContent = title;
+				nameHover.update(`${title} · ${studioLocaleStrings.projectDetails}`);
+			}
 		};
 		const identity = append(element, $('span.studio-release-project', { hidden: true }));
 		const logo = append(identity, $('img.studio-release-project-logo', { alt: '' })) as HTMLImageElement;
@@ -261,6 +286,8 @@ export class StudioModeSwitcher extends Disposable {
 			}
 			dock.classList.toggle('studio-rail-open', expanded);
 			slot.classList.toggle('studio-rail-open', expanded);
+			const joined = !!railRect && expanded && Math.abs(railRect.top - slot.getBoundingClientRect().bottom) <= 8;
+			layout.mainContainer.classList.toggle('studio-joined-sidebar', joined);
 			slot.classList.toggle('studio-has-footer', !!side?.querySelector(':scope > .studio-project-footer'));
 			sidebar.hidden = active;
 			sidebar.setAttribute('aria-expanded', String(layout.isVisible(Parts.SIDEBAR_PART)));
@@ -291,6 +318,12 @@ export class StudioModeSwitcher extends Disposable {
 				dock.style.top = `${rect.top - parent.top}px`;
 				dock.style.width = `${rect.width}px`;
 				dock.style.height = `${rect.height}px`;
+				if (joined && side && railRect) {
+					const frame = side.getBoundingClientRect();
+					dock.style.setProperty('--studio-sidebar-left', `${frame.left - rect.left}px`);
+					dock.style.setProperty('--studio-sidebar-width', `${frame.width}px`);
+					dock.style.setProperty('--studio-rail-start', `${railRect.top - rect.top}px`);
+				}
 				return dock.offsetWidth;
 			}
 		};
@@ -322,7 +355,7 @@ export class StudioModeSwitcher extends Disposable {
 		}));
 		observer.observe(dock); observer.observe(toolsDock); observer.observe(slot); observer.observe(left);
 		this._register(toDisposable(() => {
-			layout.mainContainer.classList.remove('studio-project-window', 'studio-stacked-tools');
+			layout.mainContainer.classList.remove('studio-project-window', 'studio-stacked-tools', 'studio-joined-sidebar');
 			layout.mainContainer.style.removeProperty('--studio-tools-header-height');
 			observer.disconnect(); sideChildren.disconnect(); getWindow(dock).clearTimeout(timer);
 			layout.mainContainer.style.removeProperty('--studio-window-chrome-height');
@@ -376,10 +409,10 @@ export class StudioModeSwitcher extends Disposable {
 			// Keep the hit area in sync as the controls move between the sidebar and the window edge.
 			publishChrome();
 		};
-		for (const [button, command] of [[mode, 'studio.internalEnterSteamMode'], [ide, 'studio.internalEnterIdeMode'], [sidebar, 'workbench.action.toggleSidebarVisibility'], [search, 'workbench.action.quickOpen'], [name, 'studio.showProjectActions'], [toggle, 'workbench.action.toggleAuxiliaryBar']] as const) {
+		for (const [button, command] of [[mode, 'studio.internalEnterSteamMode'], [ide, 'studio.internalEnterIdeMode'], [sidebar, 'workbench.action.toggleSidebarVisibility'], [search, 'workbench.action.quickOpen'], [toggle, 'workbench.action.toggleAuxiliaryBar']] as const) {
 			this._register(addDisposableListener(button, 'click', () => {
 				if (button.getAttribute('aria-pressed') === 'true') { return; }
-				void this.commands.executeCommand(button === name && !studioModeState.state.available ? 'workbench.action.openRecent' : command).catch(error => this.notifications.error(error));
+				void this.commands.executeCommand(command).catch(error => this.notifications.error(error));
 			}));
 		}
 		this._register(studioModeState.onDidChangeState(update));

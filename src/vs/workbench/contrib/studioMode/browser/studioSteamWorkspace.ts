@@ -132,6 +132,9 @@ export class StudioSteamWorkspace extends Disposable {
 			const tool = studioSteamToolDefinitions.find(tool => 'view' in tool && tool.view === event.id);
 			if (!tool) { return; }
 			if (tool.id === 'terminal') {
+				// Restoring the auxiliary container can briefly show its fallback view.
+				// Only explicit requests after the transition should replace the saved tab.
+				if (studioModeState.busy) { return; }
 				terminalRequest = this.visibilityRevision;
 				attachTerminals.schedule();
 				return;
@@ -410,7 +413,8 @@ export class StudioSteamWorkspace extends Disposable {
 		const tab = group ? this.tabs.find(tab => tab.group === group && tab.editor === group.activeEditor) : this.tabs.find(tab => tab.id === this.active);
 		if (tab && group) { await this.select(tab.id, true); }
 		const kind = this.category(tab);
-		const command = tab?.editor instanceof StudioToolViewInput ? kind === 'versions' ? 'studio.selectVersionsProject' : 'studio.selectInfoProject' : 'studio.selectToolInstanceProject';
+		if (kind !== 'versions') { return; }
+		const command = tab?.editor instanceof StudioToolViewInput ? 'studio.selectVersionsProject' : 'studio.selectToolInstanceProject';
 		await this.commands.executeCommand(command, kind);
 	}
 

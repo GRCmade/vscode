@@ -410,7 +410,6 @@ export class CompositeBarActionViewItem extends BaseActionViewItem {
 				case 'workbench.view.scm': label = studioLocaleStrings.changes; break;
 				case 'workbench.view.debug': label = studioLocaleStrings.run; break;
 				case 'workbench.view.extensions': label = studioLocaleStrings.extensions; break;
-				case 'studio-info': label = studioLocaleStrings.project; break;
 				default: label = this.action.label;
 			}
 			this.container.dataset.studioLabel = label;

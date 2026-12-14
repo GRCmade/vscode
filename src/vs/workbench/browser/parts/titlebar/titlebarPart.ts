@@ -25,8 +25,8 @@ import { Emitter, Event } from '../../../../base/common/event.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
 import { Parts, IWorkbenchLayoutService, ActivityBarPosition, LayoutSettings, EditorActionsLocation, EditorTabsMode } from '../../../services/layout/browser/layoutService.js';
-import { createActionViewItem, fillInActionBarActions, MenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
-import { Action2, IMenu, IMenuService, MenuId, MenuItemAction, registerAction2, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
+import { createActionViewItem, fillInActionBarActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
+import { Action2, IMenu, IMenuService, MenuId, registerAction2, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { IContextKey, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IHostService } from '../../../services/host/browser/host.js';
 import { WindowTitle } from './windowTitle.js';
@@ -67,16 +67,6 @@ import { STEAMHARNESS_ICON_DATA_URI } from '../../../common/studioBranding.js';
 export interface ITitleVariable {
 	readonly name: string;
 	readonly contextKey: string;
-}
-
-class StudioProjectRunActionViewItem extends MenuEntryActionViewItem {
-	override render(container: HTMLElement): void {
-		this.options.icon = true;
-		this.options.label = false;
-		super.render(container);
-		container.classList.add('studio-workflow-run');
-		container.classList.toggle('studio-titlebar-primary-run', this.action.id === 'studio.openProject');
-	}
 }
 
 export interface ITitleProperties {
@@ -356,7 +346,7 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 		@IContextMenuService private readonly contextMenuService: IContextMenuService,
 		@IConfigurationService protected readonly configurationService: IConfigurationService,
 		@IBrowserWorkbenchEnvironmentService protected readonly environmentService: IBrowserWorkbenchEnvironmentService,
-		@IInstantiationService instantiationService: IInstantiationService,
+		@IInstantiationService private readonly workbenchInstantiationService: IInstantiationService,
 		@IThemeService themeService: IThemeService,
 		@IStorageService private readonly storageService: IStorageService,
 		@IWorkbenchLayoutService layoutService: IWorkbenchLayoutService,
@@ -371,7 +361,7 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 		super(id, { hasTitle: false }, themeService, storageService, layoutService);
 
 		const scopedEditorService = editorService.createScoped(editorGroupsContainer, this._store);
-		this.instantiationService = this._register(instantiationService.createChild(new ServiceCollection(
+		this.instantiationService = this._register(workbenchInstantiationService.createChild(new ServiceCollection(
 			[IEditorService, scopedEditorService]
 		)));
 
@@ -531,7 +521,8 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 		this.centerContent = append(this.rootContainer, $('.titlebar-center'));
 		this.rightContent = append(this.rootContainer, $('.titlebar-right'));
 		if (this.hasStudioModeSwitcher) {
-			const switcher = this._register(this.instantiationService.createInstance(StudioModeSwitcher, this.leftContent, this.rightContent));
+			// The project overview can belong to a Steam tool group outside the title bar's scoped editor service.
+			const switcher = this._register(this.workbenchInstantiationService.createInstance(StudioModeSwitcher, this.leftContent, this.rightContent));
 			this.studioMenuHost = switcher.menuHost;
 			append(this.leftContent, $('.studio-editor-strip-slot', { 'aria-hidden': 'true' }));
 			const updateProject = () => switcher.setWorkspaceName(this.windowTitle.workspaceName);
@@ -574,9 +565,7 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 				toolbarOptions: {
 					primaryGroup: () => true,
 				},
-				actionViewItemProvider: (action, options) => action instanceof MenuItemAction && action.id === 'studio.openProject'
-					? this.instantiationService.createInstance(StudioProjectRunActionViewItem, action, options)
-					: createActionViewItem(this.instantiationService, action, options),
+				actionViewItemProvider: (action, options) => createActionViewItem(this.instantiationService, action, options),
 				hoverDelegate: this.hoverDelegate
 			}));
 
@@ -936,8 +925,7 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 		}
 
 		const getMenuActions = (menu: MenuId) => this.menuService.getMenuActions(menu, this.contextKeyService).flatMap(([, entries]) => entries);
-		const adjacentOverflow = this.centerAdjacentToolBarElement?.classList.contains('overflowing');
-		const projectActions = getMenuActions(MenuId.TitleBarAdjacentCenter).filter(action => adjacentOverflow || action.id !== 'studio.openProject');
+		const projectActions = getMenuActions(MenuId.TitleBarAdjacentCenter);
 		const commandCenterActions = this.isCommandCenterVisible
 			? getMenuActions(MenuId.CommandCenter).filter(action => !this.isAuxiliary || !(action instanceof SubmenuItemAction && action.item.submenu === MenuId.CommandCenterCenter))
 			: [];

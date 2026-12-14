@@ -192,7 +192,7 @@ export class StudioModeContribution extends Disposable {
 		}));
 		this._register(MenuRegistry.appendMenuItem(MenuId.EditorTitle, {
 			command: { id: 'studio.internalSelectSteamInstanceProject', title: selectProjectTitle },
-			when: ContextKeyExpr.and(ContextKeyExpr.has('studio.steamMode'), ContextKeyExpr.or(ContextKeyExpr.equals('studio.steamTool', 'info'), ContextKeyExpr.equals('studio.steamTool', 'versions'))),
+			when: ContextKeyExpr.and(ContextKeyExpr.has('studio.steamMode'), ContextKeyExpr.equals('studio.steamTool', 'versions')),
 			group: '2_configuration',
 		}));
 		const updateMode = (state: typeof studioModeState.state) => {

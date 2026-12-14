@@ -2039,8 +2039,8 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 		}
 	}
 
-	// Keep native drag/drop, menus and editor-group ownership. Only a single unwrapped
-	// main group may occupy the free title-bar space between the two control docks.
+	// Dock the native strips of a horizontal row. Use the actual sash positions so
+	// resizing or swapping columns never moves a tab into the neighbouring group.
 	private layoutStudioStrip(): void {
 		if (this.groupsView !== this.editorPartsView.mainPart || !this.tabsAndActionsContainer) { return; }
 		if (!this.studioStrip) {
@@ -2052,13 +2052,24 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 		}
 		const { wrapTabs, pinnedTabsOnSeparateRow } = this.groupsView.partOptions;
 		const bounds = this.studioStrip.getBoundingClientRect();
-		const docked = !wrapTabs && !pinnedTabsOnSeparateRow && this.groupsView.groups.length === 1 && bounds.width >= 216 && bounds.height >= this.tabHeight;
+		let left = bounds.left;
+		let right = bounds.right;
+		let docked = !wrapTabs && !pinnedTabsOnSeparateRow && bounds.width >= 216 && bounds.height >= this.tabHeight;
+		if (docked && this.groupsView.groups.length > 1) {
+			const columns = this.groupsView.groups.map(group => ({ group, rect: group.element.getBoundingClientRect() }))
+				.filter(column => column.rect.width && column.rect.height).sort((a, b) => a.rect.left - b.rect.left);
+			const index = columns.findIndex(column => column.group === this.groupView);
+			const edges = [bounds.left, ...columns.slice(1).map(column => column.rect.left), bounds.right];
+			docked = index >= 0 && columns.every(({ rect }, i) => Math.abs(rect.top - columns[0].rect.top) < 1 && edges[i + 1] - edges[i] >= 164);
+			if (docked) { left = edges[index]; right = edges[index + 1]; }
+		}
 		this.tabsAndActionsContainer.classList.toggle('studio-title-tabs', docked);
+		this.tabsAndActionsContainer.classList.toggle('studio-column-divider', docked && left > bounds.left);
 		if (docked) {
 			const style = this.tabsAndActionsContainer.style;
-			style.setProperty('--studio-tabs-x', `${bounds.left}px`);
+			style.setProperty('--studio-tabs-x', `${left}px`);
 			style.setProperty('--studio-tabs-y', `${bounds.top}px`);
-			style.setProperty('--studio-tabs-width', `${bounds.width}px`);
+			style.setProperty('--studio-tabs-width', `${right - left}px`);
 			style.setProperty('--studio-tabs-height', `${bounds.height}px`);
 		}
 	}

@@ -53,6 +53,7 @@ import { IDefaultAccountService } from '../../../platform/defaultAccount/common/
 import { WORKBENCH_MENU_MOTION_CLASS, workbenchMenuCloseAnimation } from '../actions/menuMotion.js';
 import { createCodexAccountMenuActions, ICodexAccountService, shouldShowCodexAccount } from '../../services/agentHost/browser/codexAccountService.js';
 import { StudioAccountMenu } from './studioAccountMenu.js';
+import { studioLocaleStrings } from '../../services/localization/common/studioLocaleStrings.js';
 
 export class GlobalCompositeBar extends Disposable {
 
@@ -289,6 +290,7 @@ export class AccountsActivityActionViewItem extends AbstractGlobalActivityAction
 	private initialized = false;
 	private sessionFromEmbedder = new Lazy<Promise<AuthenticationSessionInfo | undefined>>(() => getCurrentAuthenticationSessionInfo(this.secretStorageService, this.productService));
 	private avatarImg: HTMLImageElement | undefined;
+	private accountName: HTMLElement | undefined;
 	private readonly studioAccountMenu: StudioAccountMenu;
 
 	constructor(
@@ -415,6 +417,9 @@ export class AccountsActivityActionViewItem extends AbstractGlobalActivityAction
 			this.label.classList.remove('has-avatar');
 		};
 		append(this.label, this.avatarImg);
+		container.classList.add('studio-profile-item');
+		this.accountName = append(this.label, $('span.studio-footer-name'));
+		this._register(this.studioAccountMenu.onDidChangeIdentity(() => this.updateAvatar()));
 
 		this.updateAvatar();
 	}
@@ -425,7 +430,13 @@ export class AccountsActivityActionViewItem extends AbstractGlobalActivityAction
 		}
 
 		let avatarIcon: URI | undefined;
-		if (this.configurationService.getValue<boolean>(ACCOUNTS_AVATAR_SETTING)) {
+		const identity = this.studioAccountMenu.identity;
+		if (this.accountName) {
+			this.accountName.textContent = identity?.hasAccount ? identity.name : identity?.labels.signIn ?? studioLocaleStrings.signIn;
+		}
+		if (identity) {
+			if (identity.hasAccount && identity.avatarUrl) { avatarIcon = URI.parse(identity.avatarUrl); }
+		} else if (this.configurationService.getValue<boolean>(ACCOUNTS_AVATAR_SETTING)) {
 			avatarIcon = this.getDefaultAccountAvatarIcon();
 			if (!avatarIcon) {
 				for (const accounts of this.groupedAccounts.values()) {
@@ -443,7 +454,8 @@ export class AccountsActivityActionViewItem extends AbstractGlobalActivityAction
 		}
 
 		if (avatarIcon) {
-			this.avatarImg.src = FileAccess.uriToBrowserUri(avatarIcon).toString(true);
+			const source = FileAccess.uriToBrowserUri(avatarIcon).toString(true);
+			if (this.avatarImg.getAttribute('src') !== source) { this.avatarImg.src = source; }
 			this.avatarImg.style.display = '';
 			this.label.classList.add('has-avatar');
 		} else {

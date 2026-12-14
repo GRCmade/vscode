@@ -425,6 +425,8 @@ export class MenuBar extends Disposable {
 		const menuToUpdate = this.menus.filter(menuBarMenu => menuBarMenu.label === menu.label);
 		if (menuToUpdate && menuToUpdate.length) {
 			menuToUpdate[0].actions = menu.actions;
+			// Compact submenus retain the old array when a command's context changes.
+			if (this.isCompact) { this.update(); }
 		}
 	}
 

@@ -4,20 +4,6 @@
  *--------------------------------------------------------------------------------------------*/
 
 /* Part Element */
-.monaco-workbench .part.titlebar .studio-workflow-run .action-label {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	box-sizing: border-box;
-	height: 24px;
-	width: 24px;
-	min-width: 24px;
-	padding: 0;
-	border-radius: 4px;
-	font-size: 16px;
-	-webkit-app-region: no-drag;
-}
-
 .monaco-workbench .part.titlebar {
 	display: flex;
 	flex-direction: row;
@@ -554,7 +540,7 @@
 }
 
 /* Keep the project run available when the native window leaves little title-bar space. */
-.monaco-workbench .part.titlebar > .titlebar-container.studio-narrow-titlebar > .titlebar-right > .center-adjacent-toolbar-container .action-item:not(.studio-titlebar-primary-run) {
+.monaco-workbench .part.titlebar > .titlebar-container.studio-narrow-titlebar > .titlebar-right > .center-adjacent-toolbar-container {
 	display: none;
 }
 

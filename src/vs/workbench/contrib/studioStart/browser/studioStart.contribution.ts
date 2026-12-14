@@ -4,7 +4,6 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Dimension } from '../../../../base/browser/dom.js';
-import { URI } from '../../../../base/common/uri.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -14,29 +13,14 @@ import { ITelemetryService } from '../../../../platform/telemetry/common/telemet
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { EditorPaneDescriptor, IEditorPaneRegistry } from '../../../browser/editor.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
-import { IStudioStartService, StudioStartView } from '../../../browser/parts/editor/studioStart.js';
-import { EditorExtensions, IEditorFactoryRegistry, IUntypedEditorInput } from '../../../common/editor.js';
+import { StudioStartView } from '../../../browser/parts/editor/studioStart.js';
+import { StudioStartInput } from '../../../browser/parts/editor/studioStartInput.js';
+import { EditorExtensions, IEditorFactoryRegistry } from '../../../common/editor.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
 import { IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { ProjectCreationDialogRequest, StudioProjectCreateDialog } from './studioProjectCreateDialog.js';
 import { ProjectUploadDialogRequest, StudioProjectUploadDialog } from './studioProjectUploadDialog.js';
-
-class StudioStartInput extends EditorInput {
-	static readonly ID = 'studio.start';
-	override get typeId(): string { return StudioStartInput.ID; }
-	get resource(): URI { return URI.from({ scheme: 'studio-start', path: '/start' }); }
-	constructor(@IStudioStartService private readonly start: IStudioStartService) {
-		super();
-		let label = this.getName();
-		this._register(start.onDidChange(() => {
-			const next = this.getName();
-			if (next !== label) { label = next; this._onDidChangeLabel.fire(); }
-		}));
-	}
-	override getName(): string { return this.start.state?.labels.overview ?? 'SteamHarness'; }
-	override matches(other: EditorInput | IUntypedEditorInput): boolean { return other instanceof StudioStartInput || super.matches(other); }
-}
 
 class StudioStartEditor extends EditorPane {
 	static readonly ID = 'studio.startEditor';

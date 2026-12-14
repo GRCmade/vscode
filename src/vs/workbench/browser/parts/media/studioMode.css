@@ -1,6 +1,6 @@
 .monaco-workbench .studio-mode-slot { height: 100%; flex: 0 1 365px; min-width: 0; }
 .monaco-workbench .studio-mode-slot.studio-rail-open { flex: 0 1 auto; }
-.monaco-workbench .studio-editor-strip-slot { flex: 1 1 auto; min-width: 0; height: 100%; margin: 0 38px 0 5px; }
+.monaco-workbench .studio-editor-strip-slot { flex: 1 1 auto; min-width: 0; height: 100%; margin-left: 5px; }
 .monaco-workbench.studio-steam-mode .studio-editor-strip-slot { display: none; }
 .monaco-workbench.studio-project-window .part.editor > .content .editor-group-container > .title > .tabs-and-actions-container.studio-title-tabs {
 	position: fixed;
@@ -10,22 +10,57 @@
 	height: var(--studio-tabs-height);
 	align-items: center;
 	z-index: 20;
+	pointer-events: none;
 	background: var(--vscode-titleBar-activeBackground);
 	-webkit-app-region: drag;
 }
-.monaco-workbench .studio-title-tabs :is(.tab, .editor-actions, .scrollbar, .tabs-bar-add-tab) { -webkit-app-region: no-drag; }
+.monaco-workbench .studio-title-tabs :is(.tab, .editor-actions, .scrollbar, .tabs-bar-add-tab) { pointer-events: auto; -webkit-app-region: no-drag; }
+.monaco-workbench .studio-title-tabs.studio-column-divider { box-sizing: border-box; border-left: 1px solid var(--vscode-panel-border); }
+.monaco-workbench.studio-project-window .studio-title-tabs > .editor-actions { margin-right: 0; padding-right: 0; }
 .monaco-workbench.studio-project-window .part.editor > .content .editor-group-container > .title > .studio-title-tabs > .monaco-scrollable-element { align-self: center; height: calc(var(--editor-group-tab-height) + 8px) !important; }
 .monaco-workbench.studio-project-window .part.editor > .content .editor-group-container > .title > .studio-title-tabs { background-color: var(--vscode-titleBar-activeBackground) !important; }
 .monaco-workbench.studio-project-window .titlebar-container:has(.studio-mode-slot.studio-has-footer) .studio-global-action { display: none !important; }
-.monaco-workbench .part.sidebar .studio-project-footer { padding: 0 12px; border-top: 1px solid var(--vscode-panel-border); }
-.monaco-workbench .studio-project-footer > div { flex: 1; }
+.monaco-workbench .part.sidebar .studio-project-footer { padding: 0 10px; box-sizing: border-box; box-shadow: inset 0 1px var(--vscode-panel-border, var(--vscode-widget-border)); }
+.monaco-workbench .studio-project-footer > div { flex: 1; min-width: 0; }
 .monaco-workbench .studio-project-footer .actions-container { justify-content: space-between; }
+.monaco-workbench .studio-footer-name { display: none; }
+.monaco-workbench .studio-project-footer .action-item.studio-profile-item { min-width: 0; flex: 1; width: auto; display: flex; align-items: center; justify-content: flex-start; }
+.monaco-workbench .studio-project-footer .studio-profile-item .action-label.codicon { display: flex; align-items: center; justify-content: flex-start; gap: 8px; padding: 0 6px; min-width: 0; width: auto; max-width: 100%; overflow: hidden; }
+.monaco-workbench .studio-project-footer .studio-footer-name { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 500 13px/20px var(--vscode-font-family, system-ui); user-select: text; -webkit-user-select: text; }
+.monaco-workbench .studio-project-footer .studio-global-action:last-child { margin-left: auto; }
 .monaco-workbench .studio-project-footer .action-item { position: relative; }
 .monaco-workbench .studio-project-footer .action-label { display: flex; justify-content: center; align-items: center; height: 28px; min-width: 28px; border-radius: 4px; }
 .monaco-workbench .studio-project-footer .action-label:hover { background: var(--vscode-toolbar-hoverBackground); }
-.monaco-workbench .studio-project-footer .accounts-avatar { height: 22px; width: 22px; border-radius: 50%; }
+.monaco-workbench .studio-project-footer .action-label .accounts-avatar { height: 22px; width: 22px; flex: none; object-fit: cover; border-radius: 50%; }
 .monaco-workbench .studio-project-footer .has-avatar::before { display: none; }
 .monaco-workbench .studio-project-footer .badge { position: absolute; top: 0; right: 0; pointer-events: none; }
+.monaco-workbench.studio-joined-sidebar .part.sidebar:has(> .studio-project-header) {
+	border-top: 0 !important;
+	border-top-left-radius: 0 !important;
+	border-top-right-radius: 0 !important;
+}
+.monaco-workbench.studio-joined-sidebar .studio-mode-in-ide.studio-rail-open::before {
+	content: '';
+	position: absolute;
+	pointer-events: none;
+	left: var(--studio-sidebar-left);
+	top: 4px;
+	width: var(--studio-sidebar-width);
+	height: calc(var(--studio-rail-start) - 4px);
+	box-sizing: border-box;
+	border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border));
+	border-bottom: 0;
+	border-radius: 8px 8px 0 0;
+	background-color: var(--vscode-sideBar-background);
+}
+.monaco-workbench .studio-project-caption { position: relative; }
+.monaco-workbench .studio-aux-controls { display: flex; align-items: center; gap: 2px; margin-left: auto; flex: none; order: 10; }
+.monaco-workbench .studio-aux-controls button { border: 0; background: transparent; border-radius: 4px; color: inherit; cursor: pointer; display: grid; place-items: center; width: 26px; height: 26px; }
+.monaco-workbench .studio-aux-controls button:hover { background: var(--vscode-toolbar-hoverBackground); }
+.monaco-workbench .studio-aux-controls button:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.monaco-workbench.studio-steam-mode .studio-aux-controls,
+.monaco-workbench .part.auxiliarybar:has(> .header) > .title > .studio-aux-controls,
+.monaco-workbench .part.auxiliarybar:has(.studio-aux-controls) > .title .action-item:has(.codicon-auxiliarybar-close) { display: none; }
 .monaco-workbench.studio-project-window:not(.studio-steam-mode) .part.titlebar > .titlebar-container:not(.studio-auxiliary-titlebar) > .titlebar-center { display: none; }
 .monaco-workbench.studio-project-window .part.titlebar > .titlebar-container:not(.studio-auxiliary-titlebar) > .titlebar-left { width: auto; min-width: 0; flex: 1; }
 .monaco-workbench.studio-project-window .part.titlebar > .titlebar-container:not(.studio-auxiliary-titlebar) > .titlebar-right { width: auto; flex: none; }
@@ -46,7 +81,7 @@
 	color: var(--vscode-sideBar-foreground, var(--vscode-foreground));
 }
 .monaco-workbench :is(.studio-steam-window-chrome, .studio-rail-slot) [hidden] { display: none !important; }
-.monaco-workbench .studio-project-menu { flex: none; -webkit-app-region: no-drag; }
+.monaco-workbench .studio-project-menu { flex: none; position: relative; z-index: 2501; -webkit-app-region: no-drag; }
 .monaco-workbench .studio-project-menu:empty { display: none; }
 .monaco-workbench .studio-project-menu .menubar { height: 30px; width: 26px; }
 .monaco-workbench .studio-steam-toggle-files { display: flex; padding: 5px; color: inherit; background: transparent; border: none; border-radius: 4px; cursor: pointer; -webkit-app-region: no-drag; }
@@ -79,9 +114,11 @@
 	-webkit-user-select: text;
 	-webkit-app-region: no-drag;
 }
-.monaco-workbench .studio-project-caption .studio-project-name { font-size: 15px; font-weight: 600; padding: 4px; }
-.monaco-workbench .studio-project-name > span:first-child, .monaco-workbench .studio-project-search > span:not(.codicon) { overflow: hidden; text-overflow: ellipsis; }
 .monaco-workbench :is(.studio-steam-window-chrome, .studio-rail-slot) .codicon { flex: none; }
+.monaco-workbench .studio-project-caption .studio-project-name { font-size: 14px; font-weight: 600; padding: 4px; gap: 8px; }
+.monaco-workbench .studio-project-avatar { flex: none; width: 24px; height: 24px; object-fit: cover; border-radius: 6px; }
+.monaco-workbench .studio-project-name > .studio-project-label, .monaco-workbench .studio-project-search > span:not(.codicon) { overflow: hidden; text-overflow: ellipsis; }
+.monaco-workbench .studio-rail-open .studio-project-caption .studio-sidebar-toggle { margin-right: 2px; }
 .monaco-workbench .studio-project-caption .studio-sidebar-toggle { flex: none; padding: 5px; margin-left: auto; }
 .monaco-workbench :is(.studio-steam-window-chrome, .studio-rail-slot) button:hover:not(:disabled, [aria-pressed=true]) { background: var(--vscode-toolbar-hoverBackground); }
 .monaco-workbench .studio-mode-switcher {
@@ -120,8 +157,8 @@
 @container studio-caption (max-width: 235px) {
 	.monaco-workbench .studio-steam-window-chrome:not(.studio-rail-open) .studio-mode-switcher:not(.studio-release-caption) { width: 66px; }
 	.monaco-workbench .studio-steam-window-chrome:not(.studio-rail-open) .studio-mode-switcher button .codicon { display: block; }
-	.monaco-workbench .studio-steam-window-chrome:not(.studio-rail-open) .studio-mode-switcher button span:not(.codicon),
-	.monaco-workbench .studio-steam-window-chrome:not(.studio-rail-open) .studio-project-name .codicon { display: none; }
+	.monaco-workbench .studio-steam-window-chrome:not(.studio-rail-open) .studio-mode-switcher button span:not(.codicon) { display: none; }
+	.monaco-workbench .studio-steam-window-chrome:not(.studio-rail-open) .studio-project-avatar { width: 18px; height: 18px; }
 }
 
 .monaco-workbench :is(.studio-steam-window-chrome, .studio-rail-slot) button:focus-visible,

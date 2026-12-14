@@ -4,6 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import './media/auxiliaryBarPart.css';
+import { $, addDisposableListener, append } from '../../../../base/browser/dom.js';
+import { studioLocaleStrings } from '../../../services/localization/common/studioLocaleStrings.js';
 import { localize } from '../../../../nls.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
@@ -285,9 +287,34 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 		]);
 	}
 
+	private createSidebarControls(parent: HTMLElement, header: boolean): void {
+		const controls = append(parent, $('.studio-aux-controls'));
+		const store = header ? this.headerFooterCompositeBarDispoables : this._store;
+		const action = (icon: string, label: string, run: () => void) => {
+			const button = append(controls, $<HTMLButtonElement>('button', { type: 'button', title: label, 'aria-label': label }));
+			append(button, $(`span.codicon.codicon-${icon}`, { 'aria-hidden': 'true' }));
+			store.add(addDisposableListener(button, 'click', run));
+		};
+		action('layout-sidebar-right', studioLocaleStrings.hideSecondary, () => this.layoutService.setPartHidden(true, Parts.AUXILIARYBAR_PART));
+		action('close', studioLocaleStrings.closeSecondary, () => this.hideActivePaneComposite());
+	}
+
+	protected override createHeaderArea(): HTMLElement {
+		const header = super.createHeaderArea();
+		this.createSidebarControls(header, true);
+		return header;
+	}
+
+	protected override getToolbarWidth(): number {
+		return super.getToolbarWidth() + (studioModeState.steam ? 0 : 56);
+	}
+
 	protected override createTitleArea(parent: HTMLElement): HTMLElement | undefined {
 		const title = super.createTitleArea(parent);
-		if (title) { this._register(this.instantiationService.createInstance(StudioSteamTabs, title)); }
+		if (title) {
+			this.createSidebarControls(title, false);
+			this._register(this.instantiationService.createInstance(StudioSteamTabs, title));
+		}
 		return title;
 	}
 

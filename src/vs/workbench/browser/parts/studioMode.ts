@@ -248,7 +248,9 @@ export class StudioModeSwitcher extends Disposable {
 			}
 			const rail = side?.querySelector<HTMLElement>(':scope > .studio-project-header > .studio-rail-slot');
 			const railRect = rail?.getBoundingClientRect();
-			const expanded = !studioModeState.state.releaseOnly && (active ? !!menuWidth : !!railRect?.width && railRect.height > 0);
+			// Keep the controls outside the sidebar while the workbench fades and restores its parts.
+			const expanded = !studioModeState.state.releaseOnly &&
+				(active ? !!menuWidth : !studioModeState.busy && !!railRect?.width && railRect.height > 0);
 			const controlsParent = !active && expanded && rail ? rail : dock;
 			if (element.parentElement !== controlsParent) {
 				const focused = dock.ownerDocument.activeElement;

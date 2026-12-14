@@ -223,9 +223,13 @@ export class SidebarPart extends AbstractPaneCompositePart {
 			return;
 		}
 
-		this.projectHeader?.classList.toggle('studio-project-header', !this.embedded && height >= 280 && width >= 198 &&
+		const expanded = !this.embedded && height >= 280 && width >= 198 &&
 			this.layoutService.getSideBarPosition() === SideBarPosition.LEFT && this.layoutService.mainContainer.classList.contains('studio-project-window') &&
-			this.layoutService.isVisible(Parts.TITLEBAR_PART, this.element.ownerDocument.defaultView!));
+			this.layoutService.isVisible(Parts.TITLEBAR_PART, this.element.ownerDocument.defaultView!);
+		if (this.projectHeader && this.projectHeader.classList.contains('studio-project-header') !== expanded) {
+			this.projectHeader.classList.toggle('studio-project-header', expanded);
+			this.recomputeCompositeSizes();
+		}
 		super.layout(width, height, top, left);
 	}
 

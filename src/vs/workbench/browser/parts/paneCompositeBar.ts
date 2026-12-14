@@ -520,6 +520,10 @@ export class PaneCompositeBar extends Disposable {
 		this.compositeBar.focus(index);
 	}
 
+	recomputeSizes(): void {
+		this.compositeBar.recomputeSizes();
+	}
+
 	layout(width: number, height: number): void {
 		this.compositeBar.layout(new Dimension(width, height));
 	}

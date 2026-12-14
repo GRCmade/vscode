@@ -797,7 +797,7 @@ export class TerminalService extends Disposable implements ITerminalService {
 		return this.instances.some(term => term.processId === remoteTerm.pid);
 	}
 
-	moveToEditor(source: ITerminalInstance, group?: GroupIdentifier | SIDE_GROUP_TYPE | ACTIVE_GROUP_TYPE | AUX_WINDOW_GROUP_TYPE): void {
+	moveToEditor(source: ITerminalInstance, group?: GroupIdentifier | SIDE_GROUP_TYPE | ACTIVE_GROUP_TYPE | AUX_WINDOW_GROUP_TYPE, preserveFocus?: boolean): void {
 		if (source.target === TerminalLocation.Editor) {
 			return;
 		}
@@ -806,7 +806,7 @@ export class TerminalService extends Disposable implements ITerminalService {
 			return;
 		}
 		sourceGroup.removeInstance(source);
-		this._terminalEditorService.openEditor(source, group ? { viewColumn: group } : undefined);
+		this._terminalEditorService.openEditor(source, group ? { viewColumn: group, preserveFocus } : undefined);
 
 	}
 
@@ -814,7 +814,7 @@ export class TerminalService extends Disposable implements ITerminalService {
 		this.moveToEditor(source, AUX_WINDOW_GROUP);
 	}
 
-	async moveToTerminalView(source?: ITerminalInstance | URI, target?: ITerminalInstance, side?: 'before' | 'after'): Promise<void> {
+	async moveToTerminalView(source?: ITerminalInstance | URI, preserveFocus = false, target?: ITerminalInstance, side?: 'before' | 'after'): Promise<void> {
 		if (URI.isUri(source)) {
 			source = this.getInstanceFromResource(source);
 		}
@@ -826,7 +826,7 @@ export class TerminalService extends Disposable implements ITerminalService {
 		this._terminalEditorService.detachInstance(source);
 
 		if (source.target !== TerminalLocation.Editor) {
-			await this._terminalGroupService.showPanel(true);
+			if (!preserveFocus) { await this._terminalGroupService.showPanel(true); }
 			return;
 		}
 		source.target = TerminalLocation.Panel;
@@ -842,7 +842,7 @@ export class TerminalService extends Disposable implements ITerminalService {
 
 		group.addInstance(source);
 		this.setActiveInstance(source);
-		await this._terminalGroupService.showPanel(true);
+		if (!preserveFocus) { await this._terminalGroupService.showPanel(true); }
 
 		if (target && side) {
 			const index = group.terminalInstances.indexOf(target) + (side === 'after' ? 1 : 0);
@@ -904,7 +904,7 @@ export class TerminalService extends Disposable implements ITerminalService {
 		// Terminal editors
 		sourceInstance = this._terminalEditorService.getInstanceFromResource(e.uri);
 		if (sourceInstance) {
-			this.moveToTerminalView(sourceInstance, instance, e.side);
+			this.moveToTerminalView(sourceInstance, false, instance, e.side);
 			return;
 		}
 		return;

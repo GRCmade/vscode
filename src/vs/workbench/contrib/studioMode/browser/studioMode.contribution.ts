@@ -168,6 +168,7 @@ export class StudioModeContribution extends Disposable {
 		this._register(CommandsRegistry.registerCommand('studio.internalLaunchProjectEntry', (_accessor, entry: IStudioProjectEntry) => launchEntry(entry)));
 		this._register(CommandsRegistry.registerCommand('studio.internalOpenSteamTools', () => this.sequencer.queue(() => this.openTools())));
 		this._register(CommandsRegistry.registerCommand('studio.internalOpenSteamTool', (_accessor, id: string) => this.openTool(id)));
+		this._register(CommandsRegistry.registerCommand('studio.internalToggleSteamFiles', () => this.workspace.toggleFiles()));
 		this._register(CommandsRegistry.registerCommand('studio.internalSelectSteamTab', (_accessor, id: string) => this.workspace.select(id)));
 		this._register(CommandsRegistry.registerCommand('studio.internalCloseSteamTab', (_accessor, id: string) => this.workspace.close(id)));
 		this._register(CommandsRegistry.registerCommand('studio.internalCloseOtherSteamTabs', (_accessor, id: string) => this.workspace.closeTabs(id, 'others')));

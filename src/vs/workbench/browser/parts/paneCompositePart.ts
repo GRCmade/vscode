@@ -693,6 +693,10 @@ export abstract class AbstractPaneCompositePart extends CompositePart<PaneCompos
 		};
 	}
 
+	protected recomputeCompositeSizes(): void {
+		this.paneCompositeBar.value?.recomputeSizes();
+	}
+
 	private layoutCompositeBar(): void {
 		this.pendingCompositeBarLayout.clear();
 

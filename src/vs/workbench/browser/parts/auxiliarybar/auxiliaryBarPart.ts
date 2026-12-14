@@ -35,7 +35,7 @@ import { IHoverService } from '../../../../platform/hover/browser/hover.js';
 import { VisibleViewContainersTracker } from '../visibleViewContainersTracker.js';
 import { Extensions } from '../../panecomposite.js';
 import { IToolBarResponsiveBehaviorOptions } from '../../../../base/browser/ui/toolbar/toolbar.js';
-import { StudioSteamTabs, studioModeState } from '../studioMode.js';
+import { StudioSteamTabs, studioModeState, studioSteamWorkspaceState } from '../studioMode.js';
 import './studioSidebarTabs.js';
 
 interface IAuxiliaryBarPartConfiguration {
@@ -104,7 +104,7 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 			Parts.AUXILIARYBAR_PART,
 			{
 				hasTitle: true,
-				titleHeight: () => studioModeState.steam ? 52 : undefined,
+				titleHeight: () => studioModeState.steam ? studioSteamWorkspaceState.headerHeight : undefined,
 				trailingSeparator: true,
 				borderWidth: () => (this.getColor(SIDE_BAR_BORDER) || this.getColor(contrastBorder)) ? 1 : 0,
 			},
@@ -143,6 +143,7 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 			const position = this.contentPosition;
 			if (dimension && position) { this.layout(dimension.width, dimension.height, position.top, position.left); }
 		};
+		this._register(studioSteamWorkspaceState.onDidChangeHeaderHeight(relayoutSteamNavigation));
 		this._register(studioModeState.onDidChangeMode(() => {
 			this.updateCompositeBar();
 			relayoutSteamNavigation();

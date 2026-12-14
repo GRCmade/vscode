@@ -50,7 +50,16 @@ export const studioSteamToolDefinitions = [
 
 export interface StudioSteamTab { id: string; label: string; icon: string; dirty?: boolean }
 const workspaceChange = new Emitter<void>();
+const toolsHeightChange = new Emitter<void>();
 export const studioSteamWorkspaceState = {
+	headerHeight: 52,
+	onDidChangeHeaderHeight: toolsHeightChange.event,
+	setHeaderHeight(height: number): void {
+		if (this.headerHeight !== height) {
+			this.headerHeight = height;
+			toolsHeightChange.fire();
+		}
+	},
 	tabs: [] as StudioSteamTab[], active: undefined as string | undefined,
 	instances: [] as StudioSteamTab[], activeInstance: undefined as string | undefined, tool: undefined as string | undefined,
 	onDidChange: workspaceChange.event,
@@ -193,24 +202,55 @@ export class StudioModeSwitcher extends Disposable {
 		};
 		this._register(studioSteamWorkspaceState.onDidChange(updateFiles));
 		this._register(addDisposableListener(files, 'click', () => {
-			void this.commands.executeCommand('workbench.action.toggleSidebarVisibility').catch(error => this.notifications.error(error));
+			void this.commands.executeCommand('studio.internalToggleSteamFiles').catch(error => this.notifications.error(error));
 		}));
 		toolsDock.hidden = true;
 		let lastChrome = '', timer: number | undefined, menuWidth: number | undefined;
-		let observedRail: HTMLElement | undefined;
-		const positionMode = () => {
+		let observedSide: HTMLElement | undefined;
+		let observedEditor: HTMLElement | undefined;
+		let observedControls: HTMLElement | undefined;
+		const layoutTools = () => {
+			const title = toolsDock.parentElement !== layout.mainContainer ? toolsDock.parentElement : undefined;
+			const controls = title ? toolsDock.querySelector<HTMLElement>('.window-controls-container') ?? undefined : undefined;
+			if (observedControls !== controls) {
+				if (observedControls) { observer.unobserve(observedControls); }
+				if (controls) { observer.observe(controls); }
+				observedControls = controls;
+			}
+			// The overlay keeps its physical width when the workbench is zoomed. Allow
+			// room for the active tab, add, files and collapse actions beside it.
+			const nativeWidth = controls?.offsetWidth ?? 0;
+			const stacked = !!title && nativeWidth > 0 && title.clientWidth - nativeWidth < 196;
+			const height = stacked ? 96 : 52;
+			layout.mainContainer.classList.toggle('studio-stacked-tools', stacked);
+			layout.mainContainer.style.setProperty('--studio-tools-header-height', `${height}px`);
+			studioSteamWorkspaceState.setHeaderHeight(height);
+		};
+		const positionMode = (): number => {
 			const active = studioModeState.steam;
 			const win = getWindow(dock);
-			const rail = !active && layout.isVisible(Parts.SIDEBAR_PART) ? layout.getContainer(win, Parts.SIDEBAR_PART)?.querySelector<HTMLElement>(':scope > .studio-project-header > .studio-rail-slot') ?? undefined : undefined;
-			if (rail !== observedRail) {
-				if (observedRail) { observer.unobserve(observedRail); }
-				if (rail) { observer.observe(rail); }
-				observedRail = rail;
+			const side = !active && layout.isVisible(Parts.SIDEBAR_PART) ? layout.getContainer(win, Parts.SIDEBAR_PART) : undefined;
+			const editor = active ? layout.getContainer(win, Parts.EDITOR_PART) : undefined;
+			if (side !== observedSide) {
+				sideChildren.disconnect();
+				if (observedSide) { observer.unobserve(observedSide); }
+				if (side) {
+					observer.observe(side);
+					// Moving the activity bar replaces the header and footer without resizing the part.
+					sideChildren.observe(side, { childList: true });
+				}
+				observedSide = side;
 			}
-			const railRect = rail?.getBoundingClientRect();
+			if (editor !== observedEditor) {
+				if (observedEditor) { observer.unobserve(observedEditor); }
+				if (editor) { observer.observe(editor); }
+				observedEditor = editor;
+			}
+			const railRect = side?.querySelector<HTMLElement>(':scope > .studio-project-header > .studio-rail-slot')?.getBoundingClientRect();
 			const expanded = !studioModeState.state.releaseOnly && (active ? !!menuWidth : !!railRect?.width && railRect.height > 0);
 			dock.classList.toggle('studio-rail-open', expanded);
 			slot.classList.toggle('studio-rail-open', expanded);
+			slot.classList.toggle('studio-has-footer', !!side?.querySelector(':scope > .studio-project-footer'));
 			sidebar.hidden = active;
 			sidebar.setAttribute('aria-expanded', String(layout.isVisible(Parts.SIDEBAR_PART)));
 			sidebarIcon.className = `codicon codicon-layout-sidebar-left${layout.isVisible(Parts.SIDEBAR_PART) ? '' : '-off'}`;
@@ -219,12 +259,14 @@ export class StudioModeSwitcher extends Disposable {
 				dock.hidden = false;
 				dock.style.left = dock.style.top = '0px';
 				dock.style.height = `${expanded ? studioWindowChrome.railHeight : studioWindowChrome.height}px`;
-				// Old projects reserve one title row and cannot report whether their 248px menu is open.
-				dock.style.width = expanded && menuWidth ? `${menuWidth - 1}px` : menuWidth === undefined ? 'min(244px, 55vw)' : '';
 				const rightInset = toolsDock.parentElement === layout.mainContainer ? toolsDock.offsetWidth : 0;
-				const projectWidth = layout.getContainer(win, Parts.EDITOR_PART)?.clientWidth || layout.mainContainer.clientWidth;
-				dock.style.maxWidth = `${Math.max(0, projectWidth - rightInset - 8)}px`;
-				dock.style.zoom = '';
+				const projectWidth = editor?.clientWidth || layout.mainContainer.clientWidth;
+				// Always advertise the title-row inset, even while the menu owns the controls.
+				// The frame can then collapse immediately without waiting for a round trip.
+				const preferred = menuWidth === undefined ? 244 : 340;
+				const compactWidth = Math.max(0, Math.min(preferred, projectWidth - rightInset - 8, Math.floor(projectWidth * 0.55)));
+				dock.style.width = `${expanded && menuWidth ? menuWidth - 1 : compactWidth}px`;
+				return compactWidth;
 			} else {
 				const parent = layout.mainContainer.getBoundingClientRect();
 				const bar = left.parentElement!;
@@ -233,21 +275,25 @@ export class StudioModeSwitcher extends Disposable {
 				slot.style.width = expanded && railRect ? `${Math.max(0, (railRect.right - parent.left - inset) / scale)}px` : '';
 				const rect = slot.getBoundingClientRect();
 				dock.hidden = !rect.width || !rect.height;
-				if (dock.hidden) { return; }
-				dock.style.zoom = '';
-				dock.style.maxWidth = '';
-				dock.style.left = `${(expanded && railRect ? railRect.left : rect.left) - parent.left}px`;
+				if (dock.hidden) { return 0; }
+				dock.style.left = `${rect.left - parent.left}px`;
 				dock.style.top = `${rect.top - parent.top}px`;
-				dock.style.width = `${expanded && railRect ? railRect.width : rect.width}px`;
-				dock.style.height = `${expanded && railRect ? railRect.bottom - rect.top : rect.height}px`;
-				dock.style.setProperty('--studio-caption-height', `${rect.height}px`);
+				dock.style.width = `${rect.width}px`;
+				dock.style.height = `${rect.height}px`;
+				if (expanded && railRect) {
+					// A top panel or banner may separate the sidebar from the title bar.
+					dock.style.setProperty('--studio-rail-start', `${railRect.top - rect.top}px`);
+					dock.style.setProperty('--studio-rail-left', `${railRect.left - rect.left + 13}px`);
+					dock.style.setProperty('--studio-rail-width', `${Math.max(0, railRect.width - 26)}px`);
+				}
+				return dock.offsetWidth;
 			}
 		};
 		const publishChrome = () => {
+			layoutTools();
 			studioWindowChrome.railHeight = studioModeState.steam && !studioModeState.state.releaseOnly ? 152 : 0;
-			positionMode();
+			studioWindowChrome.left = positionMode();
 			studioWindowChrome.active = studioModeState.steam;
-			studioWindowChrome.left = dock.offsetWidth;
 			studioWindowChrome.right = studioWindowChrome.active && toolsDock.parentElement === layout.mainContainer ? toolsDock.offsetWidth : 0;
 			const { revision, ...geometry } = studioWindowChrome;
 			const serialized = JSON.stringify(geometry);
@@ -265,13 +311,15 @@ export class StudioModeSwitcher extends Disposable {
 			timer = getWindow(dock).setTimeout(publishChrome, 0);
 		};
 		const observer = new (getWindow(dock).ResizeObserver)(scheduleChrome);
+		const sideChildren = new (getWindow(dock).MutationObserver)(scheduleChrome);
 		this._register(projectMenuWidth.event(width => {
 			if (width !== menuWidth) { menuWidth = width; scheduleChrome(); }
 		}));
 		observer.observe(dock); observer.observe(toolsDock); observer.observe(slot); observer.observe(left);
 		this._register(toDisposable(() => {
-			layout.mainContainer.classList.remove('studio-project-window');
-			observer.disconnect(); getWindow(dock).clearTimeout(timer);
+			layout.mainContainer.classList.remove('studio-project-window', 'studio-stacked-tools');
+			layout.mainContainer.style.removeProperty('--studio-tools-header-height');
+			observer.disconnect(); sideChildren.disconnect(); getWindow(dock).clearTimeout(timer);
 			layout.mainContainer.style.removeProperty('--studio-window-chrome-height');
 			layout.mainContainer.style.removeProperty('--studio-window-chrome-left');
 			layout.mainContainer.style.removeProperty('--studio-window-chrome-right');
@@ -330,8 +378,13 @@ export class StudioModeSwitcher extends Disposable {
 		}
 		this._register(studioModeState.onDidChangeState(update));
 		this._register(studioModeState.onDidChangeMode(update));
-		this._register(layout.onDidChangePartVisibility(event => { if (event.partId === Parts.AUXILIARYBAR_PART || event.partId === Parts.SIDEBAR_PART) { update(); } }));
+		this._register(layout.onDidChangePartVisibility(event => {
+			if (event.partId === Parts.AUXILIARYBAR_PART || event.partId === Parts.SIDEBAR_PART) { update(); }
+			else { scheduleChrome(); }
+		}));
 		this._register(layout.onDidLayoutMainContainer(scheduleChrome));
+		this._register(layout.onDidChangePanelPosition(scheduleChrome));
+		this._register(layout.onDidChangePanelAlignment(scheduleChrome));
 		this._register(onDidChangeFullscreen(scheduleChrome));
 		this._register(onDidChangeZoomLevel(scheduleChrome));
 		update();
@@ -459,7 +512,7 @@ export class StudioSteamTabs extends Disposable {
 		for (const [index, tab] of tabs.entries()) {
 			const item = append(list, $('.studio-steam-tab', { 'data-tab': tab.id, 'data-icon': tab.icon }));
 			item.classList.toggle('active', tab.id === active); item.classList.toggle('dirty', !!tab.dirty);
-			const button = append(item, $('button.studio-steam-tab-select', { type: 'button', role: 'tab', 'aria-selected': String(tab.id === active), title: tab.label })) as HTMLButtonElement;
+			const button = append(item, $('button.studio-steam-tab-select', { type: 'button', role: 'tab', 'aria-label': tab.label, 'aria-selected': String(tab.id === active), title: tab.label })) as HTMLButtonElement;
 			button.tabIndex = tab.id === (active ?? tabs[0]?.id) ? 0 : -1;
 			const icon = getIconRegistry().getIcon(`${tab.icon}-compact`)?.id ?? tab.icon;
 			append(button, studioIcon(icon));

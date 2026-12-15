@@ -258,10 +258,9 @@ export class Throttler implements IDisposable {
 						return;
 					}
 
-					const result = this.queue(this.queuedPromiseFactory!);
+					const queuedFactory = this.queuedPromiseFactory!;
 					this.queuedPromiseFactory = null;
-
-					return result;
+					return this.queue(queuedFactory);
 				};
 
 				this.queuedPromise = new Promise((resolve, reject) => {

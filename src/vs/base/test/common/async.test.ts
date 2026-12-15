@@ -328,6 +328,19 @@ suite('Async', () => {
 			});
 		}
 
+		test('preserves the queued factory if another task starts before the queue drains', async () => {
+			const throttler = store.add(new async.Throttler());
+			const firstTask = new async.DeferredPromise<number>();
+			const nextTask = new async.DeferredPromise<number>();
+			const first = throttler.queue(() => firstTask.p);
+			const next = firstTask.p.then(() => throttler.queue(() => nextTask.p));
+			const queued = throttler.queue(async () => 3);
+			const results = Promise.all([first, next, queued]);
+			await firstTask.complete(1);
+			await nextTask.complete(2);
+			assert.deepStrictEqual(await results, [1, 2, 3]);
+		});
+
 		test('disposal after queueing', async () => {
 			let factoryCalls = 0;
 			const factory = async () => {

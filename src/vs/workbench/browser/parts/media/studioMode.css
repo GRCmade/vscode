@@ -19,6 +19,9 @@
 .monaco-workbench.studio-project-window .studio-title-tabs > .editor-actions { margin-right: 0; padding-right: 0; }
 .monaco-workbench.studio-project-window .part.editor > .content .editor-group-container > .title > .studio-title-tabs > .monaco-scrollable-element { align-self: center; height: calc(var(--editor-group-tab-height) + 8px) !important; }
 .monaco-workbench.studio-project-window .part.editor > .content .editor-group-container > .title > .studio-title-tabs { background-color: var(--vscode-titleBar-activeBackground) !important; }
+.monaco-workbench.studio-project-window.modern-ui-connected-editor-tabs .part.editor > .content .editor-group-container > .title.tabs > .studio-title-tabs .tabs-container > .tab:not(.active):not(.selected):not(:hover):not(.hovered):not(:focus-within) > .tab-fill {
+	inset-block: var(--vscode-strokeThickness);
+}
 .monaco-workbench .studio-project-account {
 	position: relative;
 	z-index: 2500;

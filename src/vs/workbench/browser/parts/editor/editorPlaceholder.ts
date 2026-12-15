@@ -36,10 +36,13 @@ export interface IEditorPlaceholderContents {
 	icon: string;
 	label: string;
 	actions: IEditorPlaceholderContentsAction[];
+	/** Optional enhancement that must not delay the original recovery actions. */
+	resolved?: Promise<IEditorPlaceholderContents | undefined>;
 }
 
 export interface IEditorPlaceholderContentsAction {
 	label: string;
+	runningLabel?: string;
 	run: () => unknown;
 }
 
@@ -91,14 +94,35 @@ export abstract class EditorPlaceholder extends EditorPane {
 	}
 
 	private async renderInput(input: EditorInput, options: IEditorOptions | undefined): Promise<IDisposable> {
-		const [container, scrollbar] = assertReturnsAllDefined(this.container, this.scrollbar);
+		const [container] = assertReturnsAllDefined(this.container, this.scrollbar);
 
 		// Reset any previous contents
 		clearNode(container);
 
 		// Delegate to implementation for contents
 		const disposables = new DisposableStore();
-		const { icon, label, actions } = await this.getContents(input, options, disposables);
+		const contents = await this.getContents(input, options, disposables);
+		const widgets = disposables.add(new DisposableStore());
+		this.renderContents(input, contents, widgets);
+		if (contents.resolved) {
+			void contents.resolved.then(resolved => {
+				if (!resolved || disposables.isDisposed || this.input !== input) {
+					return;
+				}
+				const focused = container.contains(container.ownerDocument.activeElement);
+				widgets.clear();
+				clearNode(container);
+				this.renderContents(input, resolved, widgets);
+				if (focused) {
+					container.focus();
+				}
+			});
+		}
+		return disposables;
+	}
+
+	private renderContents(input: EditorInput, { icon, label, actions }: IEditorPlaceholderContents, disposables: DisposableStore): void {
+		const [container, scrollbar] = assertReturnsAllDefined(this.container, this.scrollbar);
 		const truncatedLabel = truncate(label, EditorPlaceholder.PLACEHOLDER_LABEL_MAX_LENGTH);
 
 		// Icon
@@ -127,20 +151,32 @@ export abstract class EditorPlaceholder extends EditorPane {
 				}));
 
 				button.label = actions[i].label;
-				disposables.add(button.onDidClick(e => {
+				disposables.add(button.onDidClick(async e => {
 					if (e) {
 						EventHelper.stop(e, true);
 					}
 
-					actions[i].run();
+					const action = actions[i];
+					if (!action.runningLabel) {
+						action.run();
+						return;
+					}
+					button.enabled = false;
+					button.label = action.runningLabel;
+					try {
+						await action.run();
+					} finally {
+						if (button.element.isConnected) {
+							button.label = action.label;
+							button.enabled = true;
+						}
+					}
 				}));
 			}
 		}
 
 		// Adjust scrollbar
 		scrollbar.scanDomNode();
-
-		return disposables;
 	}
 
 	protected abstract getContents(input: EditorInput, options: IEditorOptions | undefined, disposables: DisposableStore): Promise<IEditorPlaceholderContents>;

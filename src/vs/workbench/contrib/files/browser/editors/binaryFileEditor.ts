@@ -4,7 +4,10 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { localize } from '../../../../../nls.js';
+import { extname } from '../../../../../base/common/resources.js';
+import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { BaseBinaryResourceEditor } from '../../../../browser/parts/editor/binaryEditor.js';
+import { IEditorPlaceholderContents } from '../../../../browser/parts/editor/editorPlaceholder.js';
 import { ITelemetryService } from '../../../../../platform/telemetry/common/telemetry.js';
 import { IThemeService } from '../../../../../platform/theme/common/themeService.js';
 import { EditorInput } from '../../../../common/editor/editorInput.js';
@@ -18,6 +21,17 @@ import { OpenWithEditorPicker } from '../../../../services/editor/browser/openWi
 import { isEditorInputWithOptions } from '../../../../common/editor.js';
 import { DiffEditorInput } from '../../../../common/editor/diffEditorInput.js';
 import { IEditorGroup } from '../../../../services/editor/common/editorGroupsService.js';
+import { IEditorService } from '../../../../services/editor/common/editorService.js';
+
+interface IPreviewOffer {
+	message: string;
+	label: string;
+	openLabel: string;
+	runningLabel: string;
+	format: string;
+	extensionId: string;
+	releaseId: string;
+}
 
 /**
  * An implementation of editor for binary files that cannot be displayed.
@@ -30,6 +44,8 @@ export class BinaryFileEditor extends BaseBinaryResourceEditor {
 		group: IEditorGroup,
 		@ITelemetryService telemetryService: ITelemetryService,
 		@IThemeService themeService: IThemeService,
+		@ICommandService private readonly commandService: ICommandService,
+		@IEditorService private readonly editorService: IEditorService,
 		@IEditorResolverService private readonly editorResolverService: IEditorResolverService,
 		@IStorageService storageService: IStorageService,
 		@IInstantiationService private readonly instantiationService: IInstantiationService
@@ -44,6 +60,40 @@ export class BinaryFileEditor extends BaseBinaryResourceEditor {
 			themeService,
 			storageService
 		);
+	}
+
+	protected override async getContents(input: EditorInput, options: IEditorOptions): Promise<IEditorPlaceholderContents> {
+		const contents = await super.getContents(input, options);
+		if (input instanceof FileEditorInput && !(this.group.activeEditor instanceof DiffEditorInput)) {
+			const format = extname(input.resource).toLowerCase();
+			if (format) {
+				contents.resolved = this.previewOffer(input, format, contents.actions).catch(() => undefined);
+			}
+		}
+		return contents;
+	}
+
+	private async previewOffer(input: FileEditorInput, format: string, actions: IEditorPlaceholderContents['actions']): Promise<IEditorPlaceholderContents | undefined> {
+		const offer = await this.commandService.executeCommand<IPreviewOffer | undefined>('studio.internalPreviewForFile', format);
+		if (!offer || offer.format !== format) {
+			return undefined;
+		}
+
+		return {
+			icon: '$(extensions)', label: offer.message,
+			actions: [{
+				label: offer.label, runningLabel: offer.runningLabel,
+				run: async () => {
+					const view = await this.commandService.executeCommand<string | undefined>('studio.internalInstallFilePreview', offer);
+					if (!view || this.input !== input || this.group.activeEditor !== input || this.editorService.activeEditor !== input) {
+						return;
+					}
+					await this.editorService.replaceEditors([{
+						editor: input, replacement: { resource: input.resource, options: { override: view, pinned: this.group.isPinned(input) } }
+					}], this.group);
+				}
+			}, { ...actions[0], label: offer.openLabel }]
+		};
 	}
 
 	private async openInternal(input: EditorInput, options: IEditorOptions | undefined): Promise<void> {

@@ -263,7 +263,7 @@ export class LaunchpadProfile extends Disposable {
 		if (meta?.childElementCount) { activate.append(meta); }
 		item.append(activate);
 		const menu = (point?: { x: number; y: number }) => this.actions.contextMenu.showContextMenu({
-			getAnchor: () => point ?? activate, getActions: () => actions(activate), autoSelectFirstItem: !point,
+			getAnchor: () => point ?? activate, getActions: () => actions(activate), autoSelectItem: !point,
 		});
 		activate.addEventListener('contextmenu', e => {
 			e.preventDefault(); e.stopPropagation(); activate.focus({ preventScroll: true });

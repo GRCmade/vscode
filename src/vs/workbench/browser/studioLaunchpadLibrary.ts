@@ -322,7 +322,7 @@ export class LaunchpadLibrary extends Disposable {
 		const items: IAction[] = [action('details', t('View details', '查看详情'), () => this.show(p.uri)),
 			action('open', preview ? t('Open project', '打开项目') : this.actions.openLabel?.(p) ?? openProjectLabel(p, t), () => preview ? this.actions.openPreview?.(p, scopeKey) : this.actions.project(p))];
 		if (preview) {
-			this.actions.contextMenu.showContextMenu({ getAnchor: () => point ?? origin, getActions: () => items, autoSelectFirstItem: !point });
+			this.actions.contextMenu.showContextMenu({ getAnchor: () => point ?? origin, getActions: () => items, autoSelectItem: !point });
 			return;
 		}
 		if (!p.builtin && !p.remote && this.actions.setPinned) {
@@ -336,7 +336,7 @@ export class LaunchpadLibrary extends Disposable {
 			const label = p.remote ? t('Remove from library', '从项目仓库移除') : p.managed ? t('Remove folder Bot…', '移除分身…') : t('Remove from history…', '移除打开记录…');
 			items.push(new Separator(), action('forget', label, () => this.actions.remove(p)));
 		}
-		this.actions.contextMenu.showContextMenu({ getAnchor: () => point ?? origin, getActions: () => items, autoSelectFirstItem: !point });
+		this.actions.contextMenu.showContextMenu({ getAnchor: () => point ?? origin, getActions: () => items, autoSelectItem: !point });
 	}
 
 	private bindMenu(row: HTMLButtonElement, p: LaunchpadProject): void {

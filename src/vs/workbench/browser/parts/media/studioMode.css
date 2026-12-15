@@ -54,13 +54,24 @@
 	background-color: var(--vscode-sideBar-background);
 }
 .monaco-workbench .studio-project-caption { position: relative; }
-.monaco-workbench .studio-aux-controls { display: flex; align-items: center; margin-left: auto; flex: none; order: 10; }
+.monaco-workbench .studio-aux-controls { display: flex; align-items: center; flex: none; order: 10; padding-inline-start: 2px; -webkit-app-region: no-drag; }
+.monaco-workbench.modern-ui-connected-editor-tabs.studio-project-window:not(.studio-steam-mode) .part.auxiliarybar > .title.has-composite-bar {
+	--studio-pane-divider: var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 22%, transparent));
+}
+.monaco-workbench.modern-ui-connected-editor-tabs.studio-project-window:not(.studio-steam-mode) .part.auxiliarybar > .title.has-composite-bar .tab-divider {
+	--vscode-tab-divider: var(--studio-pane-divider);
+}
+.monaco-workbench.modern-ui-connected-editor-tabs.studio-project-window:not(.studio-steam-mode) .part.auxiliarybar > .title.has-composite-bar:not(.no-global-actions) > .global-actions::before {
+	content: '';
+	align-self: center;
+	width: var(--vscode-strokeThickness);
+	height: var(--vscode-spacing-size160);
+	background-color: var(--studio-pane-divider);
+}
 .monaco-workbench .studio-aux-controls button { border: 0; background: transparent; border-radius: 4px; color: inherit; cursor: pointer; display: grid; place-items: center; width: 26px; height: 26px; }
 .monaco-workbench .studio-aux-controls button:hover { background: var(--vscode-toolbar-hoverBackground); }
 .monaco-workbench .studio-aux-controls button:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
-.monaco-workbench.studio-steam-mode .studio-aux-controls,
-.monaco-workbench .part.auxiliarybar:has(> .header) > .title > .studio-aux-controls,
-.monaco-workbench .part.auxiliarybar:has(.studio-aux-controls) > .title .action-item:has(.codicon-auxiliarybar-close) { display: none; }
+.monaco-workbench.studio-steam-mode .studio-aux-controls { display: none; }
 .monaco-workbench.studio-project-window:not(.studio-steam-mode) .part.titlebar > .titlebar-container:not(.studio-auxiliary-titlebar) > .titlebar-center { display: none; }
 .monaco-workbench.studio-project-window .part.titlebar > .titlebar-container:not(.studio-auxiliary-titlebar) > .titlebar-left { width: auto; min-width: 0; flex: 1; }
 .monaco-workbench.studio-project-window .part.titlebar > .titlebar-container:not(.studio-auxiliary-titlebar) > .titlebar-right { width: auto; flex: none; }

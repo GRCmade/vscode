@@ -47,7 +47,7 @@ export function studioEntryForWorkspace(entry: IStudioProjectEntry | undefined, 
 	return undefined;
 }
 
-export function shouldChooseProjectWindow(toOpen: readonly IWindowOpenable[], options?: IOpenWindowOptions): boolean {
+export function shouldChooseProjectWindow(toOpen: readonly IWindowOpenable[], options?: Pick<IOpenWindowOptions, 'forceNewWindow' | 'forceReuseWindow' | 'addMode' | 'removeMode'>): boolean {
 	return !options?.forceNewWindow && !options?.forceReuseWindow && !options?.addMode && !options?.removeMode
 		&& toOpen.some(openable => isFolderToOpen(openable) || isWorkspaceToOpen(openable)
 			|| isFileToOpen(openable) && hasWorkspaceFileExtension(openable.fileUri));

@@ -42,6 +42,7 @@ CommandsRegistry.registerCommand('studio.internalSyncSidebarTabs', (accessor, ta
 	const panes = accessor.get(IPaneCompositePartService);
 	const location = ViewContainerLocation.AuxiliaryBar;
 	const lastActive = panes.getLastActivePaneCompositeId(location);
+	const replacingVisibleTab = registered.has(lastActive) && layout.isVisible(Parts.AUXILIARYBAR_PART);
 	const containers = Registry.as<IViewContainersRegistry>(Extensions.ViewContainersRegistry);
 	const views = Registry.as<IViewsRegistry>(Extensions.ViewsRegistry);
 	const next = new Map<string, SidebarTab>();
@@ -81,6 +82,11 @@ CommandsRegistry.registerCommand('studio.internalSyncSidebarTabs', (accessor, ta
 		views.registerViews([view], container);
 	}
 	setStudioSidebarOrder([...next.keys()].filter(id => registered.has(id)));
+	// Removing the last container hides the part synchronously, even when a
+	// renamed tab replaces it in this same update. Never reopen it after a user hide.
+	if (replacingVisibleTab && registered.has(lastActive) && !layout.isVisible(Parts.AUXILIARYBAR_PART)) {
+		layout.setPartHidden(false, Parts.AUXILIARYBAR_PART);
+	}
 	// The layout can restore the container before its webview pane is expanded.
 	void layout.whenRestored.then(async () => {
 		if (!layout.isVisible(Parts.AUXILIARYBAR_PART)) { return; }

@@ -6,6 +6,7 @@
 import assert from 'assert';
 import { $ } from '../../../../../base/browser/dom.js';
 import { timeout } from '../../../../../base/common/async.js';
+import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { trackAuxiliaryWindowClasses } from '../../browser/auxiliaryWindowService.js';
 
@@ -15,7 +16,7 @@ suite('Auxiliary window workbench classes', () => {
 	test('theme changes preserve the editor when the main window is the Studio Launchpad', async () => {
 		const main = $('div.monaco-workbench.studio-launchpad-window.vs');
 		const auxiliary = $('div');
-		trackAuxiliaryWindowClasses(main, auxiliary, disposables);
+		trackAuxiliaryWindowClasses(main, auxiliary, disposables.add(new DisposableStore()));
 		const initialClasses = auxiliary.className;
 
 		main.classList.replace('vs', 'vs-dark');

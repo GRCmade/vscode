@@ -4,6 +4,8 @@ This file provides instructions for AI coding agents working with the VS Code co
 
 For detailed project overview, architecture, coding guidelines, and validation steps, see the [Copilot Instructions](.github/copilot-instructions.md).
 
+Prefer `CancellationToken`/`CancellationTokenSource` internally and adapt `AbortSignal` only at native or third-party API boundaries; see the [cancellation guidance](.github/copilot-instructions.md#cancellation).
+
 ## Commit and push
 
 - After each completed change, run the applicable checks. Stage only the paths for the current task, review `git diff --cached`, and run `git diff --cached --check` before committing. Keep unrelated work, credentials, ignored files, and local build output out of the commit.

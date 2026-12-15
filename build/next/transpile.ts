@@ -31,7 +31,11 @@ const transformOptions: esbuild.TransformOptions = {
 };
 
 export function listClientSourceFiles(sourceDir: string, excludeTests = false): Promise<string[]> {
-	return globAsync('**/*', { cwd: sourceDir, nodir: true, ignore: excludeTests ? ['**/test/**'] : [] });
+	const ignore = ['**/node_modules/**'];
+	if (excludeTests) {
+		ignore.push('**/test/**');
+	}
+	return globAsync('**/*', { cwd: sourceDir, nodir: true, ignore });
 }
 
 export async function transpileFile(srcPath: string, destPath: string, sourceRoot = path.resolve(import.meta.dirname, '../../src')): Promise<void> {

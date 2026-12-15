@@ -16,7 +16,7 @@ import { IInstantiationService } from '../../instantiation/common/instantiation.
 import { ILogService } from '../../log/common/log.js';
 import { COMPACT_AUXILIARY_TITLEBAR_HEIGHT, getMacOSWindowControlsPosition } from '../../window/common/window.js';
 import { IWindowState, WindowMode, defaultAuxWindowState } from '../../window/electron-main/window.js';
-import { IDefaultBrowserWindowOptionsOverrides, WindowStateValidator, defaultBrowserWindowOptions, getLastFocused } from '../../windows/electron-main/windows.js';
+import { IDefaultBrowserWindowOptionsOverrides, WindowStateValidator, defaultBrowserWindowOptions, getAuxiliaryWindowRestoreMode, getLastFocused } from '../../windows/electron-main/windows.js';
 
 export class AuxiliaryWindowsMainService extends Disposable implements IAuxiliaryWindowsMainService {
 
@@ -39,7 +39,7 @@ export class AuxiliaryWindowsMainService extends Disposable implements IAuxiliar
 
 	private readonly windows = new Map<number /* webContents ID */, AuxiliaryWindow>();
 
-	private readonly pendingWindowOptionsQueue: { readonly options: BrowserWindowConstructorOptions; readonly disableMaximize: boolean; readonly isStudioChat: boolean }[] = [];
+	private readonly pendingWindowOptionsQueue: { readonly options: BrowserWindowConstructorOptions; readonly mode: WindowMode; readonly disableMaximize: boolean; readonly isStudioChat: boolean }[] = [];
 
 	constructor(
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
@@ -107,7 +107,7 @@ export class AuxiliaryWindowsMainService extends Disposable implements IAuxiliar
 			options.titleBarOverlay = true;
 			options.trafficLightPosition = getMacOSWindowControlsPosition(COMPACT_AUXILIARY_TITLEBAR_HEIGHT, release(), 12) ?? undefined;
 		}
-		this.pendingWindowOptionsQueue.push({ options, disableMaximize, isStudioChat });
+		this.pendingWindowOptionsQueue.push({ options, mode: getAuxiliaryWindowRestoreMode(state.mode), disableMaximize, isStudioChat });
 		return options;
 	}
 
@@ -161,12 +161,25 @@ export class AuxiliaryWindowsMainService extends Disposable implements IAuxiliar
 				case 'window-transparent':
 					overrides.transparent = true;
 					break;
+				case 'window-no-shadow':
+					overrides.noShadow = true;
+					break;
 				case 'window-not-resizable':
 					overrides.notResizable = true;
 					break;
 				case 'window-disable-maximize':
 					disableMaximize = true;
 					break;
+				case 'window-panel':
+					overrides.panel = true;
+					break;
+				case 'window-opacity': {
+					const opacity = parseFloat(value);
+					if (!isNaN(opacity)) {
+						overrides.opacity = Math.min(1, Math.max(0, opacity));
+					}
+					break;
+				}
 				case 'window-background-color':
 					if (typeof value === 'string' && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(value)) {
 						overrides.backgroundColor = value;
@@ -187,7 +200,7 @@ export class AuxiliaryWindowsMainService extends Disposable implements IAuxiliar
 
 		const pendingWindowOptions = this.pendingWindowOptionsQueue.shift();
 
-		const auxiliaryWindow = this.instantiationService.createInstance(AuxiliaryWindow, webContents, pendingWindowOptions?.options, pendingWindowOptions?.disableMaximize ?? false, pendingWindowOptions?.isStudioChat ?? false);
+		const auxiliaryWindow = this.instantiationService.createInstance(AuxiliaryWindow, webContents, pendingWindowOptions?.options, pendingWindowOptions?.mode, pendingWindowOptions?.disableMaximize ?? false, pendingWindowOptions?.isStudioChat ?? false);
 
 		this.windows.set(auxiliaryWindow.id, auxiliaryWindow);
 		disposables.add(toDisposable(() => this.windows.delete(auxiliaryWindow.id)));

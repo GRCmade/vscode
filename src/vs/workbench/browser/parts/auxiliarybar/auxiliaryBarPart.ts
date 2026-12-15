@@ -28,7 +28,7 @@ import { LayoutPriority } from '../../../../base/browser/ui/splitview/splitview.
 import { ToggleSidebarPositionAction } from '../../actions/layoutActions.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { AbstractPaneCompositePart, CompositeBarPosition } from '../paneCompositePart.js';
-import { ActionsOrientation } from '../../../../base/browser/ui/actionbar/actionbar.js';
+import { ActionsOrientation, IActionViewItem } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { IPaneCompositeBarOptions } from '../paneCompositeBar.js';
 import { IMenuService, MenuId, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -39,6 +39,16 @@ import { Extensions } from '../../panecomposite.js';
 import { IToolBarResponsiveBehaviorOptions } from '../../../../base/browser/ui/toolbar/toolbar.js';
 import { StudioSteamTabs, studioModeState, studioSteamWorkspaceState } from '../studioMode.js';
 import './studioSidebarTabs.js';
+import { Delayer } from '../../../../base/common/async.js';
+import { onUnexpectedError } from '../../../../base/common/errors.js';
+import { MicrotaskDelay } from '../../../../base/common/symbols.js';
+
+/**
+ * A title action view item that knows the width it needs because it does not shrink, such as a split button with a label.
+ */
+interface IActionViewItemWithMinimumWidth extends IActionViewItem {
+	getMinimumWidth(): number | undefined;
+}
 
 interface IAuxiliaryBarPartConfiguration {
 	position: ActivityBarPosition;
@@ -84,6 +94,11 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 	readonly priority = LayoutPriority.Low;
 
 	private configuration: IAuxiliaryBarPartConfiguration;
+	/** The widths split buttons last reported, which the title toolbar uses while a button is in the overflow. */
+	private splitButtonMinWidths = new WeakMap<SubmenuItemAction, number>();
+	/** The split buttons whose live view item last reported its own width, which the title toolbar moves into the overflow last. */
+	private readonly selfSizingSplitButtonIds = new Set<string>();
+	private readonly splitButtonRefit = this._register(new Delayer<void>(MicrotaskDelay));
 	private readonly visibleViewContainersTracker: VisibleViewContainersTracker;
 
 	constructor(
@@ -162,12 +177,14 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 				this.onDidChangeActivityBarLocation();
 			}
 		}));
+
+		this._register(keybindingService.onDidUpdateKeybindings(() => this.remeasureSplitButtons()));
 	}
 
 	private onDidChangeAutoHideViewContainers(e: { before: number; after: number }): void {
 		// Only update if auto-hide is enabled and composite bar would show
 		const autoHide = this.configurationService.getValue<boolean>(LayoutSettings.ACTIVITY_BAR_AUTO_HIDE);
-		if (autoHide && (this.configuration.position === ActivityBarPosition.TOP || this.configuration.position === ActivityBarPosition.BOTTOM)) {
+		if (autoHide && this.configuration.position !== ActivityBarPosition.HIDDEN) {
 			const visibleBefore = e.before > 1;
 			const visibleAfter = e.after > 1;
 			if (visibleBefore !== visibleAfter) {
@@ -182,15 +199,83 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 			kind: 'all',
 			minItems: 0,
 			overflowFrom: 'start',
+			overflowsLast: action => this.selfSizingSplitButtonIds.has(action.id),
 			actionMinWidth: 22,
-			getActionMinWidth: action => action instanceof SubmenuItemAction && action.item.isSplitButton ? 36 : undefined,
+			getActionMinWidth: action => action instanceof SubmenuItemAction && action.item.isSplitButton ? this.getSplitButtonMinWidth(action) : undefined,
 		};
+	}
+
+	/**
+	 * The width a split button reports for itself, so that it moves into the overflow whole before it covers its neighbors,
+	 * or 36px. While the button is in the overflow it has no view item to ask, so its last reported width is used. When the
+	 * button comes back or is shown and reports another width, such as after the theme or zoom changed, the toolbar is
+	 * fitted again.
+	 */
+	private getSplitButtonMinWidth(action: SubmenuItemAction): number {
+		const toolBar = this.toolBar;
+		for (let index = 0; toolBar && index < toolBar.getItemsLength(); index++) {
+			if (toolBar.getItemAction(index) === action) {
+				const viewItem = toolBar.getItemViewItem(index);
+				if (!this.hasMinimumWidth(viewItem)) {
+					this.splitButtonMinWidths.delete(action);
+					this.selfSizingSplitButtonIds.delete(action.id);
+					return 36;
+				}
+				this.selfSizingSplitButtonIds.add(action.id);
+				const width = viewItem.getMinimumWidth();
+				if (width === undefined) {
+					this.splitButtonMinWidths.delete(action);
+					return 36;
+				}
+				if (this.splitButtonMinWidths.get(action) !== width) {
+					this.splitButtonMinWidths.set(action, width);
+					this.refitSplitButtons();
+				}
+				return width;
+			}
+		}
+		return this.splitButtonMinWidths.get(action) ?? 36;
+	}
+
+	private hasMinimumWidth(item: IActionViewItem | undefined): item is IActionViewItemWithMinimumWidth {
+		const candidate = item as Partial<IActionViewItemWithMinimumWidth> | undefined;
+		return typeof candidate?.getMinimumWidth === 'function';
+	}
+
+	/**
+	 * Forgets the widths split buttons last reported, as the theme changed while they may be in the overflow, and fits the
+	 * toolbar again: a button then comes back to report its width, and moves into the overflow again before it is painted if
+	 * it does not fit.
+	 */
+	private remeasureSplitButtons(): void {
+		this.splitButtonMinWidths = new WeakMap();
+		this.refitSplitButtons();
+	}
+
+	/** Fits the toolbar again once the current fit is done, while it shows a split button that sizes itself. */
+	private refitSplitButtons(): void {
+		if (!this.showsSelfSizingSplitButton()) {
+			return;
+		}
+		this.splitButtonRefit.trigger(() => {
+			if (this.showsSelfSizingSplitButton()) {
+				this.toolBar?.relayout();
+			}
+		}).catch(onUnexpectedError);
+	}
+
+	/** Whether the current title toolbar has a split button that sizes itself, shown or in the overflow. */
+	private showsSelfSizingSplitButton(): boolean {
+		const toolBar = this.toolBar;
+		return !!toolBar && [...this.selfSizingSplitButtonIds].some(id => toolBar.hasPrimaryAction(id));
 	}
 
 	private resolveConfiguration(): IAuxiliaryBarPartConfiguration {
 		const position = this.configurationService.getValue<ActivityBarPosition>(LayoutSettings.ACTIVITY_BAR_LOCATION);
 
-		const canShowLabels = position !== ActivityBarPosition.TOP && position !== ActivityBarPosition.BOTTOM; // use same style as activity bar in this case
+		// Studio's primary project rail lives at the top. The secondary bar still
+		// owns its title row and its independent label/icon preference.
+		const canShowLabels = position !== ActivityBarPosition.BOTTOM;
 		const showLabels = canShowLabels && this.configurationService.getValue('workbench.secondarySideBar.showLabels') !== false;
 
 		return { position, canShowLabels, showLabels };
@@ -207,6 +292,7 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 
 	override updateStyles(): void {
 		super.updateStyles();
+		this.remeasureSplitButtons();
 
 		const container = assertReturnsDefined(this.getContainer());
 		container.style.backgroundColor = this.getColor(SIDE_BAR_BACKGROUND) || '';
@@ -287,29 +373,22 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 		]);
 	}
 
-	private createSidebarControls(parent: HTMLElement, header: boolean): void {
+	private createSidebarControls(parent: HTMLElement): void {
 		const controls = append(parent, $('.studio-aux-controls'));
-		const store = header ? this.headerFooterCompositeBarDispoables : this._store;
 		const label = studioLocaleStrings.hideSecondary;
 		const button = append(controls, $<HTMLButtonElement>('button', { type: 'button', title: label, 'aria-label': label }));
 		append(button, $('span.codicon.codicon-layout-sidebar-right', { 'aria-hidden': 'true' }));
-		store.add(addDisposableListener(button, 'click', () => this.layoutService.setPartHidden(true, Parts.AUXILIARYBAR_PART)));
-	}
-
-	protected override createHeaderArea(): HTMLElement {
-		const header = super.createHeaderArea();
-		this.createSidebarControls(header, true);
-		return header;
+		this._register(addDisposableListener(button, 'click', () => this.layoutService.setPartHidden(true, Parts.AUXILIARYBAR_PART)));
 	}
 
 	protected override getToolbarWidth(): number {
-		return super.getToolbarWidth() + (studioModeState.steam ? 0 : 28);
+		return super.getToolbarWidth() + (studioModeState.steam || this.getCompositeBarPosition() !== CompositeBarPosition.TITLE ? 0 : 28);
 	}
 
 	protected override createTitleArea(parent: HTMLElement): HTMLElement | undefined {
 		const title = super.createTitleArea(parent);
 		if (title) {
-			this.createSidebarControls(title, false);
+			this.createSidebarControls(title);
 			this._register(this.instantiationService.createInstance(StudioSteamTabs, title));
 		}
 		return title;
@@ -321,19 +400,11 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 			return false;
 		}
 
-		// Check if auto-hide is enabled and there's only one visible view container
-		// while the activity bar is configured to be top or bottom.
-		if (this.configuration.position === ActivityBarPosition.TOP || this.configuration.position === ActivityBarPosition.BOTTOM) {
-			const autoHide = this.configurationService.getValue<boolean>(LayoutSettings.ACTIVITY_BAR_AUTO_HIDE);
-			if (autoHide) {
-				// Use visible composite count from the composite bar if available (considers pinned state),
-				// otherwise fall back to the tracker's count (based on active view descriptors).
-				// Note: We access paneCompositeBar directly to avoid circular calls with getVisiblePaneCompositeIds()
-				const visibleCount = this.visibleViewContainersTracker.visibleCount;
-				if (visibleCount <= 1) {
-					return false;
-				}
-			}
+		// Auto-hide applies irrespective of the activity bar location
+		// (including the default one) when there is only one visible view container.
+		const autoHide = this.configurationService.getValue<boolean>(LayoutSettings.ACTIVITY_BAR_AUTO_HIDE);
+		if (autoHide && this.visibleViewContainersTracker.visibleCount <= 1) {
+			return false;
 		}
 
 		return true;
@@ -341,7 +412,7 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 
 	protected getCompositeBarPosition(): CompositeBarPosition {
 		switch (this.configuration.position) {
-			case ActivityBarPosition.TOP: return CompositeBarPosition.TOP;
+			case ActivityBarPosition.TOP: return CompositeBarPosition.TITLE;
 			case ActivityBarPosition.BOTTOM: return CompositeBarPosition.BOTTOM;
 			case ActivityBarPosition.HIDDEN: return CompositeBarPosition.TITLE;
 			case ActivityBarPosition.DEFAULT: return CompositeBarPosition.TITLE;

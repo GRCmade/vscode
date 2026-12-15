@@ -459,7 +459,7 @@ export class ActivityBarCompositeBar extends PaneCompositeBar {
 				}
 			}, part, paneCompositePart, instantiationService, storageService, extensionService, viewDescriptorService, viewService, contextKeyService, environmentService, layoutService, configurationService);
 
-		if (globalActivities) {
+		if (globalActivities && !this.layoutService.mainContainer.classList.contains('studio-project-window')) {
 			this.globalCompositeBar = this._register(instantiationService.createInstance(GlobalCompositeBar, () => this.getContextMenuActions(), (theme: IColorTheme) => this.options.colors(theme), this.options.activityHoverOptions));
 			this._register(this.globalCompositeBar.onDidChange(() => {
 				if (this.lastLayoutDimensions) {

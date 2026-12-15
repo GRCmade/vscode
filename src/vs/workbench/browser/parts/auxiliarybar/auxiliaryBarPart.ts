@@ -422,8 +422,9 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 			// When maximized, the project caption occupies its leading edge, too.
 			const start = Math.max(0, area.left - frame.left);
 			const end = Math.max(0, frame.right - area.right);
-			// Below one compact tab plus the overflow menu, keep the native row below the controls.
-			if (frame.width - start - end >= 116) {
+			// Leave room for a labeled tab, overflow and the native composite bar's padding.
+			// Otherwise the selected tab itself can disappear into overflow beside the avatar.
+			if (frame.width - start - end >= 160) {
 				inset = Math.ceil(start + end);
 			}
 			title.style.setProperty('--studio-aux-x', `${frame.left}px`);

@@ -53,7 +53,6 @@ import { IDefaultAccountService } from '../../../platform/defaultAccount/common/
 import { WORKBENCH_MENU_MOTION_CLASS, workbenchMenuCloseAnimation } from '../actions/menuMotion.js';
 import { createCodexAccountMenuActions, ICodexAccountService, shouldShowCodexAccount } from '../../services/agentHost/browser/codexAccountService.js';
 import { StudioAccountMenu } from './studioAccountMenu.js';
-import { studioLocaleStrings } from '../../services/localization/common/studioLocaleStrings.js';
 
 export class GlobalCompositeBar extends Disposable {
 
@@ -226,6 +225,10 @@ abstract class AbstractGlobalActivityActionViewItem extends CompositeBarActionVi
 
 			const disposables = new DisposableStore();
 			const actions = await this.resolveContextMenuActions(disposables);
+			if (!actions.length) {
+				disposables.dispose();
+				return;
+			}
 
 			const event = new StandardMouseEvent(getWindow(this.container), e);
 
@@ -290,7 +293,6 @@ export class AccountsActivityActionViewItem extends AbstractGlobalActivityAction
 	private initialized = false;
 	private sessionFromEmbedder = new Lazy<Promise<AuthenticationSessionInfo | undefined>>(() => getCurrentAuthenticationSessionInfo(this.secretStorageService, this.productService));
 	private avatarImg: HTMLImageElement | undefined;
-	private accountName: HTMLElement | undefined;
 	private readonly studioAccountMenu: StudioAccountMenu;
 
 	constructor(
@@ -418,7 +420,6 @@ export class AccountsActivityActionViewItem extends AbstractGlobalActivityAction
 		};
 		append(this.label, this.avatarImg);
 		container.classList.add('studio-profile-item');
-		this.accountName = append(this.label, $('span.studio-footer-name'));
 		this._register(this.studioAccountMenu.onDidChangeIdentity(() => this.updateAvatar()));
 
 		this.updateAvatar();
@@ -431,9 +432,6 @@ export class AccountsActivityActionViewItem extends AbstractGlobalActivityAction
 
 		let avatarIcon: URI | undefined;
 		const identity = this.studioAccountMenu.identity;
-		if (this.accountName) {
-			this.accountName.textContent = identity?.hasAccount ? identity.name : identity?.labels.signIn ?? studioLocaleStrings.signIn;
-		}
 		if (identity) {
 			if (identity.hasAccount && identity.avatarUrl) { avatarIcon = URI.parse(identity.avatarUrl); }
 		} else if (this.configurationService.getValue<boolean>(ACCOUNTS_AVATAR_SETTING)) {
@@ -479,7 +477,7 @@ export class AccountsActivityActionViewItem extends AbstractGlobalActivityAction
 
 	protected override async run(): Promise<void> {
 		if (this.studioAccountMenu.isAvailable) {
-			await this.studioAccountMenu.toggle(this.label, this.contextMenuAlignmentOptions());
+			await this.studioAccountMenu.toggle(this.container, this.contextMenuAlignmentOptions());
 			return;
 		}
 		await super.run();
@@ -811,7 +809,7 @@ export class SimpleAccountActivityActionViewItem extends AccountsActivityActionV
 
 	constructor(
 		hoverOptions: IActivityHoverOptions,
-		options: IBaseActionViewItemOptions,
+		options: IBaseActionViewItemOptions & { readonly pinned?: boolean },
 		@IThemeService themeService: IThemeService,
 		@ILifecycleService lifecycleService: ILifecycleService,
 		@IHoverService hoverService: IHoverService,
@@ -832,7 +830,7 @@ export class SimpleAccountActivityActionViewItem extends AccountsActivityActionV
 		@ICodexAccountService codexAccountService: ICodexAccountService,
 		@IDefaultAccountService defaultAccountService: IDefaultAccountService,
 	) {
-		super(() => simpleActivityContextMenuActions(storageService, productService, true),
+		super(() => options.pinned ? [] : simpleActivityContextMenuActions(storageService, productService, true),
 			{
 				...options,
 				colors: theme => ({

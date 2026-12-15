@@ -37,7 +37,6 @@ import { IHoverService } from '../../../../platform/hover/browser/hover.js';
 import { VisibleViewContainersTracker } from '../visibleViewContainersTracker.js';
 import { Extensions } from '../../panecomposite.js';
 import { $, append } from '../../../../base/browser/dom.js';
-import { GlobalCompositeBar } from '../globalCompositeBar.js';
 
 const PRIMARY_SIDE_BAR_SASH_CLASS = 'primary-sidebar-sash';
 
@@ -201,19 +200,7 @@ export class SidebarPart extends AbstractPaneCompositePart {
 		return header;
 	}
 
-	protected override setHeaderArea(header: HTMLElement): void {
-		super.setHeaderArea(header);
-		if (!this.embedded && this.layoutService.mainContainer.classList.contains('studio-project-window')) {
-			const footer = $('.studio-project-footer');
-			const bar: GlobalCompositeBar = this.headerFooterCompositeBarDispoables.add(this.instantiationService.createInstance(GlobalCompositeBar,
-				() => bar.getContextMenuActions(), this.getCompositeBarOptions().colors, { position: () => HoverPosition.ABOVE, orientation: ActionsOrientation.HORIZONTAL }));
-			bar.create(footer);
-			this.setFooterArea(footer);
-		}
-	}
-
 	protected override removeHeaderArea(): void {
-		this.removeFooterArea();
 		this.projectHeader = undefined;
 		super.removeHeaderArea();
 	}

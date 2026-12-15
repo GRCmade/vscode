@@ -44,7 +44,7 @@ import { HoverPosition } from '../../../../base/browser/ui/hover/hoverWidget.js'
 import { IEditorGroupsContainer, IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
 import { ActionRunner, IAction, Separator } from '../../../../base/common/actions.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
-import { ActionsOrientation, IActionViewItem, prepareActions } from '../../../../base/browser/ui/actionbar/actionbar.js';
+import { ActionBar, ActionsOrientation, IActionViewItem, prepareActions } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { EDITOR_CORE_NAVIGATION_COMMANDS } from '../editor/editorCommands.js';
 import { AnchorAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
 import { EditorPane } from '../editor/editorPane.js';
@@ -570,9 +570,9 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 		this.leftContent = append(this.rootContainer, $('.titlebar-left'));
 		this.centerContent = append(this.rootContainer, $('.titlebar-center'));
 		this.rightContent = append(this.rootContainer, $('.titlebar-right'));
-		if (this.hasStudioModeSwitcher) {
-			// The project overview can belong to a Steam tool group outside the title bar's scoped editor service.
-			const switcher = this._register(this.workbenchInstantiationService.createInstance(StudioModeSwitcher, this.leftContent, this.rightContent));
+		// The project overview can belong to a Steam tool group outside the title bar's scoped editor service.
+		const switcher = this.hasStudioModeSwitcher ? this._register(this.workbenchInstantiationService.createInstance(StudioModeSwitcher, this.leftContent, this.rightContent)) : undefined;
+		if (switcher) {
 			this.studioMenuHost = switcher.menuHost;
 			append(this.leftContent, $('.studio-editor-strip-slot', { 'aria-hidden': 'true' }));
 			const updateProject = () => switcher.setWorkspaceName(this.windowTitle.workspaceName);
@@ -653,6 +653,10 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 			this.actionToolBarElement = append(this.rightContent, $('div.action-toolbar-container'));
 			this.createActionToolBar();
 			this.createActionToolBarMenus();
+		}
+
+		if (switcher) {
+			this.createProjectAccount(switcher.toolsDock);
 		}
 
 		// Window Controls Container
@@ -758,6 +762,24 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 				}
 			}));
 		}
+	}
+
+	private createProjectAccount(steamTools: HTMLElement): void {
+		// Keep one account item alive across toolbar rebuilds and the Steam title bar swap.
+		const host = $('.studio-project-account');
+		const position = () => {
+			const parent = studioModeState.steam ? steamTools : this.rightContent;
+			if (host.parentElement !== parent) {
+				parent.insertBefore(host, parent.querySelector(':scope > .window-controls-container'));
+			}
+		};
+		position();
+		this._register(studioModeState.onDidChangeMode(position));
+		const bar = this._register(new ActionBar(host, {
+			ariaLabel: ACCOUNTS_ACTIVITY_TILE_ACTION.label,
+			actionViewItemProvider: (_, options) => this.workbenchInstantiationService.createInstance(SimpleAccountActivityActionViewItem, { position: () => HoverPosition.BELOW }, { ...options, pinned: true })
+		}));
+		bar.push(ACCOUNTS_ACTIVITY_TILE_ACTION);
 	}
 
 	private actionViewItemProvider(action: IAction, options: IBaseActionViewItemOptions): IActionViewItem | undefined {
@@ -1081,8 +1103,7 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 
 	private get activityActionsEnabled(): boolean {
 		const activityBarPosition = this.configurationService.getValue<ActivityBarPosition>(LayoutSettings.ACTIVITY_BAR_LOCATION);
-		return !this.isCompact && !this.isAuxiliary && (activityBarPosition === ActivityBarPosition.TOP || activityBarPosition === ActivityBarPosition.BOTTOM
-			|| (this.hasStudioModeSwitcher && activityBarPosition === ActivityBarPosition.HIDDEN));
+		return !this.hasStudioModeSwitcher && !this.isCompact && !this.isAuxiliary && (activityBarPosition === ActivityBarPosition.TOP || activityBarPosition === ActivityBarPosition.BOTTOM);
 	}
 
 	private get globalActionsEnabled(): boolean {

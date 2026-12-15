@@ -81,7 +81,8 @@ export class StudioAccountMenu extends Disposable {
 			anchor.setAttribute('aria-haspopup', 'dialog');
 			this.view = this.contextViews.showContextView({
 				getAnchor: () => anchor,
-				anchorPosition: AnchorPosition.ABOVE,
+				anchorPosition: alignment ? AnchorPosition.ABOVE : AnchorPosition.BELOW,
+				anchorAlignment: AnchorAlignment.RIGHT,
 				...alignment,
 				render: container => this.render(container, anchor, callback => { focus = callback; }),
 				focus: () => focus?.(),

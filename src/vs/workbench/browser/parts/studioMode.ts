@@ -141,6 +141,7 @@ CommandsRegistry.registerCommand('studio.internalUpdateModeState', (_accessor, s
 /** Title bar controls share the native window-control spacing and drag exclusion. */
 export class StudioModeSwitcher extends Disposable {
 	readonly menuHost: HTMLElement;
+	readonly toolsDock: HTMLElement;
 	private workspaceName = '';
 	private readonly updateCaption: () => void;
 
@@ -217,7 +218,7 @@ export class StudioModeSwitcher extends Disposable {
 		const toggle = append(right, $('button.studio-steam-toggle-tools', { type: 'button', 'aria-controls': Parts.AUXILIARYBAR_PART })) as HTMLButtonElement;
 		const toggleIcon = append(toggle, $('span.codicon', { 'aria-hidden': 'true' }));
 		const toggleHover = this._register(hoverService.setupManagedHover(getDefaultHoverDelegate('mouse'), toggle, ''));
-		const toolsDock = append(layout.mainContainer, $('.studio-steam-tools-chrome'));
+		const toolsDock = this.toolsDock = append(layout.mainContainer, $('.studio-steam-tools-chrome'));
 		const files = append(toolsDock, $('button.studio-steam-toggle-files', { type: 'button', 'aria-label': studioLocaleStrings.files }));
 		append(files, studioIcon('files'));
 		hover(files, studioLocaleStrings.files);
@@ -243,9 +244,10 @@ export class StudioModeSwitcher extends Disposable {
 				observedControls = controls;
 			}
 			// The overlay keeps its physical width when the workbench is zoomed. Allow
-			// room for the active tab, add, files and collapse actions beside it.
+			// room for the active tab, add, files, collapse and account actions beside it.
 			const nativeWidth = controls?.offsetWidth ?? 0;
-			const stacked = !!title && nativeWidth > 0 && title.clientWidth - nativeWidth < 196;
+			const stacked = !!title && nativeWidth > 0 && title.clientWidth - nativeWidth < 232;
+			toolsDock.style.setProperty('--studio-controls-width', `${nativeWidth}px`);
 			const height = stacked ? 96 : 52;
 			layout.mainContainer.classList.toggle('studio-stacked-tools', stacked);
 			layout.mainContainer.style.setProperty('--studio-tools-header-height', `${height}px`);
@@ -261,7 +263,7 @@ export class StudioModeSwitcher extends Disposable {
 				if (observedSide) { observer.unobserve(observedSide); }
 				if (side) {
 					observer.observe(side);
-					// Moving the activity bar replaces the header and footer without resizing the part.
+					// Moving the activity bar replaces the header without resizing the part.
 					sideChildren.observe(side, { childList: true });
 				}
 				observedSide = side;
@@ -288,7 +290,6 @@ export class StudioModeSwitcher extends Disposable {
 			slot.classList.toggle('studio-rail-open', expanded);
 			const joined = !!railRect && expanded && Math.abs(railRect.top - slot.getBoundingClientRect().bottom) <= 8;
 			layout.mainContainer.classList.toggle('studio-joined-sidebar', joined);
-			slot.classList.toggle('studio-has-footer', !!side?.querySelector(':scope > .studio-project-footer'));
 			sidebar.hidden = active;
 			sidebar.setAttribute('aria-expanded', String(layout.isVisible(Parts.SIDEBAR_PART)));
 			sidebarIcon.className = `codicon codicon-layout-sidebar-left${layout.isVisible(Parts.SIDEBAR_PART) ? '' : '-off'}`;

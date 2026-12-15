@@ -89,14 +89,23 @@ suite('EnvironmentService', () => {
 	});
 
 	test('userDataDir', () => {
-		const service1 = new NativeEnvironmentService(parseArgs(process.argv, OPTIONS), { _serviceBrand: undefined, ...product });
+		const genericProduct = { _serviceBrand: undefined, ...product, nameShort: 'code-oss' };
+		const service1 = new NativeEnvironmentService(parseArgs(process.argv, OPTIONS), genericProduct);
 		assert.ok(service1.userDataPath.length > 0);
 
 		const args = parseArgs(process.argv, OPTIONS);
 		args['user-data-dir'] = '/userDataDir/folder';
 
-		const service2 = new NativeEnvironmentService(args, { _serviceBrand: undefined, ...product });
+		const service2 = new NativeEnvironmentService(args, genericProduct);
 		assert.notStrictEqual(service1.userDataPath, service2.userDataPath);
+	});
+
+	test('SteamHarness distinguishes a resolved parent profile from a desktop CLI override', () => {
+		const studio = { _serviceBrand: undefined, ...product, nameShort: 'SteamHarness Dev' };
+		const profile = new NativeEnvironmentService(parseArgs([], OPTIONS), studio).userDataPath + '-other';
+		const args = parseArgs(['--user-data-dir', profile], OPTIONS);
+		assert.throws(() => new NativeEnvironmentService(args, studio), /stores desktop data/);
+		assert.strictEqual(new NativeEnvironmentService(args, studio, profile).userDataPath, profile);
 	});
 
 	ensureNoDisposablesAreLeakedInTestSuite();

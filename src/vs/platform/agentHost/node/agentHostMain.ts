@@ -69,7 +69,7 @@ import { AGENT_CLIENT_SCHEME } from '../common/agentClientUri.js';
 import { localProcessPathStyle } from '../common/agentHostPathStyle.js';
 import { AGENT_HOST_CLIENT_BYOK_LM_CHANNEL, createAgentHostClientByokLmConnection } from '../common/agentHostClientByokLmChannel.js';
 import { AGENT_HOST_CLIENT_PROXY_CHANNEL, createAgentHostClientProxyConnection } from '../common/agentHostClientProxyChannel.js';
-import { dirname, join } from '../../../base/common/path.js';
+import { dirname, isAbsolute, join } from '../../../base/common/path.js';
 import { FileAccess } from '../../../base/common/network.js';
 import ErrorTelemetry from '../../telemetry/node/errorTelemetry.js';
 import { ITelemetryService } from '../../telemetry/common/telemetry.js';
@@ -150,7 +150,11 @@ async function startAgentHost(): Promise<void> {
 
 	// Services
 	const productService: IProductService = { _serviceBrand: undefined, ...product };
-	const environmentService = new NativeEnvironmentService(parseArgs(process.argv, OPTIONS), productService);
+	const args = parseArgs(process.argv, OPTIONS);
+	// Both starters pass their resolved profile. The macOS Helper has a different
+	// executable path, and the web server owns a separate, non-desktop profile.
+	const parentProfile = utilityProcessServer || process.connected ? args['user-data-dir'] : undefined;
+	const environmentService = new NativeEnvironmentService(args, productService, parentProfile && isAbsolute(parentProfile) ? parentProfile : undefined);
 	const loggerService = new LoggerService(getLogLevel(environmentService), environmentService.logsHome);
 	// Non-protocol management and logging IPC remain separate from the AHP data plane.
 	const loggerChannel = new LoggerChannel(loggerService, () => DefaultURITransformer);

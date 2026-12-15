@@ -12,7 +12,7 @@ import { MenuBarVisibility, getTitleBarStyle, getMenuBarVisibility, hasCustomTit
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { StandardMouseEvent } from '../../../../base/browser/mouseEvent.js';
 import { IConfigurationService, IConfigurationChangeEvent } from '../../../../platform/configuration/common/configuration.js';
-import { DisposableStore, IDisposable, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { DisposableStore, IDisposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { IBrowserWorkbenchEnvironmentService } from '../../../services/environment/browser/environmentService.js';
 import { IColorTheme, IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { getModernUIShellBackground, TITLE_BAR_ACTIVE_BACKGROUND, TITLE_BAR_ACTIVE_FOREGROUND, TITLE_BAR_INACTIVE_FOREGROUND, TITLE_BAR_INACTIVE_BACKGROUND, TITLE_BAR_BORDER, WORKBENCH_BACKGROUND } from '../../../common/theme.js';
@@ -31,7 +31,7 @@ import { IContextKey, IContextKeyService } from '../../../../platform/contextkey
 import { IHostService } from '../../../services/host/browser/host.js';
 import { WindowTitle } from './windowTitle.js';
 import { CommandCenterControl } from './commandCenterControl.js';
-import { ToggleAuxiliaryBarAction } from '../auxiliarybar/auxiliaryBarActions.js';
+import { StudioTitleBarVisible, ToggleAuxiliaryBarAction, ToggleMaximizedAuxiliaryBar } from '../auxiliarybar/auxiliaryBarActions.js';
 import { TogglePanelAction } from '../panel/panelActions.js';
 import { StudioModeSwitcher, studioModeState } from '../studioMode.js';
 import { Categories } from '../../../../platform/action/common/actionCommonCategories.js';
@@ -644,6 +644,12 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 
 		// Create Toolbar Actions
 		if (showWorkbenchToolbars) {
+			if (this.hasStudioModeSwitcher) {
+				const visible = StudioTitleBarVisible.bindTo(this.contextKeyService);
+				visible.set(true);
+				this._register(this.onDidVisibilityChange(value => visible.set(value)));
+				this._register(toDisposable(() => visible.reset()));
+			}
 			this.actionToolBarElement = append(this.rightContent, $('div.action-toolbar-container'));
 			this.createActionToolBar();
 			this.createActionToolBarMenus();
@@ -865,7 +871,7 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 			if (this.layoutToolbarMenu && this.hasStudioModeSwitcher) {
 				// The primary sidebar already has its own control in the project caption.
 				const layout = this.layoutToolbarMenu.getActions().flatMap(([, items]) => items);
-				for (const id of [TogglePanelAction.ID, ToggleAuxiliaryBarAction.ID]) {
+				for (const id of [ToggleMaximizedAuxiliaryBar.ID, TogglePanelAction.ID, ToggleAuxiliaryBarAction.ID]) {
 					const toggle = layout.find(action => action.id === id);
 					if (toggle) { actions.primary.push(toggle); }
 				}
@@ -968,7 +974,7 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 		// Accounts and Manage need their original view items to open their own menus.
 		const keep = this.isAuxiliary
 			? new Set(['workbench.action.enableWindowAlwaysOnTop', 'workbench.action.disableWindowAlwaysOnTop'])
-			: new Set([TogglePanelAction.ID, ToggleAuxiliaryBarAction.ID, ACCOUNTS_ACTIVITY_ID, GLOBAL_ACTIVITY_ID]);
+			: new Set([ToggleMaximizedAuxiliaryBar.ID, TogglePanelAction.ID, ToggleAuxiliaryBarAction.ID, ACCOUNTS_ACTIVITY_ID, GLOBAL_ACTIVITY_ID]);
 		const primary = actions.primary.filter(action => keep.has(action.id));
 		const layoutMenu = !this.isAuxiliary
 			? actions.secondary.find(action => action instanceof SubmenuItemAction && action.item.submenu === MenuId.LayoutControlMenuSubmenu)

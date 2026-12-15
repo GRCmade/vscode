@@ -4,8 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import './media/auxiliaryBarPart.css';
-import { $, addDisposableListener, append } from '../../../../base/browser/dom.js';
-import { studioLocaleStrings } from '../../../services/localization/common/studioLocaleStrings.js';
+import { AnimationFrameScheduler, DisposableResizeObserver, getWindow } from '../../../../base/browser/dom.js';
 import { localize } from '../../../../nls.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
@@ -94,6 +93,8 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 	readonly priority = LayoutPriority.Low;
 
 	private configuration: IAuxiliaryBarPartConfiguration;
+	private studioTitleInset: number | undefined;
+	private studioTitleLayout?: AnimationFrameScheduler;
 	/** The widths split buttons last reported, which the title toolbar uses while a button is in the overflow. */
 	private splitButtonMinWidths = new WeakMap<SubmenuItemAction, number>();
 	/** The split buttons whose live view item last reported its own width, which the title toolbar moves into the overflow last. */
@@ -121,7 +122,7 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 			Parts.AUXILIARYBAR_PART,
 			{
 				hasTitle: true,
-				titleHeight: () => studioModeState.steam ? studioSteamWorkspaceState.headerHeight : undefined,
+				titleHeight: () => studioModeState.steam ? studioSteamWorkspaceState.headerHeight : this.studioTitleInset !== undefined ? 0 : undefined,
 				trailingSeparator: true,
 				borderWidth: () => (this.getColor(SIDE_BAR_BORDER) || this.getColor(contrastBorder)) ? 1 : 0,
 			},
@@ -162,6 +163,10 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 		};
 		this._register(studioSteamWorkspaceState.onDidChangeHeaderHeight(relayoutSteamNavigation));
 		this._register(studioModeState.onDidChangeMode(() => {
+			if (studioModeState.steam) {
+				this.studioTitleInset = undefined;
+				this.element?.classList.remove('studio-joined-auxiliary', 'studio-docked-auxiliary');
+			}
 			this.updateCompositeBar();
 			relayoutSteamNavigation();
 		}));
@@ -373,25 +378,72 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 		]);
 	}
 
-	private createSidebarControls(parent: HTMLElement): void {
-		const controls = append(parent, $('.studio-aux-controls'));
-		const label = studioLocaleStrings.hideSecondary;
-		const button = append(controls, $<HTMLButtonElement>('button', { type: 'button', title: label, 'aria-label': label }));
-		append(button, $('span.codicon.codicon-layout-sidebar-right', { 'aria-hidden': 'true' }));
-		this._register(addDisposableListener(button, 'click', () => this.layoutService.setPartHidden(true, Parts.AUXILIARYBAR_PART)));
+	override layout(width: number, height: number, top: number, left: number): void {
+		super.layout(width, height, top, left);
+		this.studioTitleLayout?.schedule();
 	}
 
 	protected override getToolbarWidth(): number {
-		return super.getToolbarWidth() + (studioModeState.steam || this.getCompositeBarPosition() !== CompositeBarPosition.TITLE ? 0 : 28);
+		return super.getToolbarWidth() + (this.getCompositeBarPosition() === CompositeBarPosition.TITLE ? this.studioTitleInset ?? 0 : 0);
 	}
 
 	protected override createTitleArea(parent: HTMLElement): HTMLElement | undefined {
 		const title = super.createTitleArea(parent);
 		if (title) {
-			this.createSidebarControls(title);
 			this._register(this.instantiationService.createInstance(StudioSteamTabs, title));
+			// Parts have been created but are not attached to the grid during startup.
+			const win = getWindow(parent);
+			const strip = this.layoutService.getContainer(win, Parts.TITLEBAR_PART)?.querySelector<HTMLElement>('.studio-editor-strip-slot');
+			if (strip) {
+				const scheduler = this._register(new AnimationFrameScheduler(parent, () => this.layoutStudioTitle(title, strip)));
+				this.studioTitleLayout = scheduler;
+				const observer = this._register(new DisposableResizeObserver('AuxiliaryBarPart.studioTitle', () => scheduler.schedule(), win));
+				this._register(observer.observe(strip));
+				this._register(observer.observe(parent));
+				this._register(this.layoutService.onDidChangePartVisibility(() => scheduler.schedule()));
+				this._register(this.layoutService.onDidLayoutMainContainer(() => scheduler.schedule()));
+			}
 		}
 		return title;
+	}
+
+	/** Dock the existing title instead of moving or recreating the tab list and view actions. */
+	private layoutStudioTitle(title: HTMLElement, strip: HTMLElement): void {
+		if (studioModeState.steam || !this.layoutService.isVisible(Parts.AUXILIARYBAR_PART)) {
+			return;
+		}
+		const area = strip.getBoundingClientRect();
+		const frame = this.element.getBoundingClientRect();
+		// A top-aligned panel or banner can separate the sidebar from the title bar.
+		const joined = this.layoutService.getSideBarPosition() === Position.LEFT && area.height >= 32 && frame.width > 0 && Math.abs(frame.top - area.bottom) <= 8;
+		let inset: number | undefined;
+		if (joined) {
+			// The strip ends before the layout controls and the OS window buttons.
+			// When maximized, the project caption occupies its leading edge, too.
+			const start = Math.max(0, area.left - frame.left);
+			const end = Math.max(0, frame.right - area.right);
+			// Below one compact tab plus the overflow menu, keep the native row below the controls.
+			if (frame.width - start - end >= 116) {
+				inset = Math.ceil(start + end);
+			}
+			title.style.setProperty('--studio-aux-x', `${frame.left}px`);
+			title.style.setProperty('--studio-aux-y', `${area.top}px`);
+			title.style.setProperty('--studio-aux-width', `${frame.width}px`);
+			title.style.setProperty('--studio-aux-height', `${frame.top - area.top}px`);
+			title.style.setProperty('--studio-aux-center', `${area.height / 2}px`);
+			title.style.setProperty('--studio-aux-start', `${start}px`);
+			title.style.setProperty('--studio-aux-end', `${end}px`);
+		}
+		this.element.classList.toggle('studio-joined-auxiliary', joined);
+		this.element.classList.toggle('studio-docked-auxiliary', inset !== undefined);
+		if (this.studioTitleInset !== inset) {
+			const dockChanged = this.studioTitleInset === undefined || inset === undefined;
+			this.studioTitleInset = inset;
+			if (dockChanged) { this.recomputeCompositeSizes(); }
+			const dimension = this.getRelayoutDimension();
+			const position = this.contentPosition;
+			if (dimension && position) { super.layout(dimension.width, dimension.height, position.top, position.left); }
+		}
 	}
 
 	protected shouldShowCompositeBar(): boolean {

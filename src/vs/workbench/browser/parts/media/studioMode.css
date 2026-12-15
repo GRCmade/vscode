@@ -34,27 +34,76 @@
 .monaco-workbench .studio-project-footer .action-label .accounts-avatar { height: 22px; width: 22px; flex: none; object-fit: cover; border-radius: 50%; }
 .monaco-workbench .studio-project-footer .has-avatar::before { display: none; }
 .monaco-workbench .studio-project-footer .badge { position: absolute; top: 0; right: 0; pointer-events: none; }
-.monaco-workbench.studio-joined-sidebar .part.sidebar:has(> .studio-project-header) {
+.monaco-workbench.studio-joined-sidebar .part.sidebar:has(> .studio-project-header),
+.monaco-workbench.studio-project-window:not(.studio-steam-mode) .part.auxiliarybar.studio-joined-auxiliary {
 	border-top: 0 !important;
 	border-top-left-radius: 0 !important;
 	border-top-right-radius: 0 !important;
 }
-.monaco-workbench.studio-joined-sidebar .studio-mode-in-ide.studio-rail-open::before {
+.monaco-workbench.studio-joined-sidebar .studio-mode-in-ide.studio-rail-open::before,
+.monaco-workbench.studio-project-window:not(.studio-steam-mode) .part.auxiliarybar.studio-joined-auxiliary > .title::before {
 	content: '';
-	position: absolute;
 	pointer-events: none;
-	left: var(--studio-sidebar-left);
-	top: 4px;
-	width: var(--studio-sidebar-width);
-	height: calc(var(--studio-rail-start) - 4px);
 	box-sizing: border-box;
-	border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border));
+	border: var(--vscode-strokeThickness) solid var(--vscode-panel-border, var(--vscode-widget-border));
 	border-bottom: 0;
-	border-radius: 8px 8px 0 0;
+	border-radius: var(--vscode-cornerRadius-large) var(--vscode-cornerRadius-large) 0 0;
 	background-color: var(--vscode-sideBar-background);
 }
+.monaco-workbench.studio-joined-sidebar .studio-mode-in-ide.studio-rail-open::before {
+	position: absolute;
+	left: var(--studio-sidebar-left);
+	top: var(--vscode-spacing-size40);
+	width: var(--studio-sidebar-width);
+	height: calc(var(--studio-rail-start) - var(--vscode-spacing-size40));
+}
+/* Only the decorative frame extends behind the window controls. */
+.monaco-workbench.studio-project-window:not(.studio-steam-mode) .part.auxiliarybar.studio-joined-auxiliary > .title::before {
+	position: fixed;
+	z-index: 20;
+	left: var(--studio-aux-x);
+	top: calc(var(--studio-aux-y) + var(--vscode-spacing-size40));
+	width: var(--studio-aux-width);
+	height: calc(var(--studio-aux-height) - var(--vscode-spacing-size40));
+}
+.monaco-workbench.studio-project-window:not(.studio-steam-mode) .part.auxiliarybar.studio-docked-auxiliary > .composite.title {
+	--studio-aux-gap: calc(var(--studio-aux-height) - var(--studio-aux-center) - var(--vscode-spacing-size320) / 2);
+	position: fixed;
+	z-index: 20;
+	left: calc(var(--studio-aux-x) + var(--studio-aux-start) + var(--vscode-strokeThickness));
+	top: calc(var(--studio-aux-y) + var(--studio-aux-center) - var(--vscode-spacing-size320) / 2);
+	width: calc(var(--studio-aux-width) - var(--studio-aux-start) - var(--studio-aux-end) - 2 * var(--vscode-strokeThickness));
+	height: var(--vscode-spacing-size320);
+	padding-inline: 0;
+	align-items: center;
+	overflow: visible;
+	pointer-events: none;
+}
+.monaco-workbench.studio-project-window:not(.studio-steam-mode) .part.auxiliarybar.studio-docked-auxiliary > .composite.title::before {
+	z-index: -1;
+}
+.monaco-workbench.modern-ui-connected-editor-tabs.studio-project-window:not(.studio-steam-mode) .part.auxiliarybar.studio-docked-auxiliary > .composite.title.has-composite-bar::before {
+	background-color: var(--modern-ui-connected-tab-strip-background);
+	box-shadow: inset 0 calc(-1 * var(--studio-aux-gap)) var(--vscode-sideBar-background),
+		inset 0 calc(-1 * var(--studio-aux-gap) - var(--vscode-strokeThickness)) var(--modern-ui-connected-tab-border);
+}
+.monaco-workbench.studio-project-window .part.auxiliarybar.studio-docked-auxiliary > .title :is(.action-item, .title-label),
+.monaco-workbench.studio-project-window .part.titlebar > .titlebar-container > .titlebar-right > .action-toolbar-container .action-item {
+	pointer-events: auto;
+	-webkit-app-region: no-drag;
+}
+.monaco-workbench.studio-project-window .part.auxiliarybar.studio-docked-auxiliary > .title.has-composite-bar > .composite-bar-container > .composite-bar > .monaco-action-bar .action-item:not(.icon) {
+	padding-inline: var(--vscode-spacing-size100);
+}
+.monaco-workbench.studio-project-window:not(.studio-steam-mode).noauxiliarybar .titlebar-container:not(.studio-auxiliary-titlebar) > .titlebar-right > .action-toolbar-container:has(.codicon-panel-layout-icon, .codicon-panel-layout-icon-off)::before {
+	content: '';
+	align-self: center;
+	width: var(--vscode-strokeThickness);
+	height: var(--vscode-spacing-size200);
+	margin-inline: var(--vscode-spacing-size80);
+	background: var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 24%, transparent));
+}
 .monaco-workbench .studio-project-caption { position: relative; }
-.monaco-workbench .studio-aux-controls { display: flex; align-items: center; flex: none; order: 10; padding-inline-start: 2px; -webkit-app-region: no-drag; }
 .monaco-workbench.modern-ui-connected-editor-tabs.studio-project-window:not(.studio-steam-mode) .part.auxiliarybar > .title.has-composite-bar {
 	--studio-pane-divider: var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 22%, transparent));
 }
@@ -68,13 +117,10 @@
 	height: var(--vscode-spacing-size160);
 	background-color: var(--studio-pane-divider);
 }
-.monaco-workbench .studio-aux-controls button { border: 0; background: transparent; border-radius: 4px; color: inherit; cursor: pointer; display: grid; place-items: center; width: 26px; height: 26px; }
-.monaco-workbench .studio-aux-controls button:hover { background: var(--vscode-toolbar-hoverBackground); }
-.monaco-workbench .studio-aux-controls button:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
-.monaco-workbench.studio-steam-mode .studio-aux-controls { display: none; }
 .monaco-workbench.studio-project-window:not(.studio-steam-mode) .part.titlebar > .titlebar-container:not(.studio-auxiliary-titlebar) > .titlebar-center { display: none; }
 .monaco-workbench.studio-project-window .part.titlebar > .titlebar-container:not(.studio-auxiliary-titlebar) > .titlebar-left { width: auto; min-width: 0; flex: 1; }
-.monaco-workbench.studio-project-window .part.titlebar > .titlebar-container:not(.studio-auxiliary-titlebar) > .titlebar-right { width: auto; flex: none; }
+.monaco-workbench.studio-project-window .part.titlebar > .titlebar-container:not(.studio-auxiliary-titlebar) > .titlebar-right { width: auto; flex: none; padding-left: 0; }
+.monaco-workbench.studio-project-window.mac:not(.web) .part.titlebar > .titlebar-container:not(.studio-auxiliary-titlebar) > .titlebar-right > .action-toolbar-container { right: auto; margin-right: var(--vscode-spacing-size80); }
 .monaco-workbench.studio-project-window .titlebar-left:has(.studio-mode-slot) > .window-appicon { display: none; }
 .monaco-workbench .studio-steam-window-chrome {
 	box-sizing: border-box;

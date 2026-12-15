@@ -1451,9 +1451,15 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 		const container = this.getContainer(targetWindow, part) ?? this.mainContainer;
 
 		switch (part) {
-			case Parts.EDITOR_PART:
-				this.editorGroupService.getPart(container).activeGroup.focus();
+			case Parts.EDITOR_PART: {
+				// Steam tools share the main document. Resolving by document while hiding
+				// the tools can focus their last active group and immediately reopen them.
+				const editorPart = targetWindow === mainWindow && studioModeState.steam
+					? this.editorGroupService.mainPart
+					: this.editorGroupService.getPart(container);
+				editorPart.activeGroup.focus();
 				break;
+			}
 			case Parts.PANEL_PART: {
 				this.paneCompositeService.getActivePaneComposite(ViewContainerLocation.Panel)?.focus();
 				break;

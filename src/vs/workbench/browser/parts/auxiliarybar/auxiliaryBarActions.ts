@@ -6,12 +6,12 @@
 import { Codicon } from '../../../../base/common/codicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
-import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { registerIcon } from '../../../../platform/theme/common/iconRegistry.js';
 import { Categories } from '../../../../platform/action/common/actionCommonCategories.js';
 import { AuxiliaryBarMaximizeHiddenContext, AuxiliaryBarMaximizedContext, ChatPartVisibleContext, AuxiliaryBarVisibleContext, IsAuxiliaryWindowContext, IsSessionsWindowContext, SecondarySideBarVisibleContext } from '../../../common/contextkeys.js';
 import { ViewContainerLocation, ViewContainerLocationToString } from '../../../common/views.js';
-import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
+import { IWorkbenchLayoutService, LayoutSettings, Parts } from '../../../services/layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../../services/panecomposite/browser/panecomposite.js';
 import { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
@@ -73,6 +73,15 @@ export class ToggleAuxiliaryBarAction extends Action2 {
 }
 
 registerAction2(ToggleAuxiliaryBarAction);
+
+export const StudioTitleBarVisible = new RawContextKey<boolean>('studioTitleBarVisible', false);
+const layoutInTitleBar = ContextKeyExpr.and(StudioTitleBarVisible, ContextKeyExpr.notEquals(`config.${LayoutSettings.LAYOUT_ACTIONS}`, false))!;
+
+// Keep the local control only in windows without a visible layout toolbar.
+MenuRegistry.appendMenuItem(MenuId.AuxiliaryBarTitle, {
+	command: { id: ToggleAuxiliaryBarAction.ID, title: localize('closeSecondarySideBar', 'Hide Secondary Side Bar'), icon: auxiliaryBarRightIcon },
+	group: 'navigation', order: 2, when: layoutInTitleBar.negate()
+});
 
 registerAction2(class extends Action2 {
 	constructor() {
@@ -253,7 +262,7 @@ class RestoreAuxiliaryBar extends Action2 {
 }
 registerAction2(RestoreAuxiliaryBar);
 
-class ToggleMaximizedAuxiliaryBar extends Action2 {
+export class ToggleMaximizedAuxiliaryBar extends Action2 {
 
 	static readonly ID = 'workbench.action.toggleMaximizedAuxiliaryBar';
 
@@ -271,13 +280,17 @@ class ToggleMaximizedAuxiliaryBar extends Action2 {
 				condition: AuxiliaryBarMaximizedContext,
 				tooltip: localize('restoreAuxiliaryBar', 'Restore Secondary Side Bar'),
 			},
-			menu: {
+			menu: [{
 				id: MenuId.AuxiliaryBarTitle,
 				group: 'navigation',
 				order: 1,
-				// Restore stays while it is maximized, also where its view container does not offer to maximize it
-				when: ContextKeyExpr.or(CAN_MAXIMIZE, AuxiliaryBarMaximizedContext),
-			}
+				when: ContextKeyExpr.and(layoutInTitleBar.negate(), ContextKeyExpr.or(CAN_MAXIMIZE, AuxiliaryBarMaximizedContext)),
+			}, {
+				id: MenuId.LayoutControlMenu,
+				group: 'navigation',
+				order: 0,
+				when: ContextKeyExpr.and(layoutInTitleBar, IsAuxiliaryWindowContext.negate(), AuxiliaryBarVisibleContext, ContextKeyExpr.or(CAN_MAXIMIZE, AuxiliaryBarMaximizedContext)),
+			}]
 		});
 	}
 

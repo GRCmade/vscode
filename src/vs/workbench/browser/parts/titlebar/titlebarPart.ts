@@ -32,6 +32,7 @@ import { IHostService } from '../../../services/host/browser/host.js';
 import { WindowTitle } from './windowTitle.js';
 import { CommandCenterControl } from './commandCenterControl.js';
 import { ToggleAuxiliaryBarAction } from '../auxiliarybar/auxiliaryBarActions.js';
+import { TogglePanelAction } from '../panel/panelActions.js';
 import { StudioModeSwitcher, studioModeState } from '../studioMode.js';
 import { Categories } from '../../../../platform/action/common/actionCommonCategories.js';
 import { HiddenItemStrategy, MenuWorkbenchToolBar, WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
@@ -819,11 +820,18 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 			}
 
 			// --- Layout Actions
-			if (this.layoutToolbarMenu) {
+			if (this.layoutToolbarMenu && this.hasStudioModeSwitcher) {
+				// The primary sidebar already has its own control in the project caption.
+				const layout = this.layoutToolbarMenu.getActions().flatMap(([, items]) => items);
+				for (const id of [TogglePanelAction.ID, ToggleAuxiliaryBarAction.ID]) {
+					const toggle = layout.find(action => action.id === id);
+					if (toggle) { actions.primary.push(toggle); }
+				}
+			} else if (this.layoutToolbarMenu) {
 				fillInActionBarActions(
 					this.layoutToolbarMenu.getActions(),
 					actions,
-					(group) => group === 'navigation' || (this.hasStudioModeSwitcher && !this.isStudioTitlebarNarrow && group === '1_workbench_layout')
+					group => group === 'navigation'
 				);
 			}
 
@@ -879,7 +887,10 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 			this.layoutToolbarMenuDisposables.clear();
 
 			if (this.layoutControlEnabled) {
-				this.layoutToolbarMenu = this.menuService.createMenu(MenuId.LayoutControlMenu, this.contextKeyService);
+				const context = this.hasStudioModeSwitcher
+					? this.contextKeyService.createOverlay([['config.workbench.layoutControl.type', 'toggles']])
+					: this.contextKeyService;
+				this.layoutToolbarMenu = this.menuService.createMenu(MenuId.LayoutControlMenu, context);
 
 				this.layoutToolbarMenuDisposables.add(this.layoutToolbarMenu);
 				this.layoutToolbarMenuDisposables.add(this.layoutToolbarMenu.onDidChange(() => updateToolBarActions()));
@@ -915,7 +926,7 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 		// Accounts and Manage need their original view items to open their own menus.
 		const keep = this.isAuxiliary
 			? new Set(['workbench.action.enableWindowAlwaysOnTop', 'workbench.action.disableWindowAlwaysOnTop'])
-			: new Set([ToggleAuxiliaryBarAction.ID, ACCOUNTS_ACTIVITY_ID, GLOBAL_ACTIVITY_ID]);
+			: new Set([TogglePanelAction.ID, ToggleAuxiliaryBarAction.ID, ACCOUNTS_ACTIVITY_ID, GLOBAL_ACTIVITY_ID]);
 		const primary = actions.primary.filter(action => keep.has(action.id));
 		const layoutMenu = !this.isAuxiliary
 			? actions.secondary.find(action => action instanceof SubmenuItemAction && action.item.submenu === MenuId.LayoutControlMenuSubmenu)

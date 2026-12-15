@@ -2052,20 +2052,18 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 		}
 		const { wrapTabs, pinnedTabsOnSeparateRow } = this.groupsView.partOptions;
 		const bounds = this.studioStrip.getBoundingClientRect();
-		let left = bounds.left;
-		let right = bounds.right;
-		let docked = !wrapTabs && !pinnedTabsOnSeparateRow && bounds.width >= 216 && bounds.height >= this.tabHeight;
-		if (docked && this.groupsView.groups.length > 1) {
-			const columns = this.groupsView.groups.map(group => ({ group, rect: group.element.getBoundingClientRect() }))
-				.filter(column => column.rect.width && column.rect.height).sort((a, b) => a.rect.left - b.rect.left);
-			const index = columns.findIndex(column => column.group === this.groupView);
-			const edges = [bounds.left, ...columns.slice(1).map(column => column.rect.left), bounds.right];
-			docked = index >= 0 && columns.every(({ rect }, i) => Math.abs(rect.top - columns[0].rect.top) < 1 && edges[i + 1] - edges[i] >= 164);
-			if (docked) { left = edges[index]; right = edges[index + 1]; }
-		}
+		// The free title bar extends across the auxiliary bar and any side panel.
+		// Intersect it with each actual group, including the last (or only) one.
+		const columns = this.groupsView.groups.map(group => ({ group, rect: group.element.getBoundingClientRect() }))
+			.filter(column => column.rect.width && column.rect.height).sort((a, b) => a.rect.left - b.rect.left);
+		const index = columns.findIndex(column => column.group === this.groupView);
+		const docked = !wrapTabs && !pinnedTabsOnSeparateRow && bounds.height >= this.tabHeight && index >= 0 &&
+			columns.every(({ rect }) => Math.abs(rect.top - columns[0].rect.top) < 1 && Math.min(rect.right, bounds.right) - Math.max(rect.left, bounds.left) >= 164);
 		this.tabsAndActionsContainer.classList.toggle('studio-title-tabs', docked);
-		this.tabsAndActionsContainer.classList.toggle('studio-column-divider', docked && left > bounds.left);
+		this.tabsAndActionsContainer.classList.toggle('studio-column-divider', docked && index > 0);
 		if (docked) {
+			const left = Math.max(bounds.left, columns[index].rect.left);
+			const right = Math.min(bounds.right, columns[index].rect.right);
 			const style = this.tabsAndActionsContainer.style;
 			style.setProperty('--studio-tabs-x', `${left}px`);
 			style.setProperty('--studio-tabs-y', `${bounds.top}px`);

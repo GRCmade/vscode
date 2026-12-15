@@ -290,13 +290,10 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 	private createSidebarControls(parent: HTMLElement, header: boolean): void {
 		const controls = append(parent, $('.studio-aux-controls'));
 		const store = header ? this.headerFooterCompositeBarDispoables : this._store;
-		const action = (icon: string, label: string, run: () => void) => {
-			const button = append(controls, $<HTMLButtonElement>('button', { type: 'button', title: label, 'aria-label': label }));
-			append(button, $(`span.codicon.codicon-${icon}`, { 'aria-hidden': 'true' }));
-			store.add(addDisposableListener(button, 'click', run));
-		};
-		action('layout-sidebar-right', studioLocaleStrings.hideSecondary, () => this.layoutService.setPartHidden(true, Parts.AUXILIARYBAR_PART));
-		action('close', studioLocaleStrings.closeSecondary, () => this.hideActivePaneComposite());
+		const label = studioLocaleStrings.hideSecondary;
+		const button = append(controls, $<HTMLButtonElement>('button', { type: 'button', title: label, 'aria-label': label }));
+		append(button, $('span.codicon.codicon-layout-sidebar-right', { 'aria-hidden': 'true' }));
+		store.add(addDisposableListener(button, 'click', () => this.layoutService.setPartHidden(true, Parts.AUXILIARYBAR_PART)));
 	}
 
 	protected override createHeaderArea(): HTMLElement {
@@ -306,7 +303,7 @@ export class AuxiliaryBarPart extends AbstractPaneCompositePart {
 	}
 
 	protected override getToolbarWidth(): number {
-		return super.getToolbarWidth() + (studioModeState.steam ? 0 : 56);
+		return super.getToolbarWidth() + (studioModeState.steam ? 0 : 28);
 	}
 
 	protected override createTitleArea(parent: HTMLElement): HTMLElement | undefined {

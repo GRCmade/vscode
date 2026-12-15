@@ -5,6 +5,8 @@
 
 import fs from 'fs';
 import path from 'path';
+import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
 
 /**
  * How an install root builds its native modules: the `nativeBuild` field of its `package.json`.
@@ -183,7 +185,17 @@ export interface NativeBuildHooks {
  */
 export function createNativeBuildHooks(rootDir: string, options: NativeBuildHookOptions = {}): NativeBuildHooks {
 	return {
-		updateConfig: config => ({ ...config, extraEnv: getNativeBuildExtraEnv(rootDir, options, config.extraEnv) }),
+		updateConfig: config => {
+			const root = fs.realpathSync.native(rootDir);
+			const extraEnv = getNativeBuildExtraEnv(rootDir, options, config.extraEnv);
+			// MSBuild expands the real package paths when writing intermediate files.
+			// Give the Electron, build-time Node and remote Node roots separate stores.
+			if (process.platform === 'win32' && root.length > 80) {
+				const installId = createHash('sha256').update(root.toLowerCase()).digest('hex').slice(0, 16);
+				return { ...config, virtualStoreDir: path.join(process.env.LOCALAPPDATA || tmpdir(), 'sh-pnpm', installId), extraEnv };
+			}
+			return { ...config, extraEnv };
+		},
 	};
 }
 

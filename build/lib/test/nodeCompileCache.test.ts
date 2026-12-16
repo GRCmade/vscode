@@ -40,6 +40,14 @@ suite('validateNodeCompileCache', () => {
 		assert.deepStrictEqual({ count, leftoverExists: fs.existsSync(leftover), entry: fs.existsSync(path.join(root, 'shared-process', tag, '6664eb6b')) }, { count: kinds.length, leftoverExists: false, entry: true });
 	});
 
+	test('accepts Node cache tags with a POSIX user ID', async () => {
+		for (const kind of kinds) {
+			await fs.promises.rename(path.join(root, kind, tag), path.join(root, kind, `${tag}-501`));
+		}
+
+		assert.strictEqual(await validateNodeCompileCache(root, process.arch), kinds.length);
+	});
+
 	test('still rejects other unexpected cache entries', async () => {
 		await fs.promises.writeFile(path.join(root, 'shared-process', tag, 'unexpected.txt'), '');
 

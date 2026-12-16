@@ -58,10 +58,6 @@ export function projectAvatarSource(url: string | undefined, type: string | unde
 	return url?.startsWith('data:image/') ? url : studioProjectCardIcon(type);
 }
 
-function withEntryAvatars(entries: readonly ProjectDetailsEntry[]): ProjectDetailsEntry[] {
-	return entries.map(entry => ({ ...entry, avatarUrl: projectAvatarSource(entry.avatarUrl, entry.type) }));
-}
-
 type StoreUpgradePhase = 'downloading' | 'ready' | 'confirming' | 'installing';
 interface StoreUpgradeStatus { phase: StoreUpgradePhase; version?: string }
 const storeUpgradeStates = new Map<string, StoreUpgradeStatus>();
@@ -152,7 +148,7 @@ interface ProjectDetailsOptions {
 /** Native surfaces add window state and their own actions to the shared details view. */
 export function projectDetails(p: StudioProjectDetails, t: StudioLabel, options: ProjectDetailsOptions): HTMLElement {
 	const versionAction = p.version && options.versionAction;
-	const detail = renderProjectDetails(document, { ...p, version: versionAction ? undefined : p.version, avatarUrl: projectAvatarSource(p.avatarUrl, p.projectType), entries: p.entries && withEntryAvatars(p.entries) },
+	const detail = renderProjectDetails(document, { ...p, version: versionAction ? undefined : p.version, avatarUrl: projectAvatarSource(p.avatarUrl, p.projectType) },
 		t, { ...options, fallbackIcon: glyph(p), showWindowStatus: true });
 	if (versionAction) {
 		const facts = detail.querySelector('.lp-detail-facts');
@@ -164,5 +160,5 @@ export function projectDetails(p: StudioProjectDetails, t: StudioLabel, options:
 }
 
 export function projectEntryList(entries: readonly ProjectDetailsEntry[], t: StudioLabel): HTMLElement {
-	return renderProjectEntryList(document, withEntryAvatars(entries), t);
+	return renderProjectEntryList(document, entries, t);
 }

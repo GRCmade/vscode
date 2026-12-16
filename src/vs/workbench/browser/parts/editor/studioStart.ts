@@ -75,7 +75,7 @@ export interface StudioStartState {
 	projects: StudioOverviewProject[];
 	recent: { uri: string; label: string; kind: string; lastOpened: number; pinnedAt?: number; managed?: true; current?: boolean; projectId?: string; projectType?: string; version?: string; avatarUrl?: string;
 		projectName?: string; description?: string; storeImported?: boolean;
-		entries?: { entryId: string; name: string; type: string; primary: boolean }[];
+		entries?: { entryId: string; name: string; type: string; primary: boolean; avatarUrl?: string }[];
 		distribution?: 'source' | 'release' | 'download'; artwork?: { cover?: { name: string; mtime: number }; accentColor?: string; entries?: string[]; files?: string[] } }[];
 	pending: { id: string; name: string; directory: string; uri?: string; status: string; stage?: string; error?: string; dependenciesInstalled?: boolean }[];
 	busy: boolean;

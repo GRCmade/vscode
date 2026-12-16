@@ -13,7 +13,7 @@ import { createStudioBotDialog, type StudioBotDialogOutlet } from './studioBotDi
 import { IContextMenuService } from '../../platform/contextview/browser/contextView.js';
 import type { IHoverService } from '../../platform/hover/browser/hover.js';
 import { studioBotIcon } from '../common/studioProjectIcons.js';
-import { projectDetails, projectTypeMark, storeUpgradeControl, type StudioRuntimeDependencyReader } from './studioProjectDetails.js';
+import { hasProjectRuntimeDependencies, projectDetails, projectTypeMark, storeUpgradeControl, type StudioRuntimeDependencyReader } from './studioProjectDetails.js';
 import { PublishedProjectLookup, type LibraryAppearance, type PublishedProjects, type PublishedReader } from './studioPublishedProjects.js';
 import { listingLabel, projectPurpose, publishedBadge, projectBotAction, projectBotManagementLabel, projectDetailActionGroup, projectRuntimeDependencyView, type ProjectBotAction } from './studioProjectDetailsView.js';
 import { projectUsageKey, StudioProjectUsage, type ProjectUsageBridge } from './studioProjectUsage.js';
@@ -936,7 +936,7 @@ export class LaunchpadLibrary extends Disposable {
 
 	private projectRuntimeDependencies(project: LaunchpadProject): HTMLElement | undefined {
 		const read = this.actions.readRuntimeDependencies;
-		if (!read || !project.projectType || project.missing && !project.managed) { this.runtimeDependencies = undefined; return; }
+		if (!read || !hasProjectRuntimeDependencies(project)) { this.runtimeDependencies = undefined; return; }
 		const key = `${this.actionScope}:${projectUsageKey(project)}`;
 		if (key !== this.runtimeDependencies?.key) {
 			this.runtimeDependencies = { key, view: projectRuntimeDependencyView(document, this.t, () => read(project)) };

@@ -45,7 +45,7 @@ import { IWorkspacesService, isRecentFolder } from '../../platform/workspaces/co
 import { IStudioStartService, isStudioProjectScopeReady } from '../browser/parts/editor/studioStart.js';
 import { INativeWorkbenchEnvironmentService } from '../services/environment/electron-browser/environmentService.js';
 import { projectUsageBridge } from '../browser/studioProjectUsage.js';
-import { projectRuntimeDependencyReader } from '../browser/studioProjectDetails.js';
+import { projectHistoryFields, projectRuntimeDependencyReader } from '../browser/studioProjectDetails.js';
 import { IWebviewService } from '../contrib/webview/browser/webview.js';
 import { IAuxiliaryWindowService } from '../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import type { StudioNotificationInbox } from '../browser/studioNotificationInbox.js';
@@ -1060,7 +1060,7 @@ export class StudioLaunchpad extends Disposable {
 		const enrich = (row: LaunchpadProject, window?: LaunchpadProject): LaunchpadProject => {
 			const managed = extra.get(row.uri);
 			const info = metadata.get(row.uri);
-			if (managed) { return { ...managed, pinnedAt: info?.pinnedAt, windowId: row.windowId ?? window?.windowId, dirty: row.dirty ?? window?.dirty }; }
+			if (managed) { return { ...managed, ...projectHistoryFields(info), windowId: row.windowId ?? window?.windowId, dirty: row.dirty ?? window?.dirty }; }
 			const saved = this.savedProjects.get(row.uri);
 			// Once inspected, an absent field is authoritative (e.g. a plain folder replacing a release).
 			const details = info?.artwork ? info : { ...saved, ...info };

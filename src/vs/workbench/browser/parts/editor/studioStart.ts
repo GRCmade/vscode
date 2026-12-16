@@ -18,12 +18,13 @@ import { IProductService } from '../../../../platform/product/common/productServ
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { STEAMHARNESS_ICON_DATA_URI } from '../../../common/studioBranding.js';
 import { PublishedProjectLookup, type PublishedProjects } from '../../studioPublishedProjects.js';
-import { projectDetails, storeUpgradeControl, projectRuntimeDependencyReader, type StudioProjectDetails, type StudioRuntimeDependencyReader } from '../../studioProjectDetails.js';
+import { hasProjectRuntimeDependencies, projectDetails, projectHistoryFields, storeUpgradeControl, projectRuntimeDependencyReader, type StudioProjectDetails, type StudioRuntimeDependencyReader } from '../../studioProjectDetails.js';
 import { projectRuntimeDependencyView } from '../../studioProjectDetailsView.js';
 import { projectUsageBridge, projectUsageKey, StudioProjectUsage, type ProjectUsageBridge } from '../../studioProjectUsage.js';
 import './media/studioStart.css';
 
-type StudioOverviewFolder = Pick<StudioProjectDetails, 'uri' | 'name' | 'path'>;
+type StudioOverviewFolder = Pick<StudioProjectDetails, 'uri' | 'name' | 'path' | 'managed' | 'projectType' | 'projectId' | 'description' | 'avatarUrl'>
+	& { kind?: StudioProjectDetails['kind'] };
 
 const storeProjectDetailsKey = 'studio.storeProjectDetails';
 
@@ -309,18 +310,19 @@ export class StudioStartView extends Disposable {
 			this.pruneUsage(new Set());
 		}
 		const { workspaceFolders = [], projects, pending, platform, installing, busy, labels } = state;
-		const lastOpened = new Map(state.recent.map(row => [row.uri, row.lastOpened]));
+		const recent = new Map(state.recent.map(row => [row.uri, row]));
+		const lastOpened = (uri: string) => projectHistoryFields(recent.get(uri)).lastOpened;
 		// Discovery may finish before setup does. Until the setup record is cleared, its log owns this spot.
 		const setupUris = new Set(pending.map(project => project.uri));
 		const setupDirectories = new Set(pending.filter(project => !project.uri).map(project => project.directory));
 		const isSettingUp = (uri: string, directory: string) => setupUris.has(uri) || setupDirectories.has(directory);
 		const storeProjects = platform ? this.contextKeys.getContextKeyValue<readonly StoreProjectDetails[]>(storeProjectDetailsKey) : undefined;
 		const details = projects.filter(project => !isSettingUp(project.uri, project.folderPath))
-			.map(project => ({ ...project, lastOpened: lastOpened.get(project.uri),
+			.map(project => ({ ...project, lastOpened: lastOpened(project.uri),
 				store: storeProjects?.find(detail => detail.uri === project.uri) }));
 		const projectUris = new Set(projects.map(project => project.uri));
 		const folders = workspaceFolders.filter(folder => !projectUris.has(folder.uri) && !isSettingUp(folder.uri, folder.path))
-			.map(folder => ({ ...folder, lastOpened: lastOpened.get(folder.uri) }));
+			.map(folder => ({ ...folder, lastOpened: lastOpened(folder.uri) }));
 		const hasDetails = details.length > 0 || folders.length > 0;
 		const key = JSON.stringify({ details, folders, pending, platform, installing, busy: pending.length ? busy : undefined, labels, workspaceOwner: this.usageOwner });
 		if (key === this.renderKey) { return; }
@@ -369,8 +371,9 @@ export class StudioStartView extends Disposable {
 		const root = append(this.content, $('.studio-start-current'));
 		for (const project of details) { this.renderProject(root, project, !!platform); }
 		for (const folder of folders) {
-			const { usage } = this.projectView(folder);
-			append(root, projectDetails({ ...folder, kind: 'folder' }, this.t, { actions: [], currentWindow: true, usage: usage.element }));
+			const { usage, runtimeDependencies } = this.projectView(folder);
+			append(root, projectDetails({ ...folder, kind: folder.kind ?? 'folder' }, this.t, { actions: [], currentWindow: true,
+				usage: usage.element, runtimeDependencies: runtimeDependencies?.element }));
 		}
 		this.publishVisibility();
 		if (focusKey) { Array.from(this.content.querySelectorAll<HTMLElement>('[data-key]')).find(node => node.dataset.key === focusKey)?.focus({ preventScroll: true }); }
@@ -468,7 +471,7 @@ export class StudioStartView extends Disposable {
 		let view = this.projectViews.get(key);
 		if (!view) {
 			view = { usage: new StudioProjectUsage(project, this.t, this.usageBridge),
-				runtimeDependencies: 'entries' in project ? projectRuntimeDependencyView(document, this.t, () => this.readRuntimeDependencies(project)) : undefined };
+				runtimeDependencies: hasProjectRuntimeDependencies(project) ? projectRuntimeDependencyView(document, this.t, () => this.readRuntimeDependencies(project)) : undefined };
 			this.projectViews.set(key, view);
 		}
 		return view;

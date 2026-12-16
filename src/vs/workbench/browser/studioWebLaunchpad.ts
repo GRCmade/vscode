@@ -40,7 +40,7 @@ import { LaunchpadProject, StudioLaunchpadView } from './studioLaunchpadView.js'
 import { InboxAction, launchpadAccount, LaunchpadAccount, LaunchpadDirectory, LaunchpadInbox, LaunchpadMenuAccount, SocialResult } from './studioLaunchpadProfile.js';
 import { StudioLaunchpadSettings } from './studioLaunchpadSettings.js';
 import { projectUsageBridge } from './studioProjectUsage.js';
-import { projectRuntimeDependencyReader } from './studioProjectDetails.js';
+import { projectHistoryFields, projectRuntimeDependencyReader } from './studioProjectDetails.js';
 import { CatalogPage } from './studioLaunchpadStore.js';
 import { StudioLaunchpadStoreFrame } from './studioLaunchpadStoreFrame.js';
 import { LaunchpadProjectMetadata, projectCoverReader, setLibraryPinned } from './studioLaunchpadCards.js';
@@ -463,7 +463,7 @@ export class StudioWebLaunchpad extends Disposable {
 			if (!project.managed || project.kind !== 'workspace' || !project.parentUri) { continue; }
 			const uri = this.hostUri(URI.parse(project.uri)), parent = this.hostUri(URI.parse(project.parentUri));
 			if (uri && parent && !uri.query && !uri.fragment && uri.path.endsWith('.code-workspace')) {
-				projects.set(uri.toString(), { ...project, pinnedAt: recent.get(uri.toString())?.pinnedAt, uri: uri.toString(), parentUri: parent.toString() });
+				projects.set(uri.toString(), { ...project, ...projectHistoryFields(recent.get(uri.toString())), uri: uri.toString(), parentUri: parent.toString() });
 			}
 		}
 		const publish = (rows: LaunchpadProject[]) => {

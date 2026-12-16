@@ -23,6 +23,15 @@ export interface StudioProjectDetails extends ProjectDetailsData {
 	entries?: readonly StudioProjectEntry[];
 }
 
+/** History belongs to the exact workspace URI, not its parent folder or source Bot. */
+export function projectHistoryFields(recent: { lastOpened: number; pinnedAt?: number } | undefined) {
+	return { lastOpened: recent && recent.lastOpened > 0 ? recent.lastOpened : undefined, pinnedAt: recent?.pinnedAt };
+}
+
+export function hasProjectRuntimeDependencies(project: Pick<StudioProjectDetails, 'projectType' | 'managed' | 'missing'>): boolean {
+	return !!project.projectType && (!project.missing || !!project.managed);
+}
+
 export type StudioRuntimeDependencyReader = (project: { uri: string; projectId?: string; managed?: boolean }) => Promise<readonly ProjectRuntimeDependency[] | undefined>;
 
 export function projectRuntimeDependencyReader(commands: ICommandService, hostUri: (uri: string) => string | undefined = uri => uri): StudioRuntimeDependencyReader {

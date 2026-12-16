@@ -19,6 +19,7 @@ import { resolveNLSConfiguration } from './vs/base/node/nls.js';
 import { getUNCHost, addUNCHostToAllowlist } from './vs/base/node/unc.js';
 import { INLSConfiguration } from './vs/nls.js';
 import { NativeParsedArgs } from './vs/platform/environment/common/argv.js';
+import { disableStudioKeychainUserInteraction } from './vs/platform/encryption/node/studioKeychainPolicy.js';
 
 perf.mark('code/didStartMain');
 
@@ -29,6 +30,11 @@ perf.mark('code/willLoadMainBundle', {
 	startTime: Math.floor(performance.timeOrigin)
 });
 perf.mark('code/didLoadMainBundle');
+
+// Apply the keychain interaction policy before Electron is ready or any window opens.
+if (process.platform === 'darwin') {
+	disableStudioKeychainUserInteraction(process.resourcesPath);
+}
 
 // Enable portable support
 const portable = configurePortable(product);

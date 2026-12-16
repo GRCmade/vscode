@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 #import <Foundation/Foundation.h>
+#import <Security/SecKeychain.h>
 #import <UserNotifications/UserNotifications.h>
 #include <node_api.h>
 
@@ -67,14 +68,30 @@ napi_value GetPermission(napi_env env, napi_callback_info) {
 	return promise;
 }
 
+napi_value DisableKeychainUserInteraction(napi_env env, napi_callback_info) {
+	// Electron's macOS Safe Storage uses the legacy login keychain. Set the
+	// interaction policy in this process before it can request the encryption key.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+	Boolean interactionAllowed = true;
+	const bool disabled = SecKeychainSetUserInteractionAllowed(false) == errSecSuccess &&
+		SecKeychainGetUserInteractionAllowed(&interactionAllowed) == errSecSuccess && !interactionAllowed;
+#pragma clang diagnostic pop
+	napi_value result;
+	return napi_get_boolean(env, disabled, &result) == napi_ok ? result : nullptr;
+}
+
 napi_value Init(napi_env env, napi_value exports) {
 	napi_value fn;
 	if (napi_create_function(env, "getPermission", NAPI_AUTO_LENGTH, GetPermission, nullptr, &fn) == napi_ok) {
 		napi_set_named_property(env, exports, "getPermission", fn);
+	}
+	if (napi_create_function(env, "disableKeychainUserInteraction", NAPI_AUTO_LENGTH, DisableKeychainUserInteraction, nullptr, &fn) == napi_ok) {
+		napi_set_named_property(env, exports, "disableKeychainUserInteraction", fn);
 	}
 	return exports;
 }
 
 }
 
-NAPI_MODULE(studio_notification_permission, Init)
+NAPI_MODULE(studio_macos, Init)

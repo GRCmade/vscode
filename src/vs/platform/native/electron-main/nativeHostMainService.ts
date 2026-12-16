@@ -1765,7 +1765,7 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
 		let permission: IStudioDesktopNotificationStatus['permission'] = isMacintosh || Notification.isSupported() ? 'unknown' : 'unsupported';
 		if (isMacintosh) {
 			try {
-				const addon = createRequire(import.meta.url)(join(process.resourcesPath, 'studio-notification-permission.node')) as { getPermission(): Promise<IStudioDesktopNotificationStatus['permission']> };
+				const addon = createRequire(import.meta.url)(join(process.resourcesPath, 'studio-macos.node')) as { getPermission(): Promise<IStudioDesktopNotificationStatus['permission']> };
 				permission = await addon.getPermission();
 			} catch { /* Builds without the native permission helper still offer a system settings link. */ }
 		}

@@ -7,6 +7,7 @@ import { safeStorage as safeStorageElectron, app } from 'electron';
 import { isMacintosh, isWindows } from '../../../base/common/platform.js';
 import { KnownStorageProvider, IEncryptionMainService, PasswordStoreCLIOption } from '../common/encryptionService.js';
 import { ILogService } from '../../log/common/log.js';
+import { disableStudioKeychainUserInteraction } from '../node/studioKeychainPolicy.js';
 
 // These APIs are currently only supported in our custom build of electron so
 // we need to guard against them not being available.
@@ -20,21 +21,30 @@ const safeStorage: typeof import('electron').safeStorage & Partial<ISafeStorageA
 export class EncryptionMainService implements IEncryptionMainService {
 	_serviceBrand: undefined;
 
+	private readonly canUseSafeStorage = !isMacintosh || disableStudioKeychainUserInteraction(process.resourcesPath);
+
 	constructor(
 		@ILogService private readonly logService: ILogService
 	) {
 		// if this commandLine switch is set, the user has opted in to using basic text encryption
-		if (app.commandLine.getSwitchValue('password-store') === PasswordStoreCLIOption.basic) {
+		if (!isMacintosh && app.commandLine.getSwitchValue('password-store') === PasswordStoreCLIOption.basic) {
 			this.logService.trace('[EncryptionMainService] setting usePlainTextEncryption to true...');
 			safeStorage.setUsePlainTextEncryption?.(true);
 			this.logService.trace('[EncryptionMainService] set usePlainTextEncryption to true');
 		}
 	}
 
+	private get storage(): typeof safeStorage {
+		if (!this.canUseSafeStorage) {
+			throw new Error('macOS Safe Storage requires the non-interactive keychain policy.');
+		}
+		return safeStorage;
+	}
+
 	async encrypt(value: string): Promise<string> {
 		this.logService.trace('[EncryptionMainService] Encrypting value...');
 		try {
-			const result = JSON.stringify(safeStorage.encryptString(value));
+			const result = JSON.stringify(this.storage.encryptString(value));
 			this.logService.trace('[EncryptionMainService] Encrypted value.');
 			return result;
 		} catch (e) {
@@ -53,7 +63,7 @@ export class EncryptionMainService implements IEncryptionMainService {
 			const bufferToDecrypt = Buffer.from(parsedValue.data);
 
 			this.logService.trace('[EncryptionMainService] Decrypting value...');
-			const result = safeStorage.decryptString(bufferToDecrypt);
+			const result = this.storage.decryptString(bufferToDecrypt);
 			this.logService.trace('[EncryptionMainService] Decrypted value.');
 			return result;
 		} catch (e) {
@@ -64,7 +74,7 @@ export class EncryptionMainService implements IEncryptionMainService {
 
 	isEncryptionAvailable(): Promise<boolean> {
 		this.logService.trace('[EncryptionMainService] Checking if encryption is available...');
-		const result = safeStorage.isEncryptionAvailable();
+		const result = this.canUseSafeStorage && safeStorage.isEncryptionAvailable();
 		this.logService.trace('[EncryptionMainService] Encryption is available: ', result);
 		return Promise.resolve(result);
 	}
@@ -74,7 +84,7 @@ export class EncryptionMainService implements IEncryptionMainService {
 			return Promise.resolve(KnownStorageProvider.dplib);
 		}
 		if (isMacintosh) {
-			return Promise.resolve(KnownStorageProvider.keychainAccess);
+			return Promise.resolve(this.canUseSafeStorage ? KnownStorageProvider.keychainAccess : KnownStorageProvider.unknown);
 		}
 		if (safeStorage.getSelectedStorageBackend) {
 			try {

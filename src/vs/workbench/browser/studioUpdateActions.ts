@@ -12,7 +12,7 @@ export type StudioUpdateAction = 'check' | 'download' | 'apply' | 'restart';
 interface StudioUpdateView {
 	status?: string;
 	action?: { id: StudioUpdateAction; label: string; icon: string };
-	/** Null while downloading without a known size. Omitted outside the download state. */
+	/** Null when the active update stage has an unknown total. Omitted when there is no progress to show. */
 	progress?: number | null;
 }
 
@@ -23,9 +23,15 @@ const actionStates: Record<StudioUpdateAction, StateType> = {
 	restart: StateType.Ready,
 };
 
+function progressPercent(current: number | undefined, total: number | undefined): number | null {
+	if (current === undefined || total === undefined || total <= 0 || !Number.isFinite(current) || !Number.isFinite(total)) {
+		return null;
+	}
+	return Math.max(0, Math.min(100, Math.round(current / total * 100)));
+}
+
 export function studioUpdateView(state: State, t: StudioLabel): StudioUpdateView {
-	const version = 'update' in state ? state.update?.productVersion : undefined;
-	const withVersion = (label: string) => version ? `${label} (v${version})` : label;
+	const withVersion = (label: string, version: string | undefined) => version ? `${label} (v${version})` : label;
 	switch (state.type) {
 		case StateType.Idle:
 			return {
@@ -34,13 +40,13 @@ export function studioUpdateView(state: State, t: StudioLabel): StudioUpdateView
 			};
 		case StateType.AvailableForDownload:
 			return {
-				action: { id: 'download', label: withVersion(state.canInstall === false ? t('Download installer', '下载安装包') : t('Download update', '下载更新')), icon: 'cloud-download' },
+				action: { id: 'download', label: withVersion(state.canInstall === false ? t('Download installer', '下载安装包') : t('Download update', '下载更新'), state.update.productVersion), icon: 'cloud-download' },
 				status: state.canInstall === false ? t('Run the installer after downloading.', '下载后运行安装包。') : undefined,
 			};
 		case StateType.Downloaded:
-			return { action: { id: 'apply', label: withVersion(t('Install update', '安装更新')), icon: 'cloud-download' } };
+			return { action: { id: 'apply', label: withVersion(t('Install update', '安装更新'), state.update.productVersion), icon: 'cloud-download' } };
 		case StateType.Ready:
-			return { action: { id: 'restart', label: withVersion(t('Restart to install', '重启并安装')), icon: 'debug-restart' } };
+			return { action: { id: 'restart', label: withVersion(t('Restart to install', '重启并安装'), state.update.productVersion), icon: 'debug-restart' } };
 		case StateType.Uninitialized:
 			return { status: t('Starting updater…', '正在初始化更新服务…') };
 		case StateType.CheckingForUpdates:
@@ -48,12 +54,12 @@ export function studioUpdateView(state: State, t: StudioLabel): StudioUpdateView
 		case StateType.Downloading:
 			return {
 				status: t('Downloading update…', '正在下载更新…'),
-				progress: state.totalBytes && state.downloadedBytes !== undefined ? Math.min(100, Math.round(state.downloadedBytes / state.totalBytes * 100)) : null,
+				progress: progressPercent(state.downloadedBytes, state.totalBytes),
 			};
 		case StateType.Updating:
-			return { status: t('Preparing installation…', '正在准备安装…') };
+			return { status: t('Preparing installation…', '正在准备安装…'), progress: progressPercent(state.currentProgress, state.maxProgress) };
 		case StateType.Overwriting:
-			return { status: t('Downloading a newer update…', '正在下载较新的更新…') };
+			return { status: t('Downloading a newer update…', '正在下载较新的更新…'), progress: null };
 		case StateType.Cancelling:
 			return { status: t('Cancelling update…', '正在取消更新…') };
 		case StateType.Restarting:

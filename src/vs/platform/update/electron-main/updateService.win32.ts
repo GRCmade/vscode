@@ -8,7 +8,7 @@ import { app } from 'electron';
 import { unlinkSync, writeFileSync } from 'fs';
 import { mkdir, readFile, unlink } from 'fs/promises';
 import { release, tmpdir } from 'os';
-import { Delayer, ProcessTimeRunOnceScheduler, timeout } from '../../../base/common/async.js';
+import { ProcessTimeRunOnceScheduler, RunOnceScheduler, timeout } from '../../../base/common/async.js';
 import { VSBuffer } from '../../../base/common/buffer.js';
 import { CancellationTokenSource } from '../../../base/common/cancellation.js';
 import { memoize } from '../../../base/common/decorators.js';
@@ -306,17 +306,25 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 									const contentLength = typeof contentLengthHeader === 'string' ? contentLengthHeader : undefined;
 									const totalBytes = contentLength ? parseInt(contentLength, 10) : undefined;
 
-									// Track downloaded bytes and update state periodically using Delayer
 									let downloadedBytes = 0;
-									const progressDelayer = new Delayer<void>(500);
+									const reportProgress = () => {
+										const state = this.state;
+										if (!token.isCancellationRequested && state.type === StateType.Downloading && state.update === update
+											&& (state.downloadedBytes !== downloadedBytes || state.totalBytes !== totalBytes)) {
+											this.setState(State.Downloading(update, explicit, this._overwrite, downloadedBytes, totalBytes, startTime));
+										}
+									};
+									reportProgress();
+									const progressScheduler = new RunOnceScheduler(reportProgress, 500);
 									const progressStream = transform<VSBuffer, VSBuffer>(
 										context.stream,
 										{
 											data: data => {
 												downloadedBytes += data.byteLength;
-												progressDelayer.trigger(() => {
-													this.setState(State.Downloading(update, explicit, this._overwrite, downloadedBytes, totalBytes, startTime));
-												});
+												// Keep the first scheduled report even as more chunks arrive.
+												if (!progressScheduler.isScheduled()) {
+													progressScheduler.schedule();
+												}
 												return data;
 											}
 										},
@@ -324,7 +332,11 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 									);
 
 									return this.fileService.writeFile(URI.file(downloadPath), progressStream)
-										.finally(() => progressDelayer.dispose());
+										.then(result => {
+											progressScheduler.flush();
+											return result;
+										})
+										.finally(() => progressScheduler.dispose());
 								})
 								.then(update.sha256hash ? () => checksum(downloadPath, update.sha256hash) : () => undefined)
 								.then(() => pfs.Promises.rename(downloadPath, updatePackagePath, false /* no retry */))

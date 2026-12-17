@@ -31,7 +31,7 @@ export class StudioLaunchpadUpdate extends Disposable {
 		label.setAttribute('aria-label', label.title);
 		this.status.setAttribute('role', 'status');
 		this.progress.max = 100;
-		this.progress.setAttribute('aria-label', t('Update download progress', '更新下载进度'));
+		this.progress.setAttribute('aria-label', t('Update progress', '更新进度'));
 		this.action = button('', '', () => { if (updater) { void this.run(updater); } }, 'lp-update-action');
 		this.element.append(label, this.action, this.status, this.progress);
 		this.render(updater?.state);

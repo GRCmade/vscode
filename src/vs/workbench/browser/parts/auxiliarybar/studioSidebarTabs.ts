@@ -12,16 +12,19 @@ import { localize } from '../../../../nls.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
+import product from '../../../../platform/product/common/product.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
 import { IWorkspaceTrustEnablementService, IWorkspaceTrustManagementService, IWorkspaceTrustRequestService } from '../../../../platform/workspace/common/workspaceTrust.js';
 import { IWorkspacesService, isRecentFolder, isStoredWorkspaceFolder, toWorkspaceFolders } from '../../../../platform/workspaces/common/workspaces.js';
 import * as json from '../../../../base/common/json.js';
 import { isStudioSidebarTab, setStudioSidebarOrder } from '../../../common/studioSidebar.js';
+import { studioBotIcon } from '../../../common/studioProjectIcons.js';
 import { Extensions, ICustomViewDescriptor, IViewContainersRegistry, IViewsRegistry, ViewContainer, ViewContainerLocation } from '../../../common/views.js';
 import { WebviewViewPane } from '../../../contrib/webviewView/browser/webviewViewPane.js';
 import { IViewsService } from '../../../services/views/common/viewsService.js';
 import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
+import { studioLocaleStrings } from '../../../services/localization/common/studioLocaleStrings.js';
 import { IPaneCompositePartService } from '../../../services/panecomposite/browser/panecomposite.js';
 import { ViewPaneContainer } from '../views/viewPaneContainer.js';
 
@@ -32,19 +35,47 @@ interface SidebarTab {
 	icon: string;
 }
 
+const assistantTabId = 'studio-assistant';
+const location = ViewContainerLocation.AuxiliaryBar;
+const containers = Registry.as<IViewContainersRegistry>(Extensions.ViewContainersRegistry);
+const views = Registry.as<IViewsRegistry>(Extensions.ViewsRegistry);
 const registered = new Map<string, { tab: SidebarTab; container: ViewContainer }>();
 let watchingTrust = false;
+
+function registerSidebarTab(tab: SidebarTab): void {
+	if (registered.has(tab.id) || views.getView(tab.viewId) || containers.get(tab.id)) {
+		return;
+	}
+	const title = { value: tab.title, original: tab.title };
+	const icon = ThemeIcon.fromId(tab.icon);
+	const extensionId = new ExtensionIdentifier('studio.studio-workstation');
+	const container = containers.registerViewContainer({
+		id: tab.id, title, icon, extensionId, rejectAddedViews: true, alwaysUseContainerInfo: true,
+		ctorDescriptor: new SyncDescriptor(ViewPaneContainer, [tab.id, { mergeViewWithContainerWhenSingleView: true }]),
+		...(tab.id === assistantTabId ? { openCommandActionDescriptor: { id: 'workbench.view.extension.studio-assistant' } } : {}),
+	}, location);
+	registered.set(tab.id, { tab, container });
+	const view: ICustomViewDescriptor = {
+		id: tab.viewId, type: 'webview', name: title, containerIcon: icon, extensionId,
+		originalContainerId: tab.id,
+		ctorDescriptor: new SyncDescriptor(WebviewViewPane), canToggleVisibility: false, canMoveView: false,
+	};
+	views.registerViews([view], container);
+}
+
+// Make the bundled Assistant reachable while the extension host starts.
+if (product.studioVersion) {
+	registerSidebarTab({ id: assistantTabId, viewId: 'studio.developerAssistant', title: studioLocaleStrings.projectAssistant, icon: studioBotIcon });
+	setStudioSidebarOrder([assistantTabId]);
+}
 
 CommandsRegistry.registerCommand('studio.internalSyncSidebarTabs', (accessor, tabs: readonly SidebarTab[]) => {
 	// Instantiate the service before registrations so the native containers and focus commands are ready.
 	const viewsService = accessor.get(IViewsService);
 	const layout = accessor.get(IWorkbenchLayoutService);
 	const panes = accessor.get(IPaneCompositePartService);
-	const location = ViewContainerLocation.AuxiliaryBar;
 	const lastActive = panes.getLastActivePaneCompositeId(location);
 	const replacingVisibleTab = registered.has(lastActive) && layout.isVisible(Parts.AUXILIARYBAR_PART);
-	const containers = Registry.as<IViewContainersRegistry>(Extensions.ViewContainersRegistry);
-	const views = Registry.as<IViewsRegistry>(Extensions.ViewsRegistry);
 	const next = new Map<string, SidebarTab>();
 	const viewIds = new Set<string>();
 	for (const tab of Array.isArray(tabs) ? tabs : []) {
@@ -64,22 +95,7 @@ CommandsRegistry.registerCommand('studio.internalSyncSidebarTabs', (accessor, ta
 		}
 	}
 	for (const tab of next.values()) {
-		if (registered.has(tab.id) || views.getView(tab.viewId) || containers.get(tab.id)) { continue; }
-		const title = { value: tab.title, original: tab.title };
-		const icon = ThemeIcon.fromId(tab.icon);
-		const extensionId = new ExtensionIdentifier('studio.studio-workstation');
-		const container = containers.registerViewContainer({
-			id: tab.id, title, icon, extensionId, rejectAddedViews: true, alwaysUseContainerInfo: true,
-			ctorDescriptor: new SyncDescriptor(ViewPaneContainer, [tab.id, { mergeViewWithContainerWhenSingleView: true }]),
-			...(tab.id === 'studio-assistant' ? { openCommandActionDescriptor: { id: 'workbench.view.extension.studio-assistant' } } : {}),
-		}, location);
-		registered.set(tab.id, { tab, container });
-		const view: ICustomViewDescriptor = {
-			id: tab.viewId, type: 'webview', name: title, containerIcon: icon, extensionId,
-			originalContainerId: tab.id,
-			ctorDescriptor: new SyncDescriptor(WebviewViewPane), canToggleVisibility: false, canMoveView: false,
-		};
-		views.registerViews([view], container);
+		registerSidebarTab(tab);
 	}
 	setStudioSidebarOrder([...next.keys()].filter(id => registered.has(id)));
 	// Removing the last container hides the part synchronously, even when a
@@ -93,7 +109,7 @@ CommandsRegistry.registerCommand('studio.internalSyncSidebarTabs', (accessor, ta
 		const active = panes.getActivePaneComposite(location)?.getId();
 		// A disabled Chat container can still be selected even though it has no views.
 		const selected = active && viewsService.isViewContainerActive(active) ? active : undefined;
-		const restore = selected ?? (registered.has(lastActive) ? lastActive : 'studio-assistant');
+		const restore = selected ?? (registered.has(lastActive) ? lastActive : assistantTabId);
 		const viewId = registered.get(restore)?.tab.viewId;
 		if (viewId && !viewsService.isViewVisible(viewId)) {
 			await viewsService.openView(viewId, false);

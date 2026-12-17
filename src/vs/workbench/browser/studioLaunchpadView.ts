@@ -124,9 +124,11 @@ export class StudioLaunchpadView extends Disposable {
 		for (const node of [chrome, utilities, resources, this.consoleButton, this.accountButton]) { resize.observe(node); }
 		this._register(addDisposableListener(chrome.ownerDocument.fonts, 'loadingdone', () => fitResourceLabels.schedule()));
 		const navigation = element('div', 'lp-navigation'); this.tabs.setAttribute('role', 'tablist'); this.tabs.setAttribute('aria-label', t('Launchpad navigation', '启动台导航'));
+		let storeTab: HTMLButtonElement | undefined;
 		for (const [id, name] of [['store', t('Store', '商店')], ['library', t('Library', '仓库')], ['community', t('Community', '社区')], ['profile', t('My Studio', '我的')]] as const) {
 			if (id === 'profile' && !actions.profile) { continue; }
 			const b = button(name, '', () => this.select(id)); b.id = `lp-tab-${id}`; b.dataset.tab = id; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', `lp-page-${id}`); this.tabs.append(b);
+			if (id === 'store') { storeTab = b; }
 		}
 		this.tabs.addEventListener('keydown', e => {
 			const buttons = Array.from(this.tabs.querySelectorAll('button')), i = buttons.indexOf(document.activeElement as HTMLButtonElement);
@@ -136,6 +138,7 @@ export class StudioLaunchpadView extends Disposable {
 		navigation.append(this.tabs);
 		this.library = this._register(new LaunchpadLibrary(t, {
 			...actions,
+			openStore: () => { this.select('store'); storeTab?.focus({ preventScroll: true }); },
 			readStoreUpdate: project => this.state?.platform ? commands.executeCommand<string>('studio.internalGetStoreProjectUpdate', { uri: project.uri }) : Promise.resolve(undefined),
 			installStoreUpdate: (project, install) => commands.executeCommand('studio.upgradeStoreInstallation', { uri: project.uri, waitForInstall: true, install }),
 			project: (project, entryId) => project.remote ? this.runRemoteAction('studio.internalOpenRemoteLibraryProject', project) : actions.project(project, entryId),

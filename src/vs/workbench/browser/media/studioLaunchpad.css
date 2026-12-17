@@ -184,6 +184,17 @@
 .lp-card-line .lp-state { flex: none; color: var(--lp-accent); }
 .lp-library-card .lp-published-badge { position: absolute; z-index: 1; inset-block-start: 5px; inset-inline-start: 5px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 3px; background: var(--lp-panel); font-size: 14px; }
 .studio-launchpad .lp-group-back { margin-block: 12px 4px; color: var(--lp-accent); }
+.lp-folder-bot-hint {
+	display: flex; align-items: flex-start; gap: 10px; margin-block-start: 16px; padding: 12px 14px;
+	background: color-mix(in srgb,var(--lp-accent) 6%,var(--lp-bg)); border-inline-start: 3px solid var(--vscode-contrastBorder,var(--lp-accent));
+	overflow-wrap: anywhere;
+}
+.lp-folder-bot-hint > .codicon { flex: none; margin-block-start: 1px; color: var(--lp-accent); }
+.lp-folder-bot-hint strong { color: var(--lp-strong); font-weight: 600; }
+.studio-launchpad .lp-folder-bot-hint p { margin-block-start: 4px; }
+.lp-folder-bot-hint a { display: inline-block; max-inline-size: 100%; color: var(--lp-accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.lp-folder-bot-hint a:hover { color: var(--vscode-textLink-activeForeground,var(--lp-accent)); }
+.lp-folder-bot-hint a:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 2px; }
 .lp-group-filters { margin-block-end: 12px; }
 .lp-group-filters button { max-inline-size: 100%; overflow-wrap: anywhere; }
 .studio-launchpad .lp-group .lp-shelf-head h2 { font-weight: 400; }

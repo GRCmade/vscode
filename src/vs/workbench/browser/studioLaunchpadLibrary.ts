@@ -32,10 +32,15 @@ type DetailActionSource = 'local' | 'account';
 interface LibraryGroupSelection { uri: string; tag?: string }
 interface DetailActionState { key: string; items: LibraryDetailAction[]; loading?: boolean }
 
+function isPlainFolder(project: LaunchpadProject): boolean {
+	return project.kind === 'folder' && !project.projectType && !project.distribution && !project.remote && !project.managed && !project.builtin;
+}
+
 export interface LibraryActions {
 	readPublished?: PublishedReader;
 	rememberPublished?(key: string, result: PublishedProjects, ids: readonly string[]): void;
 	storeAvailable?(): boolean;
+	openStore?(): void;
 	publishedCover?(key: string): Promise<string | undefined>;
 	create(): void;
 	importProjects(): void;
@@ -477,6 +482,25 @@ export class LaunchpadLibrary extends Disposable {
 		};
 	}
 
+	private folderBotHint(project: LaunchpadProject): HTMLElement {
+		const t = this.t;
+		const hint = element('aside', 'lp-folder-bot-hint');
+		hint.setAttribute('role', 'note');
+		const text = element('div');
+		const title = element('strong', '', t('Try opening this folder with a Bot', '推荐用 Bot 打开此文件夹'));
+		const message = element('p', '', t('Choose a Bot to help organize files, summarize documents, or review code.', '根据任务选择合适的 Bot，帮你整理文件、总结文档或审查代码。'));
+		if (this.actions.openStore && this.actions.storeAvailable?.() !== false) {
+			const link = element('a', '', t('Browse the Store', '去商店找找'));
+			link.href = '#lp-page-store';
+			link.dataset.key = 'folder-bot-store:' + project.uri;
+			link.addEventListener('click', event => { event.preventDefault(); this.actions.openStore?.(); });
+			message.append(t(' Need a different Bot? ', '没有合适的 Bot？'), link);
+		}
+		text.append(title, message);
+		hint.append(icon(studioBotIcon), text);
+		return hint;
+	}
+
 	private parentProject(project: LaunchpadProject): LaunchpadProject | undefined {
 		const parent = project.parentUri ? this.projects.get(project.parentUri) : undefined;
 		return parent && !parent.parentUri ? parent : undefined;
@@ -737,7 +761,7 @@ export class LaunchpadLibrary extends Disposable {
 				case 'source': return p.distribution === 'source';
 				case 'instances': return !!p.managed;
 				case 'running': return !p.missing && this.activeProjects.has(p.uri);
-				case 'folder': return p.kind === 'folder' && !p.projectType && !p.distribution && !p.remote;
+				case 'folder': return isPlainFolder(p);
 				case 'product': return !p.missing && members?.has(p.uri) === true;
 				default: return true;
 			}
@@ -852,10 +876,14 @@ export class LaunchpadLibrary extends Disposable {
 			const detail = projectDetails(selected, t, { actions: [primary, more], secondaryActions, usage: usage?.element,
 				runtimeDependencies: this.projectRuntimeDependencies(selected), versionAction: this.projectStoreUpdate(selected),
 				openEntry: canRun ? runProject : undefined });
+			// Before inspection, a runnable project can look like a plain folder. Even empty folders get artwork after inspection.
+			const hint = isPlainFolder(selected) && selected.artwork && !selected.missing ? this.folderBotHint(selected) : undefined;
+			if (hint) { primary.closest('header')?.after(hint); }
 			// Local actions resolve independently of IM. Update each group only when its actions change.
 			const local = this.detailActions(selected, 'local'), account = this.detailActions(selected, 'account');
 			this.updateDetailActions = () => {
 				bot.update(management ? [] : local?.items, more);
+				if (hint) { hint.hidden = !local?.items.some(item => item.id === 'create-folder-bot'); }
 				management?.update(local?.items);
 				im.update(account?.items);
 				secondaryActions.hidden = Array.from(secondaryActions.children).every(group => group.hasAttribute('hidden'));

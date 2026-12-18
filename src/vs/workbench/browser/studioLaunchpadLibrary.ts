@@ -559,15 +559,14 @@ export class LaunchpadLibrary extends Disposable {
 		return caption;
 	}
 
-	private indexLine(p: LaunchpadProject, layout: 'root' | 'child' | 'shortcut' | 'instance', location?: string): HTMLElement {
-		const t = this.t, child = layout === 'child', shortcut = layout === 'shortcut';
-		const parent = this.parentProject(p), variant = this.variants.get(p.uri);
+	static indexRow(p: LaunchpadProject, t: LaunchpadLabel, layout: 'root' | 'child' | 'shortcut' | 'instance', select: () => void,
+		parent?: LaunchpadProject, variant?: LibraryVariant, location?: string): HTMLButtonElement {
+		const child = layout === 'child', shortcut = layout === 'shortcut';
 		const purpose = projectPurpose(p, t), copy = edition(p, t), version = displayVersion(p.version);
 		const prefix = parent ? parent.name + ' · ' : '';
 		const shortName = prefix && p.name.startsWith(prefix) ? p.name.slice(prefix.length) || p.name : p.name;
 		const name = child && !p.managed ? copy : shortName;
-		const row = button('', '', () => this.show(p.uri), 'lp-index-row');
-		const line = element('div', 'lp-index-line'); line.append(row);
+		const row = button('', '', select, 'lp-index-row');
 		const caption = element('span', 'lp-index-caption');
 		const label = element('span', 'lp-project-name lp-ellipsis', name);
 		caption.append(label);
@@ -593,6 +592,13 @@ export class LaunchpadLibrary extends Disposable {
 		const description = [fullName, copy, version, variant?.location].filter(Boolean).join(' · ');
 		row.setAttribute('aria-label', variant || child && !p.managed ? description : fullName);
 		row.title = [description, p.path].filter(Boolean).join('\n');
+		return row;
+	}
+
+	private indexLine(p: LaunchpadProject, layout: 'root' | 'child' | 'shortcut' | 'instance', location?: string): HTMLElement {
+		const shortcut = layout === 'shortcut';
+		const row = LaunchpadLibrary.indexRow(p, this.t, layout, () => this.show(p.uri), this.parentProject(p), this.variants.get(p.uri), location);
+		const line = element('div', 'lp-index-line'); line.append(row);
 		row.dataset.key = (shortcut ? 'shortcut:' : 'index:') + p.uri;
 		if (p.uri === this.selected) { row.setAttribute('aria-current', 'page'); }
 		this.statusRows.set(row, [p]);
@@ -607,11 +613,15 @@ export class LaunchpadLibrary extends Disposable {
 	}
 
 	private indexSection(key: string, title: string, entries: HTMLElement[]): HTMLElement {
+		return LaunchpadLibrary.section(key, title, entries, this.indexExpansion, this.indexExpansion === this.filteredExpansion);
+	}
+
+	static section(key: string, title: string, entries: HTMLElement[], expansion: Map<string, boolean>, filtered: boolean, prefix = 'lp-index-'): HTMLElement {
 		const node = element('section', 'lp-index-' + key), heading = element('h3', 'lp-index-section-title');
-		const list = element('div', 'lp-index-list'); list.id = 'lp-index-' + key + '-list';
+		const list = element('div', 'lp-index-list'); list.id = prefix + key + '-list';
 		const toggle = button('', '', () => {
 			const expanded = !!list.hidden;
-			this.indexExpansion.set(key, expanded);
+			expansion.set(key, expanded);
 			update(expanded);
 		}, 'lp-section-toggle');
 		const arrow = icon('chevron-right');
@@ -623,7 +633,7 @@ export class LaunchpadLibrary extends Disposable {
 		toggle.setAttribute('aria-label', title); node.setAttribute('aria-label', title);
 		toggle.append(arrow, element('span', 'lp-ellipsis', title));
 		if (key === 'builtin') { toggle.append(element('small', '', String(entries.length))); }
-		update(this.indexExpansion.get(key) ?? (key !== 'builtin' || this.indexExpansion === this.filteredExpansion));
+		update(expansion.get(key) ?? (key !== 'builtin' || filtered));
 		heading.append(toggle); list.append(...entries); node.append(heading, list);
 		return node;
 	}

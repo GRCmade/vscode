@@ -22,17 +22,17 @@ export function displayVersion(version?: string): string | undefined {
 	return value && (/^\d/.test(value) ? `v${value}` : value);
 }
 
-export interface LibraryGroup {
+export interface LibraryGroup<T extends LaunchpadProject = LaunchpadProject> {
 	readonly title: string;
-	readonly roots: LaunchpadProject[];
-	readonly projects: LaunchpadProject[];
+	readonly roots: T[];
+	readonly projects: T[];
 }
 
 /** Group copies by display name, but attach a Bot only to its working directory, never to its source ID. */
-export function libraryGroups(projects: LaunchpadProject[]): LibraryGroup[] {
+export function libraryGroups<T extends LaunchpadProject>(projects: T[]): LibraryGroup<T>[] {
 	const directories = new Set(projects.filter(p => !p.parentUri).map(p => p.uri));
-	const children = new Map<string, LaunchpadProject[]>();
-	const roots: LaunchpadProject[] = [];
+	const children = new Map<string, T[]>();
+	const roots: T[] = [];
 	for (const p of projects) {
 		if (!p.parentUri || !directories.has(p.parentUri)) { roots.push(p); continue; }
 		const instances = children.get(p.parentUri) ?? [];

@@ -11,6 +11,9 @@ import type { INotificationService } from '../../platform/notification/common/no
 import { studioBotIcon } from '../common/studioProjectIcons.js';
 import { BotChatActions, BotChatFrame } from './studioLaunchpadBotChatFrame.js';
 import { edition, LaunchpadProject, projectMark } from './studioLaunchpadCards.js';
+import { LaunchpadLibrary } from './studioLaunchpadLibrary.js';
+import { compareLibraryRows, displayVersion, libraryGroups, libraryVariants, type LibraryGroup, type LibraryVariant } from './studioLaunchpadVariants.js';
+import { projectPurpose } from './studioProjectDetailsView.js';
 import { button, element, icon, LaunchpadLabel, LaunchpadPicker } from './studioLaunchpadPicker.js';
 import type { LaunchpadState } from './studioLaunchpadView.js';
 
@@ -21,6 +24,7 @@ interface Chat {
 interface Group { key: string; uris: string[]; projectId: string; entryId: string; sessions: Chat[]; unavailable?: boolean }
 interface Catalogue { groups: Group[]; blocked: { uri: string; entryId?: string }[] }
 interface Selection { key: string; uri: string; id?: string }
+interface BotCopy extends LaunchpadProject { group: Group; hostUri: string }
 const active = (chat: Chat) => !!chat.status && chat.status !== 'failed';
 
 export function botEntries(project: LaunchpadProject) {
@@ -34,19 +38,20 @@ export class LaunchpadBotChats extends Disposable {
 	private readonly rail = element('aside', 'lp-chat-rail');
 	private readonly search = element('input', 'lp-query');
 	private readonly draft = element('textarea');
-	private readonly tree = element('div', 'lp-chat-tree lp-scroll');
-	private readonly head = element('div', 'lp-chat-head');
-	private readonly context = element('div', 'lp-chat-context');
+	private readonly tree = element('div', 'lp-chat-tree lp-index lp-scroll');
 	private readonly surface = element('div', 'lp-chat-surface');
 	private readonly placeholder = element('div', 'lp-chat-placeholder');
 	private readonly frame = this._register(new MutableDisposable<BotChatFrame>());
 	private readonly reload = this._register(new RunOnceScheduler(() => void this.refresh(), 150));
-	private readonly expanded = new Set<string>();
+	private readonly expansion = new Map<string, boolean>();
+	private readonly filteredExpansion = new Map<string, boolean>();
 	private readonly limits = new Map<string, number>();
-	private readonly preferred = new Map<string, string>();
+	private linked = new Set<string>();
 	private readonly projects = new Map<string, LaunchpadProject>();
 	private readonly filterButton: HTMLButtonElement;
-	private readonly toggleList: HTMLButtonElement;
+	readonly toggleList: HTMLButtonElement;
+	private readonly workspace: HTMLButtonElement;
+	private readonly newChat: HTMLButtonElement;
 	private groups: Group[] = [];
 	private blocked: Catalogue['blocked'] = [];
 	private owner: string | null = null;
@@ -65,20 +70,31 @@ export class LaunchpadBotChats extends Disposable {
 	constructor(private readonly t: LaunchpadLabel, private readonly commands: ICommandService, private readonly picker: LaunchpadPicker,
 		private readonly actions: BotChatActions, private readonly notifications: INotificationService, private readonly library: () => void) {
 		super();
-		const add = button(t('New conversation', '新建对话'), 'add', () => this.choose(add), 'lp-chat-new');
+		const tools = element('div', 'lp-chat-actions');
+		this.newChat = this.tool(t('New conversation', '新建对话'), 'add', () => this.create());
+		this.newChat.classList.add('lp-chat-new');
+		this.workspace = this.tool(t('Open workspace', '打开工作区'), 'open-in-window', () => {
+			const target = this.selected;
+			const project = target && this.projects.get(target.uri);
+			const group = this.groups.find(g => g.key === target?.key);
+			if (target && project && group?.uris.includes(target.uri)) { this.actions.workspace(project, group.entryId, target.id); }
+		});
+		this.workspace.classList.add('lp-chat-workspace');
+		this.newChat.hidden = this.workspace.hidden = true;
+		tools.append(element('h2', '', t('Bots', 'Bot')), this.newChat, this.workspace);
 		this.draft.maxLength = 100000; this.draft.placeholder = t('Write a message', '输入消息'); this.draft.ariaLabel = this.draft.placeholder;
 		const search = element('div', 'lp-search-field');
 		this.search.type = 'search'; this.search.placeholder = t('Search Bots or conversations', '搜索 Bot 或对话');
 		this.search.setAttribute('aria-label', this.search.placeholder);
-		this.search.addEventListener('input', () => this.render());
+		this.search.addEventListener('input', () => { this.filteredExpansion.clear(); this.render(); });
 		this.filterButton = this.tool(t('Filter conversations', '筛选对话'), 'filter', () => {
 			const options = [['all', t('All', '全部')], ['running', t('Running', '正在运行')], ['waiting', t('Waiting for input', '待处理')]] as const;
 			this.picker.choices(this.filterButton.title, options.map(([value, label]) => ({ label, glyph: value === this.filter ? 'check' : '', run: () => {
-				this.filter = value; this.filterButton.setAttribute('aria-pressed', String(value !== 'all')); this.render();
+				this.filter = value; this.filteredExpansion.clear(); this.filterButton.setAttribute('aria-pressed', String(value !== 'all')); this.render();
 			} })), this.filterButton);
 		});
 		search.append(this.search, this.filterButton);
-		this.rail.append(add, search, this.tree);
+		this.rail.append(tools, search, this.tree);
 		const divider = element('div', 'lp-chat-divider');
 		divider.tabIndex = 0; divider.role = 'separator'; divider.setAttribute('aria-orientation', 'vertical');
 		divider.setAttribute('aria-label', t('Conversation list width', '对话列表宽度'));
@@ -94,9 +110,9 @@ export class LaunchpadBotChats extends Disposable {
 		});
 		this.toggleList = this.tool(t('Toggle conversations', '切换对话列表'), 'layout-sidebar-left', () => this.setCollapsed(!this.rail.hidden));
 		this.setCollapsed(false);
-		this.head.append(this.toggleList, this.context);
+		this.rail.id = 'lp-chat-rail'; this.toggleList.setAttribute('aria-controls', this.rail.id);
 		const body = element('div', 'lp-chat-body');
-		body.append(this.head, this.surface, this.placeholder);
+		body.append(this.surface, this.placeholder);
 		this.element.append(this.rail, divider, body);
 		this.empty();
 	}
@@ -114,8 +130,8 @@ export class LaunchpadBotChats extends Disposable {
 		const owner = state.account?.workspaceOwner ?? null;
 		if (owner !== this.owner || state.libraryPreview || state.libraryLoading) {
 			this.owner = owner; this.version++; this.navigation++; this.frame.clear(); this.selected = this.pending = undefined;
-			this.groups = []; this.blocked = []; this.loaded = false; this.projects.clear(); this.preferred.clear(); this.limits.clear();
-			this.expanded.clear(); this.search.value = this.draft.value = ''; this.filter = 'all'; this.filterButton.removeAttribute('aria-pressed');
+			this.groups = []; this.blocked = []; this.loaded = false; this.projects.clear(); this.linked.clear(); this.limits.clear();
+			this.expansion.clear(); this.filteredExpansion.clear(); this.search.value = this.draft.value = ''; this.filter = 'all'; this.filterButton.removeAttribute('aria-pressed');
 			this.lastResult = this.fingerprint = ''; this.setCollapsed(false); this.render(); this.empty();
 		}
 		const before = this.visible;
@@ -126,7 +142,8 @@ export class LaunchpadBotChats extends Disposable {
 			const uri = this.actions.localUri(project);
 			if (uri && botEntries(project).length && !this.projects.has(uri)) { this.projects.set(uri, project); }
 		}
-		const key = JSON.stringify([...this.projects]);
+		this.linked = new Set(state.libraryCategory?.projectUris);
+		const key = JSON.stringify([[...this.projects], [...this.linked]]);
 		if (this.fingerprint !== key || !before) {
 			this.version++; this.fingerprint = key; this.lastResult = ''; this.reload.schedule(0);
 		}
@@ -157,23 +174,21 @@ export class LaunchpadBotChats extends Disposable {
 			if (!this.pending && signature === this.lastResult) { return; }
 			this.lastResult = signature;
 			this.blocked = result.blocked;
-			this.groups = result.groups.map(group => ({ ...group, sessions: group.sessions ?? this.groups.find(g => g.key === group.key)?.sessions ?? [] }))
-				.sort((a, b) => (b.sessions[0]?.updatedAt ?? 0) - (a.sessions[0]?.updatedAt ?? 0) || this.name(a).localeCompare(this.name(b)));
-			if (!this.loaded && this.groups[0]) { this.expanded.add(this.groups[0].key); }
+			this.groups = result.groups.map(group => ({ ...group, sessions: group.sessions ?? this.groups.find(g => g.key === group.key)?.sessions ?? [] }));
 			this.loaded = true;
 			if (this.selected && !this.groups.some(g => g.key === this.selected?.key && g.uris.includes(this.selected.uri))) {
 				this.navigation++; this.frame.clear(); this.selected = undefined;
 			}
 			this.render();
-			if (!this.selected) { if (!this.placeholder.contains(this.draft) || !this.groups.length || this.draft.disabled) { this.empty(); } } else { this.header(); }
+			if (!this.selected && (!this.placeholder.contains(this.draft) || !this.groups.length || this.draft.disabled)) { this.empty(); }
 			const target = this.pending;
 			if (target) {
 				this.pending = undefined;
 				const group = this.groups.find(g => g.uris.includes(target.uri) && (!target.entryId || g.entryId === target.entryId));
 				if (group && !group.unavailable) {
-					this.preferred.set(group.key, target.uri);
-					const latest = group.sessions.reduce<Chat | undefined>((last, chat) => !last || chat.updatedAt > last.updatedAt ? chat : last, undefined);
-					void this.open(group, latest);
+					const latest = group.sessions.filter(chat => !chat.executingUri || chat.executingUri === target.uri)
+						.reduce<Chat | undefined>((last, chat) => !last || chat.updatedAt > last.updatedAt ? chat : last, undefined);
+					if (latest) { void this.open(group, target.uri, latest); } else { void this.selectBot(group, target.uri); }
 				} else { this.notifications.warn(this.t('Check the Bot, its dependencies and folder trust.', '请检查 Bot、运行依赖和目录信任状态。')); }
 			}
 		} finally {
@@ -182,13 +197,7 @@ export class LaunchpadBotChats extends Disposable {
 		}
 	}
 
-	private source(group: Group, chat?: Chat): string {
-		const preferred = this.preferred.get(group.key);
-		return chat?.executingUri ?? (preferred && group.uris.includes(preferred) ? preferred : group.uris.reduce((a, b) =>
-			(this.projects.get(b)?.lastOpened ?? 0) > (this.projects.get(a)?.lastOpened ?? 0) ? b : a));
-	}
-
-	private name(group: Group, uri = this.source(group)): string {
+	private name(group: Group, uri: string): string {
 		const p = this.projects.get(uri);
 		const entry = p?.entries?.find(e => e.entryId === group.entryId);
 		if (!p) { return group.entryId; }
@@ -196,35 +205,20 @@ export class LaunchpadBotChats extends Disposable {
 		return entry.name.trim() === p.name.trim() ? p.name : `${p.name} · ${entry.name}`;
 	}
 
-	private subtitles(): Map<string, string> {
-		const names = new Map<string, number>();
-		const subtitles = new Map<string, string>();
-		for (const group of this.groups) {
-			const name = this.name(group); names.set(name, (names.get(name) ?? 0) + 1);
-		}
-		for (const group of this.groups) {
-			const p = this.projects.get(this.source(group));
-			if (!p || !p.managed && names.get(this.name(group)) === 1) { continue; }
-			const current = p.entries?.find(entry => entry.entryId === group.entryId);
-			const sameEntryName = current && p.entries?.some(entry => entry.type === 'bot' && entry.entryId !== group.entryId && entry.name === current.name);
-			subtitles.set(group.key, [sameEntryName ? group.entryId : '', p.path ?? p.uri].filter(Boolean).join(' · '));
-		}
-		return subtitles;
-	}
-
-	private choose(origin: HTMLElement): void {
-		const groups = this.groups.filter(g => !g.unavailable);
-		if (!groups.length) { this.library(); return; }
-		if (groups.length === 1) { void this.open(groups[0]); return; }
-		const subtitles = this.subtitles();
-		this.picker.choices(this.t('Choose a Bot', '选择 Bot'), groups.map(group => ({ label: [this.name(group), subtitles.get(group.key)].filter(Boolean).join(' · '), glyph: studioBotIcon, run: () => void this.open(group) })), origin);
+	private create(): void {
+		const target = this.selected;
+		const group = this.groups.find(g => g.key === target?.key);
+		if (target && group) { void this.open(group, target.uri); return; }
+		if (this.loaded && !this.groups.length) { this.library(); return; }
+		this.setCollapsed(false); this.search.focus();
 	}
 
 	private empty(): void {
 		const t = this.t;
-		this.context.replaceChildren(); this.placeholder.hidden = false;
+		this.placeholder.hidden = false;
 		const empty = this.loaded && !this.groups.length;
-		const start = button(empty ? t('Open library', '打开仓库') : t('Choose a Bot', '选择 Bot'), empty ? 'folder' : studioBotIcon, () => this.choose(start), 'lp-chat-choose');
+		const start = button(empty ? t('Open library', '打开仓库') : this.selected ? t('New conversation', '新建对话') : t('Choose a Bot', '选择 Bot'),
+			empty ? 'folder' : this.selected ? 'add' : studioBotIcon, () => this.create(), 'lp-chat-choose');
 		start.disabled = !this.loaded;
 		const composer = element('div', 'lp-chat-composer');
 		this.draft.disabled = !this.loaded;
@@ -232,10 +226,97 @@ export class LaunchpadBotChats extends Disposable {
 		composer.append(start);
 		this.placeholder.replaceChildren(element('h2', '', empty ? t('No available Bots', '暂无可用的 Bot') : t('New conversation', '新建对话')), empty ? start : composer);
 	}
-	private mark(group: Group, uri = this.source(group)): HTMLElement {
-		const p = this.projects.get(uri);
-		const avatarUrl = p?.entries?.find(e => e.entryId === group.entryId)?.avatarUrl ?? p?.avatarUrl;
-		return p ? projectMark({ ...p, projectType: 'bot', avatarUrl }) : icon(studioBotIcon);
+
+	/** Each leaf is a concrete runtime target, even if several leaves share the same history. */
+	private copies(): BotCopy[] {
+		const copies: BotCopy[] = [];
+		const order = new Map([...this.projects.keys()].map((uri, index) => [uri, index]));
+		for (const group of this.groups) {
+			const uris = group.uris.filter(uri => order.has(uri)).sort((a, b) => order.get(a)! - order.get(b)!);
+			if (!uris.length) { continue; }
+			const name = this.name(group, uris[0]);
+			for (const hostUri of uris) {
+				const project = this.projects.get(hostUri)!;
+				const entry = project.entries?.find(e => e.entryId === group.entryId);
+				const duplicate = entry && project.entries?.some(e => e.type === 'bot' && e.entryId !== entry.entryId && e.name === entry.name);
+				copies.push({ ...project, group, hostUri, name: duplicate ? `${name} · ${group.entryId}` : name,
+					avatarUrl: entry?.avatarUrl ?? project.avatarUrl, projectType: 'bot', entries: entry ? [entry] : undefined, entryTypes: ['bot'] });
+			}
+		}
+		return copies.sort((a, b) => order.get(a.hostUri)! - order.get(b.hostUri)!);
+	}
+
+	private isSelected(copy: BotCopy): boolean {
+		return this.selected?.key === copy.group.key && this.selected.uri === copy.hostUri;
+	}
+
+	private status(row: HTMLButtonElement, copies: BotCopy[]): void {
+		const statuses = element('span', 'lp-index-status');
+		const dot = (state: string, label: string) => {
+			const mark = element('span', `lp-index-dot lp-index-dot-${state}`); mark.title = label; statuses.append(mark);
+		};
+		const live = copies.flatMap(p => p.group.sessions.filter(s => active(s) && (!s.executingUri || s.executingUri === p.hostUri)));
+		if (live.some(s => s.status === 'waiting')) { dot('waiting', this.t('Waiting for input', '待处理')); }
+		if (live.some(s => s.status !== 'waiting')) { dot('running', this.t('Task running', '任务正在运行')); }
+		else if (copies.some(p => p.windowId !== undefined)) { dot('open', this.t('Open', '已打开')); }
+		if (copies.some(p => this.linked.has(p.uri))) { dot('linked', this.t('Bot linked to chat', 'Bot 已加入对话')); }
+		if (statuses.childElementCount) {
+			row.setAttribute('aria-description', Array.from(statuses.children, e => e.getAttribute('title')).join(' · ')); row.append(statuses);
+		}
+	}
+
+	private indexLine(copy: BotCopy, layout: 'root' | 'child' | 'shortcut', chats: Chat[], variant?: LibraryVariant, parent?: LaunchpadProject, location?: string): HTMLElement {
+		const line = element('div', 'lp-index-line');
+		const row = LaunchpadLibrary.indexRow(copy, this.t, layout, () => void this.selectBot(copy.group, copy.hostUri), parent, variant, location);
+		row.dataset.chatFocus = JSON.stringify([layout, copy.group.key, copy.hostUri]);
+		row.dataset.uri = copy.hostUri; row.dataset.entry = copy.group.entryId;
+		const selected = this.isSelected(copy);
+		if (selected) { row.setAttribute('aria-current', 'page'); }
+		this.status(row, [copy]); line.append(row);
+		if (selected && layout !== 'shortcut') {
+			const history = element('div', 'lp-chat-history'); history.setAttribute('role', 'group'); history.ariaLabel = this.t('Conversations', '对话');
+			const limit = this.limits.get(copy.group.key) ?? 10;
+			if (copy.group.unavailable) { history.append(button(this.t('Retry', '重试'), 'refresh', () => void this.refresh())); }
+			else if (!chats.length) { history.append(element('small', 'lp-chat-none', copy.group.sessions.length ? this.t('No results', '没有匹配的结果') : this.t('No conversations yet', '暂无对话'))); }
+			for (const chat of chats.slice(0, limit)) { history.append(this.row(copy, chat)); }
+			if (chats.length > limit) {
+				history.append(button(this.t('Show more', '显示更多'), 'chevron-down', () => { this.limits.set(copy.group.key, limit + 20); this.render(); }, 'lp-chat-more'));
+			}
+			line.append(history);
+		}
+		return line;
+	}
+
+	private branch(group: LibraryGroup<BotCopy>, members: BotCopy[], matches: Map<BotCopy, Chat[]>, expansion: Map<string, boolean>, filtered: boolean): HTMLElement {
+		const first = group.roots[0];
+		const variants = libraryVariants(group.projects, this.t);
+		const key = `copies:${group.title}`;
+		const branch = element('div', 'lp-index-branch'), header = element('div', 'lp-index-header');
+		const children = element('div', 'lp-index-children');
+		const title = button('', '', () => toggle.click(), 'lp-variants-toggle');
+		title.append(projectMark(first), element('span', 'lp-project-name lp-ellipsis', group.title), element('small', 'lp-purpose lp-ellipsis', projectPurpose(first, this.t)));
+		title.title = group.title; title.ariaLabel = group.title; title.dataset.chatFocus = key;
+		const selected = members.some(p => this.isSelected(p));
+		const toggle = button('', '', () => { const expanded = !!children.hidden; expansion.set(key, expanded); update(expanded); }, 'lp-index-toggle');
+		const update = (expanded: boolean) => {
+			children.hidden = !expanded;
+			toggle.replaceChildren(icon(expanded ? 'chevron-down' : 'chevron-right'));
+			toggle.title = `${expanded ? this.t('Collapse', '收起') : this.t('Expand', '展开')}: ${group.title}`;
+			toggle.ariaLabel = toggle.title;
+			for (const b of [title, toggle]) { b.setAttribute('aria-expanded', String(expanded)); }
+			if (!expanded && selected) { title.setAttribute('aria-current', 'page'); } else { title.removeAttribute('aria-current'); }
+			title.querySelector('.lp-index-status')?.remove(); title.removeAttribute('aria-description');
+			if (!expanded) { this.status(title, members); }
+		};
+		update(expansion.get(key) ?? (filtered || selected));
+		const identity = (p: BotCopy) => p.managed ? p.name : `${edition(p, this.t)}:${displayVersion(p.version) ?? ''}`;
+		for (const copy of members.sort(compareLibraryRows)) {
+			const variant = variants.get(copy.uri);
+			const ambiguous = group.projects.some(other => other !== copy && identity(copy) === identity(other));
+			const parent = copy.managed ? group.roots.find(p => p.uri === copy.parentUri) : undefined;
+			children.append(this.indexLine(copy, 'child', matches.get(copy)!, variant, parent, ambiguous ? variant?.location ?? copy.path : undefined));
+		}
+		header.append(toggle, title); branch.append(header, children); return branch;
 	}
 
 	private render(): void {
@@ -244,72 +325,63 @@ export class LaunchpadBotChats extends Disposable {
 		const filtered = !!query || this.filter !== 'all';
 		const previous = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.chatFocus : undefined;
 		const nodes = document.createDocumentFragment();
-		const live = element('div', 'lp-chat-live');
-		const subtitles = this.subtitles();
-		let count = 0;
-		for (const group of this.groups) {
-			const p = this.projects.get(this.source(group));
-			if (!p) { continue; }
-			const name = this.name(group);
-			const subtitle = subtitles.get(group.key);
-			const match = name.toLocaleLowerCase().includes(query) || subtitle?.toLocaleLowerCase().includes(query);
-			const rows = group.sessions.filter(chat => (match || chat.title.toLocaleLowerCase().includes(query)) &&
-				(this.filter === 'all' || (this.filter === 'waiting' ? chat.status === 'waiting' : active(chat) && chat.status !== 'waiting')));
-			if (!rows.length && (!match || this.filter !== 'all')) { continue; }
-			const expanded = filtered || this.expanded.has(group.key);
-			const block = element('div', 'lp-chat-group');
-			const row = element('div', 'lp-chat-row');
-			const toggle = button('', expanded ? 'chevron-down' : 'chevron-right', () => {
-				if (!filtered) { if (expanded) { this.expanded.delete(group.key); } else { this.expanded.add(group.key); } this.render(); }
-			}, 'lp-chat-toggle');
-			toggle.dataset.chatFocus = group.key; toggle.title = [name, subtitle ?? p.path].filter(Boolean).join('\n');
-			toggle.setAttribute('aria-expanded', String(expanded));
-			const label = element('span', 'lp-chat-text'); label.append(element('strong', '', name));
-			if (subtitle) { label.append(element('small', 'lp-chat-path', subtitle)); }
-			toggle.append(this.mark(group), label);
-			const running = rows.filter(active);
-			if (running.length) {
-				toggle.append(element('small', running.some(c => c.status === 'waiting') ? 'lp-chat-waiting' : 'lp-chat-running', String(running.length)));
-				for (const chat of running) { count++; live.append(this.row(group, chat, true)); }
-			}
-			const add = this.tool(t('New conversation', '新建对话') + ' · ' + name, 'add', () => void this.open(group));
-			add.disabled = !!group.unavailable;
-			row.append(toggle, add); block.append(row);
-			if (group.unavailable) { block.append(button(t('Retry', '重试'), 'refresh', () => void this.refresh())); }
-			if (expanded) {
-				const limit = this.limits.get(group.key) ?? 10;
-				for (const chat of rows.slice(0, limit)) { block.append(this.row(group, chat)); }
-				if (rows.length > limit) {
-					block.append(button(t('Show more', '显示更多'), 'chevron-down', () => { this.limits.set(group.key, limit + 20); this.render(); }, 'lp-chat-more'));
-				}
-			}
-			nodes.append(block);
+		const expansion = filtered ? this.filteredExpansion : this.expansion;
+		const copies = this.copies();
+		const selection = copies.find(p => this.isSelected(p));
+		this.workspace.hidden = this.newChat.hidden = !selection;
+		this.newChat.disabled = !selection || !!selection.group.unavailable;
+		const matches = new Map<BotCopy, Chat[]>();
+		for (const copy of copies) {
+			const match = [copy.name, copy.path, copy.group.entryId, edition(copy, t), displayVersion(copy.version)].join(' ').toLocaleLowerCase().includes(query);
+			const rows = copy.group.sessions.filter(chat => {
+				if (!match && !chat.title.toLocaleLowerCase().includes(query)) { return false; }
+				if (this.filter === 'all') { return true; }
+				if (chat.executingUri && chat.executingUri !== copy.hostUri) { return false; }
+				return this.filter === 'waiting' ? chat.status === 'waiting' : active(chat) && chat.status !== 'waiting';
+			});
+			if (rows.length || match && this.filter === 'all') { matches.set(copy, rows); }
+		}
+		const section = (key: string, title: string, entries: HTMLElement[]) => {
+			if (entries.length) { nodes.append(LaunchpadLibrary.section(key, title, entries, expansion, filtered, 'lp-chat-')); }
+		};
+		const mine = copies.filter(p => !p.builtin);
+		if (!filtered) {
+			const pinned = mine.filter(p => p.pinnedAt).sort((a, b) => b.pinnedAt! - a.pinnedAt!);
+			const variants = libraryVariants(mine, t);
+			section('pinned', t('Pinned', '已固定'), pinned.map(p => this.indexLine(p, 'shortcut', [], variants.get(p.uri), undefined, variants.get(p.uri)?.location)));
+		}
+		const entries: HTMLElement[] = [];
+		for (const group of libraryGroups(mine)) {
+			const members = group.projects.filter(copy => matches.has(copy));
+			if (!members.length) { continue; }
+			entries.push(group.projects.length === 1 ? this.indexLine(members[0], 'root', matches.get(members[0])!) : this.branch(group, members, matches, expansion, filtered));
 		}
 		for (const item of this.blocked) {
 			const p = this.projects.get(item.uri);
 			if (p && this.filter === 'all' && p.name.toLocaleLowerCase().includes(query)) {
 				const check = button(p.name, 'lock', () => this.actions.workspace(p, item.entryId), 'lp-chat-blocked');
-				check.title = t('Open workspace to check folder trust and Bot availability', '打开工作区检查目录信任和 Bot 可用性'); nodes.append(check);
+				check.title = t('Open workspace to check folder trust and Bot availability', '打开工作区检查目录信任和 Bot 可用性'); entries.push(check);
 			}
 		}
-		if (count) { nodes.prepend(element('h3', '', `${t('Running', '正在运行')} · ${count}`), live, element('h3', '', t('Bots', 'Bot'))); }
+		section('projects', t('My projects', '我的项目'), entries);
+		section('builtin', t('Built-in projects', '内置项目'), copies.filter(p => p.builtin && matches.has(p)).map(p => this.indexLine(p, 'root', matches.get(p)!)));
 		if (!nodes.childElementCount) { nodes.append(element('p', '', !this.loaded ? t('Loading…', '正在加载…') : filtered ? t('No results', '没有匹配的结果') : t('No Bots in your library', '仓库中暂无 Bot'))); }
 		this.tree.replaceChildren(nodes);
 		if (previous) { this.tree.querySelector<HTMLElement>(`[data-chat-focus="${CSS.escape(previous)}"]`)?.focus({ preventScroll: true }); }
 	}
 
-	private row(group: Group, chat: Chat, live = false): HTMLElement {
+	private row(copy: BotCopy, chat: Chat): HTMLElement {
+		const group = copy.group;
 		const t = this.t;
 		const row = element('div', 'lp-chat-row');
 		const selected = this.selected?.key === group.key && this.selected.id === chat.id;
 		const title = chat.title || t('New conversation', '新建对话');
-		const open = button('', '', () => void this.open(group, chat), 'lp-chat-link');
-		open.dataset.chatFocus = `${live}:${group.key}:${chat.id}`;
+		const open = button('', '', () => void this.open(group, copy.hostUri, chat), 'lp-chat-link');
+		open.dataset.chatFocus = `${group.key}:${chat.id}`;
 		open.setAttribute('aria-current', String(selected)); open.title = title;
 		const text = element('span', 'lp-chat-text');
-		if (live) { open.append(this.mark(group)); text.append(element('strong', '', this.name(group))); }
-		else if (chat.pinnedAt) { open.append(icon('pinned')); }
-		text.append(element(live ? 'small' : 'span', '', title)); open.append(text);
+		if (chat.pinnedAt) { open.append(icon('pinned')); }
+		text.append(element('span', '', title)); open.append(text);
 		if (chat.im) { open.append(element('small', '', t('IM · Read-only', 'IM · 只读'))); }
 		if (chat.status) {
 			const [glyph, label] = { running: ['loading', t('Running', '正在运行')], waiting: ['question', t('Waiting for input', '待处理')],
@@ -321,56 +393,51 @@ export class LaunchpadBotChats extends Disposable {
 			open.append(element('time', '', time));
 		}
 		row.append(open);
-		if (!chat.im && !live) {
+		if (!chat.im) {
 			const more = this.tool(t('Conversation actions', '对话操作'), 'ellipsis', () => {
 				const options = [['pin', chat.pinnedAt ? t('Unpin', '取消固定') : t('Pin', '固定'), 'pin'], ['rename', t('Rename', '重命名'), 'edit'], ['delete', t('Delete…', '删除…'), 'trash']];
-				this.picker.choices(title, options.map(([action, label, glyph]) => ({ label, glyph, run: () => void this.open(group, chat, action) })), more);
+				this.picker.choices(title, options.map(([action, label, glyph]) => ({ label, glyph, run: () => void this.open(group, copy.hostUri, chat, action) })), more);
 			});
 			row.append(more);
 		}
 		return row;
 	}
 
-	private header(): void {
-		const target = this.selected;
-		const group = this.groups.find(g => g.key === target?.key);
-		const project = target && this.projects.get(target.uri);
-		if (!target || !group || !project) { return; }
-		const t = this.t;
-		const name = element('strong', 'lp-chat-title', this.name(group, target.uri)); name.title = project.path ?? name.textContent ?? '';
-		this.context.replaceChildren(this.mark(group, target.uri), name);
-		if (group.uris.length > 1) {
-			const select = element('select'); select.ariaLabel = t('Project copy', '项目副本');
-			for (const uri of group.uris) {
-				const copy = this.projects.get(uri);
-				if (!copy) { continue; }
-				const option = element('option', '', `${edition(copy, t)} ${copy.version ?? ''} · ${copy.path ?? copy.name}`);
-				option.value = uri; option.selected = uri === target.uri; select.append(option);
-			}
-			const chat = group.sessions.find(s => s.id === target.id);
-			select.disabled = !chat || active(chat);
-			select.addEventListener('change', () => { this.preferred.set(group.key, select.value); void this.open(group, chat); });
-			this.context.append(select);
+	private revealSelection(): void {
+		this.render();
+		const row = this.tree.querySelector<HTMLElement>('.lp-chat-history')?.previousElementSibling;
+		if (!row) { return; }
+		for (const list of [row.closest('.lp-index-list'), row.closest('.lp-index-children')]) {
+			if (list?.hasAttribute('hidden')) { list.previousElementSibling?.querySelector('button')?.click(); }
 		}
-		const workspace = button(t('Open workspace', '打开工作区'), 'open-in-window', () => {
-			if (target === this.selected) { this.actions.workspace(project, group.entryId, target.id); }
-		}, 'lp-chat-workspace');
-		this.context.append(workspace);
+		row.scrollIntoView({ block: 'nearest' });
 	}
 
-	private async open(group: Group, chat?: Chat, action?: string): Promise<void> {
-		if (!this.visible || group.unavailable || !this.groups.some(g => g.key === group.key)) { return; }
-		const uri = this.source(group, chat);
-		const t = this.t;
+	private async canLeave(group: Group, uri: string): Promise<boolean> {
+		if (!this.visible) { return false; }
 		const revision = ++this.navigation;
-		const previous = this.frame.value;
-		if (previous) {
-			const saved = await previous.flush();
-			if (revision !== this.navigation || this._store.isDisposed) { return; }
-			if (!saved) { this.notifications.warn(t('The draft is not saved yet. Try again.', '草稿尚未保存，请稍后重试。')); this.header(); return; }
+		if (this.frame.value) {
+			const saved = await this.frame.value.flush();
+			if (revision !== this.navigation || this._store.isDisposed) { return false; }
+			if (!saved) { this.notifications.warn(this.t('The draft is not saved yet. Try again.', '草稿尚未保存，请稍后重试。')); return false; }
 		}
-		if (!this.visible || !this.projects.has(uri) || !this.groups.some(g => g.key === group.key && g.uris.includes(uri))) { return; }
-		this.expanded.add(group.key);
+		return this.visible && this.projects.has(uri) && this.groups.some(g => g.key === group.key && g.uris.includes(uri));
+	}
+
+	private async selectBot(group: Group, uri: string): Promise<void> {
+		this.pending = undefined;
+		if (this.selected?.key === group.key && this.selected.uri === uri) { this.revealSelection(); return; }
+		if (!await this.canLeave(group, uri)) { return; }
+		this.frame.clear();
+		this.selected = { key: group.key, uri };
+		this.revealSelection(); this.empty();
+	}
+
+	private async open(group: Group, requested: string, chat?: Chat, action?: string): Promise<void> {
+		const uri = chat?.executingUri ?? requested;
+		if (group.unavailable || !await this.canLeave(group, uri)) { return; }
+		const t = this.t;
+		const previous = this.frame.value;
 		if (chat) { this.limits.set(group.key, Math.max(this.limits.get(group.key) ?? 10, group.sessions.indexOf(chat) + 1)); }
 		if (this.element.clientWidth <= 700) { this.setCollapsed(true); }
 		if (previous?.connected && this.selected?.key === group.key && this.selected.uri === uri) {
@@ -380,10 +447,10 @@ export class LaunchpadBotChats extends Disposable {
 		this.frame.clear();
 		const draft = !chat ? this.draft.value : '';
 		const target: Selection = this.selected = { key: group.key, uri, id: chat?.id };
-		this.header(); this.render();
+		this.revealSelection();
 		this.placeholder.hidden = false;
 		this.placeholder.replaceChildren(element('span', '', t('Opening conversation…', '正在打开对话…')));
-		this.frame.value = new BotChatFrame(this.actions, this.surface, this.name(group), {
+		this.frame.value = new BotChatFrame(this.actions, this.surface, this.name(group, uri), {
 			owner: this.owner, uri, projectId: group.projectId, entryId: group.entryId, conversationId: chat?.id, create: !chat,
 		}, id => {
 			if (this.selected !== target) { return; }
@@ -391,14 +458,14 @@ export class LaunchpadBotChats extends Disposable {
 			if (!target.id && draft) { this.frame.value?.post('draft', id, undefined, draft); this.draft.value = ''; }
 			target.id = id; this.placeholder.hidden = true;
 			if (action && chat?.id === id) { this.frame.value?.post(action, id); action = undefined; }
-			if (changed) { this.render(); this.header(); }
+			if (changed) { this.render(); }
 			this.reload.schedule();
 		}, reason => {
 			if (this.selected !== target) { return; }
 			this.frame.clear(); this.placeholder.hidden = false;
 			const message = reason === 'upgrade' ? t('Update this project’s CLI to chat in the launchpad.', '请更新项目的 CLI 以在启动台中对话。')
 				: t('Cannot open this conversation. Check the Bot, folder trust and runtime.', '无法打开对话，请检查 Bot、目录信任和运行依赖。');
-			this.placeholder.replaceChildren(element('p', '', message), button(t('Retry', '重试'), 'refresh', () => void this.open(group, chat)));
+			this.placeholder.replaceChildren(element('p', '', message), button(t('Retry', '重试'), 'refresh', () => void this.open(group, uri, chat)));
 		});
 	}
 }

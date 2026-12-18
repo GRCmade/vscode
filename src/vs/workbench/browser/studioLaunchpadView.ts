@@ -142,6 +142,7 @@ export class StudioLaunchpadView extends Disposable {
 			e.preventDefault(); const next = buttons[e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : (i + (e.key === 'ArrowLeft' ? -1 : 1) + buttons.length) % buttons.length]; next.focus(); this.select(next.dataset.tab as Tab);
 		});
 		navigation.append(this.tabs);
+		if (this.chats) { navigation.append(this.chats.toggleList); }
 		this.library = this._register(new LaunchpadLibrary(t, {
 			...actions,
 			openChat: this.chats ? (project, origin) => {
@@ -200,6 +201,7 @@ export class StudioLaunchpadView extends Disposable {
 	select(id: Tab, projectUri?: string): void {
 		if (id !== 'library') { this.library.closeBotModal(); }
 		this.active = id;
+		if (this.chats) { this.chats.toggleList.hidden = id !== 'chats'; }
 		for (const b of this.tabs.querySelectorAll('button')) { const selected = b.dataset.tab === id; b.setAttribute('aria-selected', String(selected)); b.tabIndex = selected ? 0 : -1; }
 		for (const page of Array.from(this.panels.children) as HTMLElement[]) { page.hidden = page.id !== `lp-page-${id}`; }
 		if (this.state) { this.update(this.state); }

@@ -230,6 +230,25 @@
 	.monaco-workbench .studio-steam-window-chrome:not(.studio-rail-open) .studio-project-avatar { width: 18px; height: 18px; }
 }
 
+/* Count only usable width in the caption queries, excluding native traffic lights. */
+.monaco-workbench .studio-steam-window-chrome.studio-folder-chrome { padding-inline: 8px; gap: 6px; }
+.monaco-workbench.mac:not(.web):not(.fullscreen) .studio-steam-window-chrome.studio-folder-chrome { padding-left: calc(8px + 70px / var(--zoom-factor, 1)); }
+.monaco-workbench.mac:not(.web):not(.fullscreen) .studio-steam-window-chrome.studio-folder-chrome .studio-project-caption { margin-left: 0; }
+.monaco-workbench .studio-folder-chrome .studio-mode-switcher { flex-shrink: 0; }
+@container studio-caption (max-width: 176px) {
+	.monaco-workbench .studio-folder-chrome .studio-project-name { gap: 0; }
+	.monaco-workbench .studio-folder-chrome .studio-project-label { width: 0; }
+}
+@container studio-caption (max-width: 159px) {
+	.monaco-workbench .studio-folder-chrome:has(.studio-project-menu:not(:empty)) .studio-project-search { display: none; }
+}
+@container studio-caption (max-width: 129px) {
+	.monaco-workbench .studio-folder-chrome .studio-project-search { display: none; }
+}
+@container studio-caption (max-width: 97px) {
+	.monaco-workbench .studio-folder-chrome .studio-project-caption { display: none; }
+}
+
 .monaco-workbench :is(.studio-steam-window-chrome, .studio-rail-slot) button:focus-visible,
 .monaco-workbench .studio-steam-toggle-tools:focus-visible,
 .monaco-workbench .studio-steam-tool:focus-visible {

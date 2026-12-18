@@ -6,7 +6,7 @@
 import './media/studioFolder.css';
 import { addDisposableListener, Dimension, getWindow } from '../../../../base/browser/dom.js';
 import { StandardMouseEvent } from '../../../../base/browser/mouseEvent.js';
-import { toAction } from '../../../../base/common/actions.js';
+import { Separator, SubmenuAction, toAction } from '../../../../base/common/actions.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -71,7 +71,7 @@ class StudioFolderEditor extends EditorPane {
 			this.browser.value = this.instantiation.createInstance(FolderBrowser, this.host, folders[0]);
 		}
 	}
-	layout(size: Dimension): void { this.host.style.height = `${size.height}px`; this.browser.value?.render(); }
+	layout(size: Dimension): void { this.host.style.height = `${size.height}px`; this.browser.value?.layout(); }
 	override clearInput(): void { this.browser.clear(); super.clearInput(); }
 	override focus(): void { this.browser.value?.focus(); }
 }
@@ -148,10 +148,12 @@ class FolderBrowser extends Disposable {
 		search.append(icon('search'), this.filter);
 		const views = element('div', 'sf-views');
 		views.append(control('list', 'list-flat', () => this.switchView(false)), control('grid', 'table', () => this.switchView(true)));
+		const options = control('folderOptions', 'ellipsis', () => this.optionsMenu());
+		options.setAttribute('aria-haspopup', 'menu');
 		toolbar.append(control('back', 'chevron-left', () => this.history('back')), control('forward', 'chevron-right', () => this.history('forward')),
 			control('up', 'arrow-up', () => this.up()), this.crumbs, control('refresh', 'refresh', () => this.refresh.schedule(0)),
-			search, control('showDotFiles', 'eye', () => { this.preferences.showDotFiles = !this.preferences.showDotFiles; this.update(0); }),
-			control('sort', 'sort-precedence', () => this.sortMenu()), views);
+			search, control('showDotFiles', 'eye', () => this.toggleDotFiles()),
+			control('sort', 'sort-precedence', () => this.menu.showContextMenu({ getAnchor: () => this.controls.get('sort')!, getActions: () => this.sortActions() })), views, options);
 		for (const id of columns) {
 			const column = button(this.labels[id], '', () => this.sort(id), `sf-${id}`);
 			column.append(icon('chevron-up')); this.header.append(column);
@@ -184,6 +186,11 @@ class FolderBrowser extends Disposable {
 	}
 
 	focus(): void { this.viewport.focus({ preventScroll: true }); }
+
+	layout(): void {
+		this.crumbs.scrollLeft = this.crumbs.scrollWidth;
+		this.render();
+	}
 
 	private save(): void {
 		this.storage.store(stateKey, { ...this.preferences, path: this.position.path, selected: this.position.selected, scroll: this.viewport.scrollTop }, StorageScope.WORKSPACE, StorageTarget.MACHINE);
@@ -309,10 +316,24 @@ class FolderBrowser extends Disposable {
 		});
 	}
 
-	private sortMenu(): void {
-		this.menu.showContextMenu({ getAnchor: () => this.controls.get('sort')!,
-			getActions: () => columns.map(id => toAction({ id: `studio.folder.sort.${id}`, label: this.labels[id],
-				checked: this.preferences.sort === id, run: () => this.sort(id) })) });
+	private toggleDotFiles(): void {
+		this.preferences.showDotFiles = !this.preferences.showDotFiles;
+		this.update(0);
+	}
+
+	private optionsMenu(): void {
+		this.menu.showContextMenu({ getAnchor: () => this.controls.get('folderOptions')!, getActions: () => [
+			toAction({ id: 'studio.folder.list', label: this.labels.list, checked: !this.preferences.grid, run: () => this.switchView(false) }),
+			toAction({ id: 'studio.folder.grid', label: this.labels.grid, checked: this.preferences.grid, run: () => this.switchView(true) }),
+			new Separator(),
+			new SubmenuAction('studio.folder.sort', this.labels.sort, this.sortActions()),
+			toAction({ id: 'studio.folder.showDotFiles', label: this.labels.showDotFiles, checked: this.preferences.showDotFiles, run: () => this.toggleDotFiles() }),
+		] });
+	}
+
+	private sortActions() {
+		return columns.map(id => toAction({ id: `studio.folder.sort.${id}`, label: this.labels[id],
+			checked: this.preferences.sort === id, run: () => this.sort(id) }));
 	}
 
 	private sort(id: SortColumn): void {
@@ -387,7 +408,7 @@ class FolderBrowser extends Disposable {
 	private clearRows(): void { this.rows.clear(); this.canvas.replaceChildren(); }
 
 	// Both layouts virtualize by row. Keep the same DOM nodes across mouse clicks and metadata updates.
-	render(scroll?: number): void {
+	private render(scroll?: number): void {
 		this.perRow = this.preferences.grid ? Math.max(1, Math.floor(this.viewport.clientWidth / 124)) : 1;
 		this.canvas.style.height = `${Math.ceil(this.visible.length / this.perRow) * this.rowHeight}px`;
 		if (scroll !== undefined) { this.viewport.scrollTop = scroll; }
@@ -422,7 +443,13 @@ class FolderBrowser extends Disposable {
 			? element('span', 'sf-icon ' + getIconClasses(this.models, this.languages, item.resource, item.directory ? FileKind.FOLDER : FileKind.FILE).join(' '))
 			: icon(item.directory ? 'folder' : 'file');
 		glyph.classList.add('sf-icon');
-		const name = element('span', 'sf-name'); name.append(glyph, element('span', 'sf-label', item.name));
+		const name = element('span', 'sf-name');
+		const label = element('span', 'sf-label');
+		const dot = item.directory ? -1 : item.name.lastIndexOf('.');
+		if (dot > 0 && dot < item.name.length - 1) {
+			label.append(element('span', 'sf-stem', item.name.slice(0, dot)), element('span', 'sf-extension', item.name.slice(dot)));
+		} else { label.textContent = item.name; }
+		name.append(glyph, label);
 		row.append(name, element('span', 'sf-modified'), element('span', 'sf-type', item.type), element('span', 'sf-size'));
 		this.canvas.append(row); this.rows.set(item, row); this.metadata(item);
 		return row;

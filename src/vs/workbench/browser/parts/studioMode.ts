@@ -256,6 +256,8 @@ export class StudioModeSwitcher extends Disposable {
 		};
 		const positionMode = (): number => {
 			const active = studioModeState.steam;
+			const folderChrome = active && studioModeState.state.kind === 'folder';
+			dock.classList.toggle('studio-folder-chrome', folderChrome);
 			const win = getWindow(dock);
 			const side = !active && layout.isVisible(Parts.SIDEBAR_PART) ? layout.getContainer(win, Parts.SIDEBAR_PART) : undefined;
 			const editor = active ? layout.getContainer(win, Parts.EDITOR_PART) : undefined;
@@ -304,7 +306,10 @@ export class StudioModeSwitcher extends Disposable {
 				// Always advertise the title-row inset, even while the menu owns the controls.
 				// The frame can then collapse immediately without waiting for a round trip.
 				const preferred = menuWidth === undefined ? 244 : 340;
-				const compactWidth = Math.max(0, Math.min(preferred, projectWidth - rightInset - 8, Math.floor(projectWidth * 0.55)));
+				// A narrow folder already shows its path below the title row, so the
+				// window controls can use the whole row without covering a project title.
+				const available = Math.max(0, projectWidth - rightInset - 8);
+				const compactWidth = Math.min(preferred, available, folderChrome ? projectWidth : Math.floor(projectWidth * 0.55));
 				dock.style.width = `${expanded && menuWidth ? menuWidth - 1 : compactWidth}px`;
 				return compactWidth;
 			} else {

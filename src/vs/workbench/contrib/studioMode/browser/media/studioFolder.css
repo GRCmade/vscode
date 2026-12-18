@@ -46,6 +46,7 @@
 }
 .studio-folder .sf-views, .studio-folder .sf-toolbar > button, .studio-folder .sf-crumbs > * { flex: none; }
 .studio-folder .sf-toolbar > button, .studio-folder .sf-views button { display: grid; place-items: center; width: 29px; height: 28px; padding: 0; }
+.studio-folder .sf-toolbar > .sf-folderOptions { display: none; }
 .studio-folder button:disabled { opacity: .38; cursor: default; }
 .studio-folder button:hover:not(:disabled) { background: var(--vscode-toolbar-hoverBackground); }
 .studio-folder button:focus-visible, .studio-folder .sf-search:focus-within { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
@@ -116,4 +117,24 @@
 @container (max-width: 510px) {
 	.studio-folder :is(.sf-columns, .sf-item) { grid-template-columns: minmax(0, 1fr) 86px; }
 	.studio-folder :is(.sf-columns, .sf-item) .sf-modified { display: none; }
+	.studio-folder:not(.sf-icons) .sf-label:has(.sf-extension) { display: flex; }
+	.studio-folder .sf-stem { overflow: hidden; text-overflow: ellipsis; }
+	.studio-folder .sf-extension { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+}
+@container (max-width: 420px) {
+	.studio-folder header { padding: 0; }
+	.studio-folder header > * { display: none !important; }
+}
+@container (max-width: 340px) {
+	.studio-folder .sf-toolbar { display: grid; grid-template-columns: repeat(3, 26px) minmax(0, 1fr) 28px; gap: 5px 3px; padding: 6px 8px; }
+	.studio-folder .sf-toolbar > button { width: 100%; }
+	.studio-folder .sf-crumbs { margin: 0; }
+	.studio-folder .sf-search { grid-column: 1 / -2; width: 100%; margin: 0; }
+	.studio-folder .sf-toolbar > :is(.sf-showDotFiles, .sf-sort, .sf-views) { display: none; }
+	.studio-folder .sf-toolbar > .sf-folderOptions { display: grid; }
+	.studio-folder :is(.sf-columns, .sf-item) { grid-template-columns: minmax(0, 1fr); }
+	.studio-folder :is(.sf-columns, .sf-item) .sf-size { display: none; }
+	.studio-folder .sf-viewport, .studio-folder .sf-columns { margin-inline: 5px; }
+	.studio-folder .sf-columns button, .studio-folder .sf-item > .sf-name, .studio-folder footer { padding-inline: 7px; }
+	.studio-folder:not(.sf-icons) .sf-name { gap: 6px; }
 }

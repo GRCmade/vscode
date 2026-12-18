@@ -72,6 +72,7 @@ export const studioSteamWorkspaceState = {
 };
 
 export interface StudioModeState {
+	kind?: 'folder' | 'project';
 	releaseIssue?: { message: string; action?: string; installing?: boolean };
 	platform?: boolean;
 	project?: { name: string; avatarUrl: string };
@@ -131,7 +132,7 @@ CommandsRegistry.registerCommand('studio.internalUpdateModeState', (_accessor, s
 	const release = studioModeState.releaseProject;
 	if (release) {
 		const primary = state.projectUri === release.projectUri;
-		state = { ...state, available: primary && state.available, ready: primary && state.ready, releaseOnly: true, projectUri: release.projectUri,
+		state = { ...state, kind: 'project', available: primary && state.available, ready: primary && state.ready, releaseOnly: true, projectUri: release.projectUri,
 			project: primary && state.project ? state.project : release, labels: { ...studioModeState.state.labels, ...state.labels } };
 	}
 	studioModeState.state = state;

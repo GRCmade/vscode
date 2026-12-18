@@ -195,13 +195,22 @@ export class StudioModeContribution extends Disposable {
 			when: ContextKeyExpr.and(ContextKeyExpr.has('studio.steamMode'), ContextKeyExpr.equals('studio.steamTool', 'versions')),
 			group: '2_configuration',
 		}));
+		let wasFolder = false;
 		const updateMode = (state: typeof studioModeState.state) => {
 			toolsTitle.value = state.labels.tools ?? toolsTitle.original;
+			const folder = state.kind === 'folder';
+			const changed = this.initialized && folder !== wasFolder;
+			wasFolder = folder;
+			if (!this.initialized && folder) {
+				// Never interpret an old folder preference as permission to start a project.
+				this.requested = storage.get(MODE_KEY, StorageScope.WORKSPACE) === 'steam-folder';
+			}
 			if (state.releaseOnly && !state.available) {
 				if (state.releaseIssue) { this.loading.show(state.releaseIssue); studioModeState.setMode(true, !!state.releaseIssue.installing, true); }
 				return;
 			}
-			if (pendingReleaseEntry || !this.initialized || !state.available || state.releaseOnly && !this.requested) {
+			if (changed && !state.releaseOnly) { this.requested = false; }
+			if (changed || pendingReleaseEntry || !this.initialized || !state.available || state.releaseOnly && !this.requested) {
 				this.initialized = true;
 				const entry = pendingReleaseEntry;
 				pendingReleaseEntry = undefined;
@@ -223,10 +232,11 @@ export class StudioModeContribution extends Disposable {
 		return this.sequencer.queue(async () => {
 			if (revision !== this.revision || this._store.isDisposed) { return; }
 			const next = this.requested;
-			const projectUri = entry?.uri ?? this.snapshot?.projectUri ?? studioModeState.state.projectUri;
+			const folder = studioModeState.state.kind === 'folder';
+			const projectUri = folder ? undefined : entry?.uri ?? this.snapshot?.projectUri ?? studioModeState.state.projectUri;
 			if (!entry && next === this.steam && (next ? this.projectReady && this.workspace.hasProject : !this.snapshot)) {
 				if (!next) { await this.workspace.deactivate(this.groups.mainPart.activeGroup); }
-				if (revision === this.revision && !this._store.isDisposed && this.storage.get(MODE_KEY, StorageScope.WORKSPACE) !== (next ? 'steam' : 'ide')) {
+				if (revision === this.revision && !this._store.isDisposed && this.storage.get(MODE_KEY, StorageScope.WORKSPACE) !== this.modeValue(next)) {
 					await this.rememberMode(next);
 				}
 				return;
@@ -237,6 +247,7 @@ export class StudioModeContribution extends Disposable {
 					let prepared: boolean | undefined;
 					const prepare = async () => {
 						try {
+							if (folder) { return this.workspace.openFolder(); }
 							const target = [projectUri, ...(entry ? [entry.entryId] : []), ...(entry?.conversationId || entry?.botArtifacts || entry?.botMemory ? [entry.conversationId] : []),
 								...(entry?.botArtifacts || entry?.botMemory ? [entry.botArtifacts] : []), ...(entry?.botMemory ? [true] : [])];
 							return await this.commands.executeCommand<boolean>('studio.internalPrepareSteamProject', ...target);
@@ -293,8 +304,12 @@ export class StudioModeContribution extends Disposable {
 		});
 	}
 
+	private modeValue(steam: boolean): string {
+		return !steam ? 'ide' : studioModeState.state.kind === 'folder' ? 'steam-folder' : 'steam';
+	}
+
 	private async rememberMode(steam: boolean): Promise<void> {
-		this.storage.store(MODE_KEY, steam ? 'steam' : 'ide', StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		this.storage.store(MODE_KEY, this.modeValue(steam), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		// Browser refresh can happen before the normal delayed storage write.
 		await this.storage.flush();
 	}

@@ -26,6 +26,7 @@ import { CustomEditorInput } from '../../customEditor/browser/customEditorInput.
 import { ITerminalGroupService, ITerminalService } from '../../terminal/browser/terminal.js';
 import { TerminalEditorInput } from '../../terminal/browser/terminalEditorInput.js';
 import { StudioToolViewInput } from './studioToolView.js';
+import { StudioFolderInput } from './studioFolderEditor.js';
 
 const TABS_KEY = 'studio.steamWorkspaceTabs';
 const HOME_VIEW = 'studio.steamTools';
@@ -56,6 +57,7 @@ export class StudioSteamWorkspace extends Disposable {
 	private readonly defaultViews = new Set<string>();
 	private active: string | undefined;
 	private enabled = false;
+	private folderMode = false;
 	private projectGroup: IEditorGroup | undefined;
 	private project: EditorInput | undefined;
 	private projectUri: string | undefined;
@@ -152,7 +154,8 @@ export class StudioSteamWorkspace extends Disposable {
 		this._register(this.layout.onDidChangePartVisibility(() => this.layoutEditors()));
 		this._register(toDisposable(() => { observer.disconnect(); this.surface.remove(); studioSteamWorkspaceState.update([], undefined); }));
 		// Restore every native part even if a removed project forces the next mode back to IDE.
-		if (storage.get('studio.workbenchMode', StorageScope.WORKSPACE) === 'steam') {
+		const mode = storage.get('studio.workbenchMode', StorageScope.WORKSPACE);
+		if (mode === 'steam' || mode === 'steam-folder') {
 			for (const id of saved?.parts ?? ['editor']) { if (isStudioSteamToolAvailable(id)) this.ensurePart(id); }
 		}
 	}
@@ -195,6 +198,7 @@ export class StudioSteamWorkspace extends Disposable {
 
 	async activate(projectUri = studioModeState.state.projectUri): Promise<void> {
 		if (this.enabled) { return; }
+		this.folderMode = studioModeState.state.kind === 'folder';
 		this.projectUri = projectUri;
 		const part = this.ensurePart();
 		await Promise.all([...this.parts.values()].map(({ part }) => part.whenReady));
@@ -206,7 +210,12 @@ export class StudioSteamWorkspace extends Disposable {
 		const projectGroup = this.projectGroup = this.groups.mainPart.getGroups(GroupsOrder.GRID_APPEARANCE)[0];
 		this.modeLifetime.add(this.groups.mainPart.enforceSingleGroup(projectGroup));
 		this.setProject([...this.groups.mainPart.groups, ...this.nativeGroups].flatMap(group => group.editors).find(editor => this.matchesProject(editor)));
-		this.modeLifetime.add(projectGroup.onDidCloseEditor(({ editor }) => { if (editor === this.project) { this.setProject(undefined); } }));
+		this.modeLifetime.add(projectGroup.onDidCloseEditor(({ editor }) => {
+			if (editor === this.project) { this.setProject(undefined); }
+			if (this.folderMode && this.enabled && editor instanceof StudioFolderInput) {
+				queueMicrotask(() => this.openFolder().catch(onUnexpectedError));
+			}
+		}));
 		for (const editor of projectGroup.getEditors(EditorsOrder.SEQUENTIAL).filter(editor => !this.matchesProject(editor))) {
 			this.ideGroups.set(editor, projectGroup);
 			if (!isStudioSteamToolAvailable(this.editorCategory(editor))) { continue; }
@@ -249,6 +258,14 @@ export class StudioSteamWorkspace extends Disposable {
 		else { await this.home(); }
 	}
 
+	async openFolder(): Promise<boolean> {
+		if (!this.enabled || !this.folderMode || !this.projectGroup) { return false; }
+		const input = this.project ?? new StudioFolderInput();
+		this.setProject(input);
+		await this.projectGroup.openEditor(input, { pinned: true });
+		return this.hasProject;
+	}
+
 	private moveError(): Error { return new Error(studioModeState.state.labels.moveEditorsError ?? 'Unable to move tool workspace editors back to the IDE.'); }
 
 	async deactivate(target: IEditorGroup): Promise<void> {
@@ -268,6 +285,8 @@ export class StudioSteamWorkspace extends Disposable {
 				if (!group.moveEditors([{ editor, options: { preserveFocus: true } }], destination)) { this.enabled = true; this.syncEditors(); throw this.moveError(); }
 			}
 		}
+		if (this.folderMode && this.project) { await this.projectGroup?.closeEditor(this.project, { preserveFocus: true }); }
+		this.folderMode = false;
 		this.sidebar.clear(); this.modeLifetime.clear();
 		this.parts.clear(); this.partLifetime.clear();
 		for (const element of this.editorPane.querySelectorAll('.studio-steam-editors')) { element.remove(); }
@@ -425,6 +444,7 @@ export class StudioSteamWorkspace extends Disposable {
 	}
 
 	private matchesProject(editor: EditorInput): boolean {
+		if (this.folderMode) { return editor instanceof StudioFolderInput && !editor.isDisposed(); }
 		if (editor.isDisposed() || !(editor instanceof WebviewInput) || editor.webview.providedViewType !== 'studio.project' && editor.webview.providedViewType !== 'studio.projectTool') { return false; }
 		// Primary panels can be recreated while an old serialized input is still alive.
 		// Their identity is the project root, never the first restored input object.
@@ -545,7 +565,7 @@ export class StudioSteamWorkspace extends Disposable {
 		for (const [id, { part, host }] of this.parts) { host.hidden = !visible || id !== category || !hasInput; part.setVisible(!host.hidden); }
 		// At the default one-third tool width, leave enough room to read the file.
 		// An explicit Explorer request always wins over the automatic breakpoint.
-		const showFiles = visible && code && (this.sidebarRequested ?? this.surface.clientWidth >= 560);
+		const showFiles = visible && code && (this.sidebarRequested ?? (!this.folderMode && this.surface.clientWidth >= 560));
 		this.sidebar.value?.setVisible(showFiles);
 		if (showFiles && !this.sidebarOpened) {
 			this.sidebarOpened = true;

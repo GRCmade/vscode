@@ -62,8 +62,8 @@ export class BotChatFrame extends Disposable {
 		}, source.token).catch(() => fail('failed'));
 	}
 
-	post(action: string, id?: string, requestId?: string): void {
-		void this.webview.postMessage({ type: 'workflow-host', botChat: { action, id, requestId } });
+	post(botChat: { action: string; id?: string; requestId?: string; pinned?: boolean }): void {
+		void this.webview.postMessage({ type: 'workflow-host', botChat });
 	}
 
 	flush(): Promise<boolean> {
@@ -78,7 +78,7 @@ export class BotChatFrame extends Disposable {
 				resolve(value);
 			};
 			this.flushRequest = { id, done };
-			this.post('flush', undefined, id);
+			this.post({ action: 'flush', requestId: id });
 		});
 	}
 

@@ -4,9 +4,11 @@
  *--------------------------------------------------------------------------------------------*/
 
 import './media/studioLaunchpadBotChats.css';
+import { Separator, toAction } from '../../base/common/actions.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
 import { Disposable, MutableDisposable } from '../../base/common/lifecycle.js';
 import type { ICommandService } from '../../platform/commands/common/commands.js';
+import type { IContextMenuService } from '../../platform/contextview/browser/contextView.js';
 import type { INotificationService } from '../../platform/notification/common/notification.js';
 import { BotChatActions, BotChatFrame } from './studioLaunchpadBotChatFrame.js';
 import { edition, LaunchpadProject, projectMark } from './studioLaunchpadCards.js';
@@ -24,6 +26,7 @@ interface Group { key: string; uris: string[]; projectId: string; entryId: strin
 interface Catalogue { groups: Group[]; blocked: { uri: string; entryId?: string }[] }
 interface Selection { key: string; uri: string; id?: string }
 interface BotCopy extends LaunchpadProject { group: Group; hostUri: string }
+type ChatAction = 'rename' | 'pin' | 'export' | 'delete';
 const active = (chat: Chat) => !!chat.status && chat.status !== 'failed';
 
 /** Pin order is for display only. A live turn always belongs to its executing copy. */
@@ -75,7 +78,7 @@ export class LaunchpadBotChats extends Disposable {
 	private pending?: { uri: string; entryId?: string };
 	private lastResult = '';
 
-	constructor(private readonly t: LaunchpadLabel, private readonly commands: ICommandService, private readonly picker: LaunchpadPicker,
+	constructor(private readonly t: LaunchpadLabel, private readonly commands: ICommandService, private readonly picker: LaunchpadPicker, private readonly contextMenu: IContextMenuService,
 		private readonly actions: BotChatActions, private readonly notifications: INotificationService, private readonly library: () => void) {
 		super();
 		const rail = element('aside', 'lp-rail lp-chat-rail');
@@ -335,11 +338,26 @@ export class LaunchpadBotChats extends Disposable {
 		const section = (key: string, title: string, entries: HTMLElement[]) => {
 			if (entries.length) { nodes.append(LaunchpadLibrary.section(key, title, entries, expansion, filtered, 'lp-chat-')); }
 		};
+		// Copies in one group share the same session objects, including their persisted pins.
+		const pinnedChats = new Map<Chat, BotCopy>();
+		for (const [copy, chats] of matches) {
+			if (copy.group.unavailable) { continue; }
+			for (const chat of chats) {
+				if (!(chat.pinnedAt > 0) || chat.executingUri && chat.executingUri !== copy.hostUri) { continue; }
+				const previous = pinnedChats.get(chat);
+				if (!previous || copy === selection || previous !== selection && (copy.lastOpened ?? 0) > (previous.lastOpened ?? 0)) {
+					pinnedChats.set(chat, copy);
+				}
+			}
+		}
+		section('pinned-chats', t('Pinned conversations', '已固定对话'), [...pinnedChats]
+			.sort(([a], [b]) => b.pinnedAt - a.pinnedAt || b.updatedAt - a.updatedAt)
+			.map(([chat, copy]) => this.row(copy, chat, true)));
 		const mine = copies.filter(p => !p.builtin);
 		if (!filtered) {
 			const pinned = mine.filter(p => p.pinnedAt).sort((a, b) => b.pinnedAt! - a.pinnedAt!);
 			const variants = libraryVariants(mine, t);
-			section('pinned', t('Pinned', '已固定'), pinned.map(p => this.indexLine(p, 'shortcut', [], variants.get(p.uri), undefined, variants.get(p.uri)?.location)));
+			section('pinned', t('Pinned Bots', '已固定 Bot'), pinned.map(p => this.indexLine(p, 'shortcut', [], variants.get(p.uri), undefined, variants.get(p.uri)?.location)));
 		}
 		const entries: HTMLElement[] = [];
 		for (const group of libraryGroups(mine)) {
@@ -361,34 +379,59 @@ export class LaunchpadBotChats extends Disposable {
 		if (previous) { this.tree.querySelector<HTMLElement>(`[data-chat-focus="${CSS.escape(previous)}"]`)?.focus({ preventScroll: true }); }
 	}
 
-	private row(copy: BotCopy, chat: Chat): HTMLElement {
+	private row(copy: BotCopy, chat: Chat, shortcut = false): HTMLElement {
 		const group = copy.group;
 		const t = this.t;
 		const row = element('div', 'lp-chat-row');
 		const selected = this.selected?.key === group.key && this.selected.id === chat.id;
 		const title = chat.title || t('New conversation', '新建对话');
 		const open = button('', '', () => void this.open(group, copy.hostUri, chat), 'lp-chat-link');
-		open.dataset.chatFocus = `${group.key}:${chat.id}`;
-		open.setAttribute('aria-current', String(selected)); open.title = title;
+		open.dataset.chatFocus = `${shortcut ? 'pin' : 'chat'}:${group.key}:${chat.id}`;
+		open.setAttribute('aria-current', String(selected)); open.title = shortcut ? `${title} · ${copy.name}` : title;
+		open.setAttribute('aria-haspopup', 'menu');
 		const text = element('span', 'lp-chat-text');
-		if (chat.pinnedAt) { open.append(icon('pinned')); }
-		text.append(element('span', '', title)); open.append(text);
-		if (chat.im) { open.append(element('small', '', t('IM · Read-only', 'IM · 只读'))); }
+		text.append(element('span', '', title));
+		if (shortcut) {
+			open.append(projectMark(copy));
+			text.append(element('small', '', chat.im ? `${copy.name} · ${t('IM · Read-only', 'IM · 只读')}` : copy.name));
+		} else if (chat.pinnedAt) { open.append(icon('pinned')); }
+		open.append(text);
+		if (chat.im && !shortcut) { open.append(element('small', '', t('IM · Read-only', 'IM · 只读'))); }
 		if (chat.status) {
 			const [glyph, label] = { running: ['loading', t('Running', '正在运行')], waiting: ['question', t('Waiting for input', '待处理')],
 				background: ['server-process', t('Background task', '后台任务')], failed: ['error', t('Failed', '失败')] }[chat.status];
-			const status = icon(glyph); status.classList.add(`lp-chat-${chat.status}`); status.title = label; open.ariaLabel = `${title} · ${label}`; open.append(status);
+			const status = icon(glyph); status.classList.add(`lp-chat-${chat.status}`); status.title = label; open.ariaLabel = `${open.title} · ${label}`; open.append(status);
 		} else if (chat.updatedAt) {
 			const minutes = Math.max(0, Math.floor((Date.now() - chat.updatedAt) / 60000));
 			const time = minutes < 1 ? t('Now', '刚刚') : minutes < 60 ? minutes + t('m', '分') : minutes < 1440 ? Math.floor(minutes / 60) + t('h', '小时') : Math.floor(minutes / 1440) + t('d', '天');
 			open.append(element('time', '', time));
 		}
 		row.append(open);
+		const menu = (origin: HTMLElement, point?: { x: number; y: number }) => {
+			const owner = this.owner;
+			const action = (id: ChatAction, label: string) => toAction({ id: `studio.botChat.${id}`, label, run: () => {
+				const current = this.groups.find(g => g.key === group.key && !g.unavailable && g.uris.includes(copy.hostUri));
+				const target = current?.sessions.find(item => item.id === chat.id);
+				if (!this.visible || this.owner !== owner || !current || !target || target.im && id !== 'export') { return; }
+				if (id === 'pin' && !!target.pinnedAt !== !!chat.pinnedAt) { return; }
+				return this.open(current, copy.hostUri, target, id);
+			} });
+			const download = action('export', t('Export conversation', '导出对话'));
+			const items = chat.im ? [download] : [action('rename', t('Rename', '重命名')),
+				action('pin', chat.pinnedAt ? t('Unpin', '取消置顶') : t('Pin to top', '置顶')), download,
+				new Separator(), action('delete', t('Delete conversation', '删除对话'))];
+			this.contextMenu.showContextMenu({ getAnchor: () => point ?? origin, getActions: () => items, autoSelectItem: !point });
+		};
+		row.addEventListener('contextmenu', e => {
+			e.preventDefault(); e.stopPropagation(); open.focus({ preventScroll: true });
+			menu(open, e.button === 2 ? { x: e.clientX, y: e.clientY } : undefined);
+		});
+		row.addEventListener('keydown', e => {
+			if (e.key === 'ContextMenu' || e.shiftKey && e.key === 'F10') { e.preventDefault(); e.stopPropagation(); menu(open); }
+		});
 		if (!chat.im) {
-			const more = this.tool(t('Conversation actions', '对话操作'), 'ellipsis', () => {
-				const options = [['pin', chat.pinnedAt ? t('Unpin', '取消固定') : t('Pin', '固定'), 'pin'], ['rename', t('Rename', '重命名'), 'edit'], ['delete', t('Delete…', '删除…'), 'trash']];
-				this.picker.choices(title, options.map(([action, label, glyph]) => ({ label, glyph, run: () => void this.open(group, copy.hostUri, chat, action) })), more);
-			});
+			const more = this.tool(t('Conversation actions', '对话操作'), 'ellipsis', () => menu(more));
+			more.setAttribute('aria-haspopup', 'menu');
 			row.append(more);
 		}
 		return row;
@@ -425,14 +468,15 @@ export class LaunchpadBotChats extends Disposable {
 		void this.open(group, uri, latestChat([group], uri)?.chat);
 	}
 
-	private async open(group: Group, requested: string, chat?: Chat, action?: string): Promise<void> {
+	private async open(group: Group, requested: string, chat?: Chat, action?: ChatAction): Promise<void> {
 		const uri = chat?.executingUri ?? requested;
 		if (group.unavailable || !await this.canLeave(group, uri)) { return; }
 		const t = this.t;
 		const previous = this.frame.value;
+		const request = { action: action ?? 'open', id: chat?.id, pinned: action === 'pin' ? !chat?.pinnedAt : undefined };
 		if (chat) { this.limits.set(group.key, Math.max(this.limits.get(group.key) ?? 10, group.sessions.indexOf(chat) + 1)); }
 		if (previous?.connected && this.selected?.key === group.key && this.selected.uri === uri) {
-			if (chat && (action || chat.id !== this.selected.id)) { previous.post(action ?? 'open', chat.id); }
+			if (chat && (action || chat.id !== this.selected.id)) { previous.post(request); }
 			this.render(); return;
 		}
 		this.frame.clear();
@@ -446,7 +490,7 @@ export class LaunchpadBotChats extends Disposable {
 			if (this.selected !== target) { return; }
 			const changed = target.id !== id || !this.placeholder.hidden;
 			target.id = id; this.placeholder.hidden = true;
-			if (action && chat?.id === id) { this.frame.value?.post(action, id); action = undefined; }
+			if (action && chat?.id === id) { action = undefined; this.frame.value?.post(request); }
 			if (changed) { this.render(); }
 			this.reload.schedule();
 		}, reason => {

@@ -8,6 +8,8 @@
 .lp-index-children .lp-chat-history { margin-inline-start: 14px; }
 .lp-chat-history .lp-chat-none { padding: 6px; }
 .lp-chat-tree .lp-index-dot-waiting { color: var(--vscode-editorWarning-foreground); }
+.lp-index-pinned-chats .lp-chat-link > img { flex: none; width: 18px; height: 18px; border-radius: 3px; }
+.lp-index-pinned-chats .lp-chat-text { line-height: 1.3; }
 .lp-chat-row { position: relative; display: flex; align-items: center; border-radius: 5px; min-width: 0; min-height: 32px; }
 .lp-chat-row:hover { background: var(--lp-hover); }
 .lp-chat-row:has([aria-current=true]) { background: var(--vscode-list-inactiveSelectionBackground,var(--lp-hover)); color: var(--vscode-list-inactiveSelectionForeground,var(--lp-strong)); }

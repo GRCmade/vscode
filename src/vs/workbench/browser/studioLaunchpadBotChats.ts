@@ -6,11 +6,11 @@
 import './media/studioLaunchpadBotChats.css';
 import { Separator, toAction } from '../../base/common/actions.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
-import { Disposable, MutableDisposable } from '../../base/common/lifecycle.js';
-import type { ICommandService } from '../../platform/commands/common/commands.js';
+import { Disposable, DisposableMap } from '../../base/common/lifecycle.js';
+import { CommandsRegistry, type ICommandService } from '../../platform/commands/common/commands.js';
 import type { IContextMenuService } from '../../platform/contextview/browser/contextView.js';
 import type { INotificationService } from '../../platform/notification/common/notification.js';
-import { BotChatActions, BotChatFrame } from './studioLaunchpadBotChatFrame.js';
+import { BotChatActions, BotChatFrame, type BotChatRequest } from './studioLaunchpadBotChatFrame.js';
 import { edition, LaunchpadProject, projectMark } from './studioLaunchpadCards.js';
 import { LaunchpadLibrary } from './studioLaunchpadLibrary.js';
 import { compareLibraryRows, displayVersion, libraryGroups, libraryVariants, type LibraryGroup, type LibraryVariant } from './studioLaunchpadVariants.js';
@@ -24,10 +24,11 @@ interface Chat {
 }
 interface Group { key: string; uris: string[]; projectId: string; entryId: string; sessions: Chat[]; unavailable?: boolean }
 interface Catalogue { groups: Group[]; blocked: { uri: string; entryId?: string }[] }
-interface Selection { key: string; uri: string; id?: string }
+interface Selection { key: string; uri: string; id?: string; visit: number; saved?: boolean; pending?: BotChatRequest }
 interface BotCopy extends LaunchpadProject { group: Group; hostUri: string }
 type ChatAction = 'rename' | 'pin' | 'export' | 'delete';
 const active = (chat: Chat) => !!chat.status && chat.status !== 'failed';
+const maxIdleFrames = 3;
 
 /** Pin order is for display only. A live turn always belongs to its executing copy. */
 function latestChat(groups: Group[], uri?: string): { group: Group; chat: Chat } | undefined {
@@ -52,9 +53,9 @@ export class LaunchpadBotChats extends Disposable {
 	readonly element = element('div', 'lp-chats');
 	private readonly search = element('input', 'lp-query');
 	private readonly tree = element('div', 'lp-chat-tree lp-index lp-scroll');
-	private readonly surface = element('div', 'lp-chat-surface');
+	private readonly body = element('div', 'lp-chat-body');
 	private readonly placeholder = element('div', 'lp-chat-placeholder');
-	private readonly frame = this._register(new MutableDisposable<BotChatFrame>());
+	private readonly frames = this._register(new DisposableMap<Selection, BotChatFrame>());
 	private readonly reload = this._register(new RunOnceScheduler(() => void this.refresh(), 150));
 	private readonly expansion = new Map<string, boolean>();
 	private readonly filteredExpansion = new Map<string, boolean>();
@@ -105,9 +106,13 @@ export class LaunchpadBotChats extends Disposable {
 		this.filterButton.classList.add('lp-quick-filter');
 		search.append(icon('search'), this.search, this.filterButton);
 		rail.append(tools, search, this.tree);
-		const body = element('div', 'lp-chat-body');
-		body.append(this.surface, this.placeholder);
-		this.element.append(rail, body);
+		this.body.append(this.placeholder);
+		this.element.append(rail, this.body);
+		this._register(CommandsRegistry.registerCommand('studio.internalBotChatFailed', (_accessor, id: string, reason: string) => {
+			for (const [target, frame] of this.frames) {
+				if (frame.request === id) { this.failed(target, reason); break; }
+			}
+		}));
 		this.empty();
 	}
 
@@ -118,13 +123,14 @@ export class LaunchpadBotChats extends Disposable {
 	update(state: LaunchpadState, visible: boolean): void {
 		const owner = state.account?.workspaceOwner ?? null;
 		if (owner !== this.owner || state.libraryPreview || state.libraryLoading) {
-			this.owner = owner; this.version++; this.navigation++; this.frame.clear(); this.selected = this.pending = undefined;
+			this.owner = owner; this.version++; this.navigation++; this.frames.clearAndDisposeAll(); this.selected = this.pending = undefined;
 			this.groups = []; this.blocked = []; this.loaded = false; this.projects.clear(); this.linked.clear(); this.limits.clear();
 			this.expansion.clear(); this.filteredExpansion.clear(); this.search.value = ''; this.filter = 'all'; this.filterButton.removeAttribute('aria-pressed');
 			this.lastResult = this.fingerprint = ''; this.render(); this.empty();
 		}
 		const before = this.visible;
 		this.visible = visible && !state.libraryLoading && !state.libraryPreview;
+		if (this.selected && before !== this.visible) { this.frames.get(this.selected)?.setVisible(this.visible); }
 		if (!this.visible) { this.reload.cancel(); this.navigation++; return; }
 		this.projects.clear();
 		for (const project of [...state.recent, ...state.builtinProjects ?? [], ...state.windows]) {
@@ -149,7 +155,7 @@ export class LaunchpadBotChats extends Disposable {
 	async refresh(): Promise<void> {
 		if (!this.visible || this._store.isDisposed) { return; }
 		if (this.reading) { this.dirty = true; return; }
-		const version = this.version;
+		const version = this.version, navigation = this.navigation;
 		this.reading = true;
 		try {
 			const targets = [...this.projects].flatMap(([uri, p]) => botEntries(p).map(entry => ({ uri, projectId: p.projectId, entryId: entry.entryId })));
@@ -160,13 +166,14 @@ export class LaunchpadBotChats extends Disposable {
 				return;
 			}
 			const signature = JSON.stringify(result);
-			if (!this.pending && signature === this.lastResult) { return; }
+			if (!this.pending && signature === this.lastResult) { this.trimFrames(navigation); return; }
 			this.lastResult = signature;
 			this.blocked = result.blocked;
 			this.groups = result.groups.map(group => ({ ...group, sessions: group.sessions ?? this.groups.find(g => g.key === group.key)?.sessions ?? [] }));
 			this.loaded = true;
+			this.trimFrames(navigation);
 			if (this.selected && !this.groups.some(g => g.key === this.selected?.key && g.uris.includes(this.selected.uri))) {
-				this.navigation++; this.frame.clear(); this.selected = undefined;
+				this.navigation++; this.selected = undefined;
 			}
 			this.render();
 			const target = this.pending;
@@ -447,58 +454,97 @@ export class LaunchpadBotChats extends Disposable {
 		row.scrollIntoView({ block: 'nearest' });
 	}
 
-	private async canLeave(group: Group, uri: string): Promise<boolean> {
-		if (!this.visible) { return false; }
-		const revision = ++this.navigation;
-		if (this.frame.value) {
-			const saved = await this.frame.value.flush();
-			if (revision !== this.navigation || this._store.isDisposed) { return false; }
-			if (!saved) { this.notifications.warn(this.t('The draft is not saved yet. Try again.', '草稿尚未保存，请稍后重试。')); return false; }
+	private cached(group: Group, uri: string): Selection | undefined {
+		for (const target of this.frames.keys()) {
+			if (target.key === group.key && target.uri === uri) { return target; }
 		}
-		return this.visible && this.projects.has(uri) && this.groups.some(g => g.key === group.key && g.uris.includes(uri));
+		return undefined;
+	}
+
+	/** Only a fresh catalogue can confirm that an inactive page is safe to retire. */
+	private trimFrames(navigation: number): void {
+		const idle: Selection[] = [];
+		for (const target of this.frames.keys()) {
+			const group = this.groups.find(g => g.key === target.key && g.uris.includes(target.uri));
+			if (!group) { this.frames.deleteAndDispose(target); continue; }
+			if (target === this.selected || this.navigation !== navigation || !target.saved || group.unavailable) { continue; }
+			if (!group.sessions.some(chat => active(chat) && (!chat.executingUri || chat.executingUri === target.uri))) { idle.push(target); }
+		}
+		idle.sort((a, b) => b.visit - a.visit);
+		for (const target of idle.slice(maxIdleFrames)) { this.frames.deleteAndDispose(target); }
+	}
+
+	private park(target: Selection): void {
+		const frame = this.frames.get(target);
+		if (!frame) { return; }
+		const visit = target.visit;
+		target.pending = undefined;
+		frame.setVisible(false);
+		// Keeping the document alive lets the new Bot appear without a draft round trip.
+		void frame.flush(true).then(saved => {
+			if (target.visit !== visit || this.frames.get(target) !== frame) { return; }
+			target.saved = saved;
+			if (this.visible) { this.reload.schedule(); }
+		});
 	}
 
 	private selectBot(group: Group, uri: string): void {
 		this.pending = undefined;
 		if (group.unavailable) { void this.refresh(); return; }
-		if (this.frame.value && this.selected?.key === group.key && this.selected.uri === uri) {
-			this.navigation++; this.revealSelection();
-			return;
-		}
-		void this.open(group, uri, latestChat([group], uri)?.chat);
+		void this.open(group, uri, this.cached(group, uri) ? undefined : latestChat([group], uri)?.chat);
 	}
 
 	private async open(group: Group, requested: string, chat?: Chat, action?: ChatAction): Promise<void> {
 		const uri = chat?.executingUri ?? requested;
-		if (group.unavailable || !await this.canLeave(group, uri)) { return; }
-		const t = this.t;
-		const previous = this.frame.value;
+		if (!this.visible || this._store.isDisposed || group.unavailable || !this.projects.has(uri) || !group.uris.includes(uri)) { return; }
+		const visit = ++this.navigation;
+		const target = this.cached(group, uri) ?? { key: group.key, uri, id: chat?.id, visit };
+		const frame = this.frames.get(target);
 		const request = { action: action ?? 'open', id: chat?.id, pinned: action === 'pin' ? !chat?.pinnedAt : undefined };
 		if (chat) { this.limits.set(group.key, Math.max(this.limits.get(group.key) ?? 10, group.sessions.indexOf(chat) + 1)); }
-		if (previous?.connected && this.selected?.key === group.key && this.selected.uri === uri) {
-			if (chat && (action || chat.id !== this.selected.id)) { previous.post(request); }
-			this.render(); return;
-		}
-		this.frame.clear();
-		const target: Selection = this.selected = { key: group.key, uri, id: chat?.id };
+		if (this.selected && this.selected !== target) { this.park(this.selected); }
+		this.selected = target;
+		target.visit = visit; target.saved = false;
 		this.revealSelection();
+		if (frame?.connected) {
+			frame.setVisible(true);
+			this.placeholder.hidden = true;
+			if (!chat || !action && chat.id === target.id) { return; }
+			const saved = await frame.flush();
+			if (visit !== this.navigation || this.frames.get(target) !== frame) { return; }
+			if (!saved) { this.notifications.warn(this.t('The draft is not saved yet. Try again.', '草稿尚未保存，请稍后重试。')); return; }
+			frame.post(request);
+			return;
+		}
+		if (chat) { target.pending = action || chat.id !== target.id ? request : undefined; }
 		this.placeholder.hidden = false;
-		this.placeholder.replaceChildren(element('span', '', t('Opening conversation…', '正在打开对话…')));
-		this.frame.value = new BotChatFrame(this.actions, this.surface, this.name(group, uri), {
+		this.placeholder.replaceChildren(element('span', '', this.t('Opening conversation…', '正在打开对话…')));
+		if (frame) { frame.setVisible(true); return; }
+		this.frames.set(target, new BotChatFrame(this.actions, this.body, this.name(group, uri), {
 			owner: this.owner, uri, projectId: group.projectId, entryId: group.entryId, conversationId: chat?.id,
 		}, id => {
-			if (this.selected !== target) { return; }
-			const changed = target.id !== id || !this.placeholder.hidden;
-			target.id = id; this.placeholder.hidden = true;
-			if (action && chat?.id === id) { action = undefined; this.frame.value?.post(request); }
-			if (changed) { this.render(); }
-			this.reload.schedule();
-		}, reason => {
-			if (this.selected !== target) { return; }
-			this.frame.clear(); this.placeholder.hidden = false;
-			const message = reason === 'upgrade' ? t('Update this project’s CLI to chat in the launchpad.', '请更新项目的 CLI 以在启动台中对话。')
-				: t('Cannot open this conversation. Check the Bot, folder trust and runtime.', '无法打开对话，请检查 Bot、目录信任和运行依赖。');
-			this.placeholder.replaceChildren(element('p', '', message), button(t('Retry', '重试'), 'refresh', () => void this.open(group, uri, chat)));
-		});
+			const changed = target.id !== id;
+			target.id = id;
+			if (this.selected === target) {
+				this.placeholder.hidden = true;
+				const pending = target.pending; target.pending = undefined;
+				if (pending) { this.frames.get(target)?.post(pending); }
+				if (changed) { this.render(); }
+			}
+			if (this.visible) { this.reload.schedule(); }
+		}, reason => this.failed(target, reason)));
+	}
+
+	private failed(target: Selection, reason: string): void {
+		this.frames.deleteAndDispose(target);
+		if (target !== this.selected || this._store.isDisposed) { return; }
+		const t = this.t;
+		const message = reason === 'upgrade' ? t('Update this project’s CLI to chat in the launchpad.', '请更新项目的 CLI 以在启动台中对话。')
+			: t('Cannot open this conversation. Check the Bot, folder trust and runtime.', '无法打开对话，请检查 Bot、目录信任和运行依赖。');
+		this.placeholder.hidden = false;
+		this.placeholder.replaceChildren(element('p', '', message), button(t('Retry', '重试'), 'refresh', () => {
+			const group = this.groups.find(g => g.key === target.key && g.uris.includes(target.uri));
+			if (group) { void this.open(group, target.uri, group.sessions.find(chat => chat.id === target.id)); }
+		}));
 	}
 }

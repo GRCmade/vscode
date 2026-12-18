@@ -31,6 +31,7 @@
 .studio-launchpad .lp-chat-row button .lp-chat-failed { color: var(--vscode-errorForeground); }
 .lp-chat-body { display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); min-height: 0; min-width: 0; }
 .lp-chat-surface,.lp-chat-placeholder { grid-area: 1 / 1; position: relative; min-width: 0; min-height: 0; }
+.lp-chat-surface[inert] { visibility: hidden; pointer-events: none; }
 .lp-chat-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; gap: 16px; background: var(--lp-bg); text-align: center; }
 .lp-chat-placeholder > span { color: var(--lp-muted); }
 .lp-chat-choices { width: min(420px, 100%); min-height: 0; max-height: min(60%, 420px); text-align: start; }

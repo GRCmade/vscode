@@ -6,10 +6,9 @@
 import { mainWindow } from '../../base/browser/window.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
 import { CancellationTokenSource } from '../../base/common/cancellation.js';
-import { Event } from '../../base/common/event.js';
+import { Emitter } from '../../base/common/event.js';
 import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
 import { generateUuid, isUUID } from '../../base/common/uuid.js';
-import { CommandsRegistry } from '../../platform/commands/common/commands.js';
 import type { IContextKeyService } from '../../platform/contextkey/common/contextkey.js';
 import type { IWebviewElement, IWebviewService } from '../contrib/webview/browser/webview.js';
 import type { IWebviewViewService } from '../contrib/webviewView/browser/webviewViewService.js';
@@ -24,54 +23,68 @@ export interface BotChatActions {
 }
 
 export interface BotChatTarget { owner: string | null; uri: string; projectId: string; entryId: string; conversationId?: string }
+export interface BotChatRequest { action: string; id?: string; requestId?: string; pinned?: boolean }
 
-/** One independent CLI page per visible Bot. A view ID must never double as another window's writer. */
+/** Keep the webview in its original DOM parent: moving an iframe reloads its document. */
 export class BotChatFrame extends Disposable {
+	readonly request = generateUuid();
+	private readonly visibility = this._register(new Emitter<boolean>());
+	private readonly surface = document.createElement('div');
+	private readonly deadline: RunOnceScheduler;
 	private readonly webview: IWebviewElement;
 	private flushRequest?: { id: string; done(value: boolean): void };
 	private ready = false;
 	get connected(): boolean { return this.ready; }
 
-	constructor(actions: BotChatActions, surface: HTMLElement, title: string, target: BotChatTarget, selected: (id: string) => void, error: (reason: string) => void) {
+	constructor(actions: BotChatActions, body: HTMLElement, title: string, target: BotChatTarget, selected: (id: string) => void, error: (reason: string) => void) {
 		super();
 		const viewType = 'studio.launchpadBotChat';
-		const request = generateUuid();
+		this.surface.className = 'lp-chat-surface';
+		body.prepend(this.surface);
 		const source = new CancellationTokenSource();
 		this._register(toDisposable(() => source.dispose(true)));
 		const webview = this.webview = this._register(actions.webviews.createWebviewElement({ providedViewType: viewType, title, options: {}, contentOptions: {}, extension: undefined }));
-		webview.setContextKeyService(this._register(actions.keys.createScoped(surface)));
-		webview.state = JSON.stringify({ ...target, request });
+		webview.setContextKeyService(this._register(actions.keys.createScoped(this.surface)));
+		webview.state = JSON.stringify({ ...target, request: this.request });
 		const fail = (reason: string) => { if (!this._store.isDisposed) { error(reason); } };
-		const deadline = this._register(new RunOnceScheduler(() => fail('timeout'), 60000));
-		this._register(CommandsRegistry.registerCommand('studio.internalBotChatFailed', (_accessor, id: string, reason: string) => {
-			if (id === request) { fail(reason); }
-		}));
+		this.deadline = this._register(new RunOnceScheduler(() => fail('timeout'), 60000));
 		this._register(webview.onFatalError(() => fail('failed')));
 		this._register(webview.onMessage(({ message }) => {
 			if (message?.type !== 'workflow-bot-chat' || typeof message.id !== 'string' || !isUUID(message.id)) { return; }
 			if (!this.ready && target.conversationId && message.id !== target.conversationId) { return; }
-			deadline.cancel();
+			this.deadline.cancel();
 			this.ready = true;
 			if (this.flushRequest && this.flushRequest.id === message.flushed) { this.flushRequest.done(true); }
 			selected(message.id);
 		}));
-		webview.mountTo(surface, mainWindow);
-		deadline.schedule();
-		void actions.views.resolve(viewType, { title, webview, onDidChangeVisibility: Event.None, onDispose: webview.onDidDispose,
-			dispose: () => fail('closed'), show: preserveFocus => { if (!preserveFocus && !this._store.isDisposed) { webview.focus(); } },
+		webview.mountTo(this.surface, mainWindow);
+		this.deadline.schedule();
+		void actions.views.resolve(viewType, { title, webview, onDidChangeVisibility: this.visibility.event, onDispose: webview.onDidDispose,
+			dispose: () => fail('closed'), show: preserveFocus => { if (!preserveFocus && !this.surface.inert && !this._store.isDisposed) { webview.focus(); } },
 		}, source.token).catch(() => fail('failed'));
 	}
 
-	post(botChat: { action: string; id?: string; requestId?: string; pinned?: boolean }): void {
+	setVisible(visible: boolean): void {
+		if (this.surface.inert === !visible) { return; }
+		this.surface.inert = !visible;
+		this.visibility.fire(visible);
+		// Background frames can have their first paint throttled by Chromium.
+		if (!this.ready) {
+			if (visible) { this.deadline.schedule(); } else { this.deadline.cancel(); }
+		}
+	}
+
+	post(botChat: BotChatRequest): void {
 		void this.webview.postMessage({ type: 'workflow-host', botChat });
 	}
 
-	flush(): Promise<boolean> {
+	flush(background = false): Promise<boolean> {
 		if (!this.ready) { return Promise.resolve(true); }
 		this.flushRequest?.done(false);
 		return new Promise(resolve => {
 			const id = generateUuid();
-			const timer = mainWindow.setTimeout(() => done(false), 5000);
+			// A parked document can finish saving after a long upload or submission.
+			const timer = background ? undefined : mainWindow.setTimeout(() => done(false), 5000);
 			const done = (value: boolean) => {
 				mainWindow.clearTimeout(timer);
 				this.flushRequest = undefined;
@@ -85,5 +98,6 @@ export class BotChatFrame extends Disposable {
 	override dispose(): void {
 		this.flushRequest?.done(false);
 		super.dispose();
+		this.surface.remove();
 	}
 }

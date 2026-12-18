@@ -57,7 +57,7 @@ import { ITelemetryService } from '../../platform/telemetry/common/telemetry.js'
 import { IAuxiliaryWindowService } from '../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import { CodeWindow, mainWindow } from '../../base/browser/window.js';
 import { localize } from '../../nls.js';
-import { shouldRecoverStudioIdeVisibility, studioModeState } from './parts/studioMode.js';
+import { shouldRecoverStudioIdeVisibility, studioModeState, studioSteamWorkspaceState } from './parts/studioMode.js';
 import { isStudioSidebarTab } from '../common/studioSidebar.js';
 
 //#region Layout Implementation
@@ -2971,7 +2971,9 @@ export abstract class Layout extends Disposable implements IWorkbenchLayoutServi
 
 		// If auxiliary bar becomes visible, show last active pane composite or default pane composite
 		else if (!hidden && !this.paneCompositeService.getActivePaneComposite(ViewContainerLocation.AuxiliaryBar)) {
-			let viewletToOpen: string | undefined = this.paneCompositeService.getLastActivePaneCompositeId(ViewContainerLocation.AuxiliaryBar);
+			// Reopening an empty Steam bar must not recreate the tool that was just closed.
+			let viewletToOpen: string | undefined = studioModeState.steam && !studioSteamWorkspaceState.tabs.length
+				? 'studio-steam-tools' : this.paneCompositeService.getLastActivePaneCompositeId(ViewContainerLocation.AuxiliaryBar);
 
 			// verify that the viewlet we try to open has views before we default to it
 			// otherwise fall back to any view that has views still refs #111463

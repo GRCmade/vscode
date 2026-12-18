@@ -22,6 +22,7 @@
 .lp-chat-row small,.lp-chat-row time { color: var(--lp-muted); font-size: 11px; }
 .lp-chat-row .lp-chat-text { display: grid; gap: 2px; min-width: 0; flex: 1; }
 .lp-chat-row .lp-chat-text > *,.lp-chat-title { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.lp-chat-text .lp-chat-path { direction: rtl; unicode-bidi: plaintext; text-align: left; }
 .lp-chat-text strong { font-weight: 550; }
 .lp-chat-row img,.lp-chat-context img { width: 19px; height: 19px; border-radius: 4px; flex: none; }
 .lp-chat-group .lp-chat-link { margin-inline-start: 26px; }

@@ -23,7 +23,7 @@ export interface BotChatActions {
 	workspace(project: LaunchpadProject, entryId?: string, conversationId?: string): void;
 }
 
-export interface BotChatTarget { owner: string | null; uri: string; projectId: string; entryId: string; conversationId?: string; create?: boolean }
+export interface BotChatTarget { owner: string | null; uri: string; projectId: string; entryId: string; conversationId?: string }
 
 /** One independent CLI page per visible Bot. A view ID must never double as another window's writer. */
 export class BotChatFrame extends Disposable {
@@ -62,8 +62,8 @@ export class BotChatFrame extends Disposable {
 		}, source.token).catch(() => fail('failed'));
 	}
 
-	post(action: string, id?: string, requestId?: string, text?: string): void {
-		void this.webview.postMessage({ type: 'workflow-host', botChat: { action, id, requestId, text } });
+	post(action: string, id?: string, requestId?: string): void {
+		void this.webview.postMessage({ type: 'workflow-host', botChat: { action, id, requestId } });
 	}
 
 	flush(): Promise<boolean> {

@@ -2098,7 +2098,16 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 	// Dock the native strips of a horizontal row. Use the actual sash positions so
 	// resizing or swapping columns never moves a tab into the neighbouring group.
 	private layoutStudioStrip(): void {
-		if (this.groupsView !== this.editorPartsView.mainPart || !this.tabsAndActionsContainer) { return; }
+		if (!this.tabsAndActionsContainer) { return; }
+		const { wrapTabs, pinnedTabsOnSeparateRow } = this.groupsView.partOptions;
+		const singleRow = !wrapTabs && !pinnedTabsOnSeparateRow;
+		if (this.groupsView !== this.editorPartsView.mainPart) {
+			// Steam shares the single-row paint, never the IDE's fixed title-bar position.
+			if (this.parent.closest('.studio-steam-editors')) {
+				this.tabsAndActionsContainer.classList.toggle('studio-instance-title-tabs', singleRow);
+			}
+			return;
+		}
 		if (!this.studioStrip) {
 			this.studioStrip = this.parent.closest('.monaco-workbench')?.querySelector<HTMLElement>('.studio-editor-strip-slot') ?? undefined;
 			if (!this.studioStrip) { return; }
@@ -2106,14 +2115,13 @@ export class MultiEditorTabsControl extends EditorTabsControl {
 			this._register(toDisposable(() => observer.disconnect()));
 			observer.observe(this.studioStrip);
 		}
-		const { wrapTabs, pinnedTabsOnSeparateRow } = this.groupsView.partOptions;
 		const bounds = this.studioStrip.getBoundingClientRect();
 		// The free title bar extends across the auxiliary bar and any side panel.
 		// Intersect it with each actual group, including the last (or only) one.
 		const columns = this.groupsView.groups.map(group => ({ group, rect: group.element.getBoundingClientRect() }))
 			.filter(column => column.rect.width && column.rect.height).sort((a, b) => a.rect.left - b.rect.left);
 		const index = columns.findIndex(column => column.group === this.groupView);
-		const docked = !wrapTabs && !pinnedTabsOnSeparateRow && bounds.height >= this.tabHeight && index >= 0 &&
+		const docked = singleRow && bounds.height >= this.tabHeight && index >= 0 &&
 			columns.every(({ rect }) => Math.abs(rect.top - columns[0].rect.top) < 1 && Math.min(rect.right, bounds.right) - Math.max(rect.left, bounds.left) >= 164);
 		this.tabsAndActionsContainer.classList.toggle('studio-title-tabs', docked);
 		this.tabsAndActionsContainer.classList.toggle('studio-column-divider', docked && index > 0);

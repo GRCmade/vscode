@@ -168,7 +168,7 @@ export class StudioSteamWorkspace extends Disposable {
 		const key = `workbench.parts.studioSteamEditors${id === 'editor' ? '' : `.${id}`}`;
 		const part = this.partLifetime.add(this.groups.createEmbeddedEditorPart(host, key, studioModeState.state.labels[id] ?? studioModeState.state.labels.workspace ?? 'Tool Workspace'));
 		this.parts.set(id, { part, host });
-		this.partLifetime.add(part.enforcePartOptions({ showTabs: 'multiple', tabHeight: 'compact', enablePreview: true, closeEmptyGroups: true, editorActionsLocation: 'default' }));
+		this.partLifetime.add(part.enforcePartOptions({ showTabs: 'multiple', enablePreview: true, closeEmptyGroups: true, editorActionsLocation: 'default' }));
 		const registerGroup = (group: IEditorGroup) => {
 			group.scopedContextKeyService.createKey('studio.steamTool', studioSteamToolDefinitions.some(tool => tool.id === id) ? id : '');
 			let opening: { editor: EditorInput; revision: number } | undefined;

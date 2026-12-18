@@ -47,7 +47,6 @@ export function botEntries(project: LaunchpadProject) {
 
 export class LaunchpadBotChats extends Disposable {
 	readonly element = element('div', 'lp-chats');
-	private readonly rail = element('aside', 'lp-chat-rail');
 	private readonly search = element('input', 'lp-query');
 	private readonly tree = element('div', 'lp-chat-tree lp-index lp-scroll');
 	private readonly surface = element('div', 'lp-chat-surface');
@@ -60,7 +59,6 @@ export class LaunchpadBotChats extends Disposable {
 	private linked = new Set<string>();
 	private readonly projects = new Map<string, LaunchpadProject>();
 	private readonly filterButton: HTMLButtonElement;
-	readonly toggleList: HTMLButtonElement;
 	private readonly workspace: HTMLButtonElement;
 	private groups: Group[] = [];
 	private blocked: Catalogue['blocked'] = [];
@@ -80,7 +78,8 @@ export class LaunchpadBotChats extends Disposable {
 	constructor(private readonly t: LaunchpadLabel, private readonly commands: ICommandService, private readonly picker: LaunchpadPicker,
 		private readonly actions: BotChatActions, private readonly notifications: INotificationService, private readonly library: () => void) {
 		super();
-		const tools = element('div', 'lp-chat-actions');
+		const rail = element('aside', 'lp-rail lp-chat-rail');
+		const tools = element('div', 'lp-rail-heading lp-chat-actions');
 		this.workspace = this.tool(t('Open workspace', '打开工作区'), 'open-in-window', () => {
 			const target = this.selected;
 			const project = target && this.projects.get(target.uri);
@@ -91,7 +90,7 @@ export class LaunchpadBotChats extends Disposable {
 		this.workspace.hidden = true;
 		tools.append(element('h2', '', t('Bots', 'Bot')), this.workspace);
 		const search = element('div', 'lp-search-field');
-		this.search.type = 'search'; this.search.placeholder = t('Search Bots or conversations', '搜索 Bot 或对话');
+		this.search.type = 'search'; this.search.placeholder = t('Search Bots or chats', '搜索 Bot 或对话');
 		this.search.setAttribute('aria-label', this.search.placeholder);
 		this.search.addEventListener('input', () => { this.filteredExpansion.clear(); this.render(); });
 		this.filterButton = this.tool(t('Filter conversations', '筛选对话'), 'filter', () => {
@@ -100,37 +99,17 @@ export class LaunchpadBotChats extends Disposable {
 				this.filter = value; this.filteredExpansion.clear(); this.filterButton.setAttribute('aria-pressed', String(value !== 'all')); this.render();
 			} })), this.filterButton);
 		});
-		search.append(this.search, this.filterButton);
-		this.rail.append(tools, search, this.tree);
-		const divider = element('div', 'lp-chat-divider');
-		divider.tabIndex = 0; divider.role = 'separator'; divider.setAttribute('aria-orientation', 'vertical');
-		divider.setAttribute('aria-label', t('Conversation list width', '对话列表宽度'));
-		const resize = (width: number) => {
-			const value = Math.min(460, Math.max(210, Math.round(width)));
-			this.element.style.setProperty('--chat-width', `${value}px`); divider.setAttribute('aria-valuenow', String(value));
-		};
-		divider.setAttribute('aria-valuemin', '210'); divider.setAttribute('aria-valuemax', '460'); resize(270);
-		divider.addEventListener('pointerdown', e => { divider.setPointerCapture(e.pointerId); });
-		divider.addEventListener('pointermove', e => { if (divider.hasPointerCapture(e.pointerId)) { resize(e.clientX - this.element.getBoundingClientRect().left); } });
-		divider.addEventListener('keydown', e => {
-			if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); resize(this.rail.offsetWidth + (e.key === 'ArrowLeft' ? -12 : 12)); }
-		});
-		this.toggleList = this.tool(t('Toggle conversations', '切换对话列表'), 'layout-sidebar-left', () => this.setCollapsed(!this.rail.hidden));
-		this.setCollapsed(false);
-		this.rail.id = 'lp-chat-rail'; this.toggleList.setAttribute('aria-controls', this.rail.id);
+		this.filterButton.classList.add('lp-quick-filter');
+		search.append(icon('search'), this.search, this.filterButton);
+		rail.append(tools, search, this.tree);
 		const body = element('div', 'lp-chat-body');
 		body.append(this.surface, this.placeholder);
-		this.element.append(this.rail, divider, body);
+		this.element.append(rail, body);
 		this.empty();
 	}
 
 	private tool(label: string, glyph: string, run: () => void) {
 		const b = button('', glyph, run, 'lp-tool'); b.title = label; b.setAttribute('aria-label', label); return b;
-	}
-	private setCollapsed(collapsed: boolean): void {
-		this.rail.hidden = collapsed;
-		this.element.classList.toggle('lp-chat-collapsed', collapsed);
-		this.toggleList.setAttribute('aria-expanded', String(!collapsed));
 	}
 
 	update(state: LaunchpadState, visible: boolean): void {
@@ -139,7 +118,7 @@ export class LaunchpadBotChats extends Disposable {
 			this.owner = owner; this.version++; this.navigation++; this.frame.clear(); this.selected = this.pending = undefined;
 			this.groups = []; this.blocked = []; this.loaded = false; this.projects.clear(); this.linked.clear(); this.limits.clear();
 			this.expansion.clear(); this.filteredExpansion.clear(); this.search.value = ''; this.filter = 'all'; this.filterButton.removeAttribute('aria-pressed');
-			this.lastResult = this.fingerprint = ''; this.setCollapsed(false); this.render(); this.empty();
+			this.lastResult = this.fingerprint = ''; this.render(); this.empty();
 		}
 		const before = this.visible;
 		this.visible = visible && !state.libraryLoading && !state.libraryPreview;
@@ -441,7 +420,6 @@ export class LaunchpadBotChats extends Disposable {
 		if (group.unavailable) { void this.refresh(); return; }
 		if (this.frame.value && this.selected?.key === group.key && this.selected.uri === uri) {
 			this.navigation++; this.revealSelection();
-			if (this.element.clientWidth <= 700) { this.setCollapsed(true); }
 			return;
 		}
 		void this.open(group, uri, latestChat([group], uri)?.chat);
@@ -453,7 +431,6 @@ export class LaunchpadBotChats extends Disposable {
 		const t = this.t;
 		const previous = this.frame.value;
 		if (chat) { this.limits.set(group.key, Math.max(this.limits.get(group.key) ?? 10, group.sessions.indexOf(chat) + 1)); }
-		if (this.element.clientWidth <= 700) { this.setCollapsed(true); }
 		if (previous?.connected && this.selected?.key === group.key && this.selected.uri === uri) {
 			if (chat && (action || chat.id !== this.selected.id)) { previous.post(action ?? 'open', chat.id); }
 			this.render(); return;

@@ -2,14 +2,7 @@
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
-.studio-launchpad .lp-tabs { overflow-x: auto; scrollbar-width: none; }
-.lp-chats { display: grid; grid-template-columns: min(var(--chat-width), 42%) 1px minmax(0, 1fr); min-height: 0; user-select: text; }
-.lp-chat-rail { display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; padding: 16px 12px 0; background: var(--lp-side); }
-.lp-chat-rail .lp-search-field { padding-inline-end: 4px; }
-.lp-chat-rail [aria-pressed=true] { color: var(--lp-accent); }
-.lp-chat-actions { display: flex; gap: 4px; align-items: center; min-height: 28px; }
-.lp-chat-actions h2 { flex: 1; }
-.lp-chat-tree { flex: 1; min-height: 0; margin: 0 -8px; padding: 0 4px 20px; }
+.lp-chat-rail .lp-query { text-overflow: ellipsis; }
 .lp-chat-tree p { color: var(--lp-muted); text-align: center; }
 .lp-chat-history { display: grid; gap: 2px; min-width: 0; margin: 3px 0 6px 18px; padding-inline-start: 4px; border-inline-start: 1px solid var(--lp-line); }
 .lp-index-children .lp-chat-history { margin-inline-start: 14px; }
@@ -30,9 +23,6 @@
 .studio-launchpad .lp-chat-row button :is(.lp-chat-running,.lp-chat-background) { color: var(--vscode-charts-green); }
 .studio-launchpad .lp-chat-row button .lp-chat-waiting { color: var(--vscode-editorWarning-foreground); }
 .studio-launchpad .lp-chat-row button .lp-chat-failed { color: var(--vscode-errorForeground); }
-.lp-chat-divider { position: relative; background: var(--lp-line); cursor: col-resize; touch-action: none; z-index: 1; }
-.lp-chat-divider::after { content: ''; position: absolute; inset: 0 -3px; }
-.lp-chat-divider:is(:hover,:focus-visible,:active)::after { background: var(--vscode-sash-hoverBorder,var(--lp-accent)); }
 .lp-chat-body { display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); min-height: 0; min-width: 0; }
 .lp-chat-surface,.lp-chat-placeholder { grid-area: 1 / 1; position: relative; min-width: 0; min-height: 0; }
 .lp-chat-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; gap: 16px; background: var(--lp-bg); text-align: center; }
@@ -40,12 +30,8 @@
 .lp-chat-choices { width: min(420px, 100%); min-height: 0; max-height: min(60%, 420px); text-align: start; }
 .studio-launchpad .lp-chat-choices .lp-index-row { flex: none; height: 38px; }
 .lp-chat-choices .lp-purpose { max-width: 60%; }
-.lp-chat-collapsed { grid-template-columns: minmax(0,1fr); }
-.lp-chat-collapsed :is(.lp-chat-rail,.lp-chat-divider) { display: none; }
 @media (max-width: 700px) {
-	.lp-chats:not(.lp-chat-collapsed) { grid-template-columns: minmax(0,1fr); }
-	.lp-chats:not(.lp-chat-collapsed) :is(.lp-chat-body,.lp-chat-divider) { display: none; }
-	.lp-chat-row > .lp-tool { opacity: 1; }
+	.studio-launchpad .lp-chat-row > .lp-tool { opacity: 1; }
 }
 @media (prefers-reduced-motion: no-preference) {
 	.monaco-workbench:not(.monaco-reduce-motion) .lp-chat-running.codicon { animation: codicon-spin 1.5s linear infinite; }

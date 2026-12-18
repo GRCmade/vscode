@@ -287,7 +287,8 @@ export class BrowserHostService extends Disposable implements IHostService {
 
 			// Workspace
 			else if (isWorkspaceToOpen(openable)) {
-				this.doOpen({ workspaceUri: openable.workspaceUri }, { reuse: this.shouldReuse(options, false /* no file */), payload });
+				const studioProjectEntry = this.environmentService.options?.studioWeb && toOpen.length === 1 ? options?.studioProjectEntry : undefined;
+				this.doOpen({ workspaceUri: openable.workspaceUri }, { reuse: this.shouldReuse(options, false /* no file */), payload, studioProjectEntry });
 			}
 
 			// File (handled later in bulk)

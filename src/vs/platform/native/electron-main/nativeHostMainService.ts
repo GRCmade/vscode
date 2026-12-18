@@ -369,10 +369,15 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
 		this.windowsMainService.getWindows().find(candidate => candidate.isStudioLaunchpad && candidate.isReady)?.send('vscode:studioProjectWindowsChanged');
 	}
 
-	async focusStudioProjectWindow(windowId: number | undefined, uri: URI, owner: string | undefined, preferredWindowId?: number): Promise<boolean> {
+	async focusStudioProjectWindow(windowId: number | undefined, uri: URI, owner: string | undefined, preferredWindowId?: number, chat?: { entryId?: string; conversationId: string }): Promise<boolean> {
 		if (windowId === undefined || !this.windowsMainService.getWindowById(windowId)?.isStudioLaunchpad) { return false; }
 		const window = findStudioProjectWindow(this.windowsMainService.getWindows(), this.studioWorkspaceOwners, uri, owner, preferredWindowId);
 		if (!window) { return false; }
+		if (chat) {
+			const entry = studioEntryForOpenables([uri.path.endsWith('.code-workspace') ? { workspaceUri: uri } : { folderUri: uri }], { studioProjectEntry: chat });
+			if (!entry?.conversationId) { return false; }
+			window.sendWhenReady('vscode:runAction', CancellationToken.None, { id: 'studio.internalRevealBotChat', from: 'mouse', args: [entry] });
+		}
 		window.focus({ mode: FocusMode.Force });
 		return true;
 	}

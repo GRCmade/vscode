@@ -499,7 +499,7 @@ class WorkspaceProvider implements IWorkspaceProvider {
 	}
 
 	async open(workspace: IWorkspace, options?: IWorkspaceOpenOptions): Promise<boolean> {
-		const projectEntry = this.config.studioWeb && workspace && isFolderToOpen(workspace) ? options?.studioProjectEntry : undefined;
+		const projectEntry = this.config.studioWeb && workspace && (isFolderToOpen(workspace) || isWorkspaceToOpen(workspace) && options?.studioProjectEntry?.conversationId) ? options?.studioProjectEntry : undefined;
 		const reuse = options?.reuse && !this.studioLaunchpad && !projectEntry;
 		if (reuse && !options?.payload && this.isSame(this.workspace, workspace)) {
 			return true; // return early if workspace and environment is not changing and we are reusing window
@@ -515,7 +515,7 @@ class WorkspaceProvider implements IWorkspaceProvider {
 				if (!tab) { return false; }
 				try {
 					const href = new URL(targetHref).href;
-					writeStudioWebProjectEntry(tab.sessionStorage, href, projectEntry.entryId);
+					writeStudioWebProjectEntry(tab.sessionStorage, href, projectEntry.entryId, projectEntry.conversationId);
 					tab.location.replace(href);
 					return true;
 				} catch {
@@ -644,7 +644,7 @@ function readCookie(name: string): string | undefined {
 	// Create workbench
 	const workspaceProvider = WorkspaceProvider.create(config);
 	const workspace = workspaceProvider.workspace;
-	const folder = config.studioWeb && workspace && isFolderToOpen(workspace) ? workspace.folderUri : undefined;
+	const folder = config.studioWeb && workspace ? isFolderToOpen(workspace) ? workspace.folderUri : isWorkspaceToOpen(workspace) ? workspace.workspaceUri : undefined : undefined;
 	const studioProjectEntry = folder?.scheme === Schemas.vscodeRemote && folder.authority === config.remoteAuthority
 		? readStudioWebProjectEntry(mainWindow, mainWindow.location.href, folder.with({ scheme: Schemas.file, authority: '' }).toString()) : undefined;
 	create(mainWindow.document.body, {

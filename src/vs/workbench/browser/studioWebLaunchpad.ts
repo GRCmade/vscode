@@ -14,6 +14,8 @@ import { Disposable, MutableDisposable, toDisposable } from '../../base/common/l
 import { Schemas } from '../../base/common/network.js';
 import { basenameOrAuthority } from '../../base/common/resources.js';
 import { URI } from '../../base/common/uri.js';
+import { isUUID } from '../../base/common/uuid.js';
+import { IWorkspaceContextService } from '../../platform/workspace/common/workspace.js';
 import { getNLSLanguage } from '../../nls.js';
 import { IClipboardService } from '../../platform/clipboard/common/clipboardService.js';
 import { CommandsRegistry, ICommandService } from '../../platform/commands/common/commands.js';
@@ -56,8 +58,27 @@ type LibraryExtras = { projects: LaunchpadProject[]; hiddenUris: string[] };
 
 export class StudioWebLaunchpadNavigation extends Disposable {
 
-	constructor(@IStatusbarService statusbar: IStatusbarService, @INotificationService notifications: INotificationService) {
+	constructor(@IStatusbarService statusbar: IStatusbarService, @INotificationService notifications: INotificationService,
+		@IWorkspaceContextService workspace: IWorkspaceContextService, @IStudioStartService start: IStudioStartService, @ICommandService commands: ICommandService) {
 		super();
+		// Only the same-origin launchpad that opened this tab may reuse it. Check
+		// both the live account and the current root, including after a reload.
+		try {
+			const opener: Window | null = mainWindow.opener;
+			if (opener?.document.querySelector('.studio-web-launchpad-window')) {
+				this._register(addDisposableListener(opener, 'studio-reveal-bot-chat', (event: Event) => {
+					const target = (event as CustomEvent).detail;
+					const current = workspace.getWorkspace();
+					const uri = current.configuration ?? (current.folders.length === 1 ? current.folders[0].uri : undefined);
+					if (event.defaultPrevented || !uri || uri.scheme !== Schemas.vscodeRemote || uri.toString() !== target?.uri
+						|| !start.state || !isStudioProjectScopeReady(start.state, target.owner, true) || typeof target.conversationId !== 'string' || !isUUID(target.conversationId)) { return; }
+					event.preventDefault();
+					mainWindow.focus();
+					void commands.executeCommand('studio.internalRevealBotChat', { uri: uri.with({ scheme: Schemas.file, authority: '' }).toString(),
+						entryId: target.entryId, conversationId: target.conversationId }).catch(error => notifications.error(error));
+				}));
+			}
+		} catch { /* A cross-origin opener cannot be a Studio launchpad. */ }
 		const title = studioLabel('Studio Launchpad', 'Studio 启动台');
 		this._register(CommandsRegistry.registerCommand('studio.showLaunchpad', () => {
 			try {
@@ -140,6 +161,8 @@ export class StudioWebLaunchpad extends Disposable {
 			open: () => run(this.pickAndOpen('folder')),
 			workspace: () => run(this.pickAndOpen('workspace')),
 			create: () => run(commands.executeCommand('studio.createProject')),
+			botChats: { webviews, views: webviewViews, keys: contextKeys, localUri: p => this.localUri(URI.parse(p.uri))?.toString(),
+				workspace: (project, entryId, conversationId) => run(this.openChatWorkspace(project, entryId, conversationId)) },
 			controlTransfer: (id, scope, action, source) => run(commands.executeCommand(source === 'server' ? 'studio.internalControlSourceDownload' : 'studio.internalControlProjectTransfer', id, scope, action)),
 			importLink: () => run(commands.executeCommand('studio.importProjectFromLink')),
 			importProjects: () => run(this.importFolders()),
@@ -590,7 +613,17 @@ export class StudioWebLaunchpad extends Disposable {
 		return uri && this.localUri(uri) && !uri.query && !uri.fragment ? uri : undefined;
 	}
 
-	private async openProject(project: LaunchpadProject, entry?: { entryId?: string }): Promise<void> {
+	private async openChatWorkspace(project: LaunchpadProject, entryId?: string, conversationId?: string): Promise<void> {
+		const scope = this.projectScope();
+		if (!scope.current()) { return; }
+		if (conversationId && !mainWindow.dispatchEvent(new CustomEvent('studio-reveal-bot-chat', { cancelable: true,
+			detail: { owner: scope.owner, uri: project.uri, entryId, conversationId } }))) { return; }
+		if (project.managed && conversationId) {
+			await this.runFolderBotAction(project, 'open-folder-bot', conversationId);
+		} else { await this.openProject(project, { entryId, conversationId }); }
+	}
+
+	private async openProject(project: LaunchpadProject, entry?: { entryId?: string; conversationId?: string }): Promise<void> {
 		if (project.managed) { await this.runFolderBotAction(project, 'open-folder-bot'); return; }
 		const scope = this.projectScope();
 		const uri = URI.parse(project.uri);
@@ -645,7 +678,7 @@ export class StudioWebLaunchpad extends Disposable {
 		if (!owner && current()) { await this.workspaces.removeRecentlyOpened([URI.parse(project.uri)]); }
 	}
 
-	private async runFolderBotAction(project: LaunchpadProject, action: string): Promise<void> {
+	private async runFolderBotAction(project: LaunchpadProject, action: string, conversationId?: string): Promise<void> {
 		const scope = this.projectScope();
 		const current = () => scope.current() && !!this.start.state?.platform;
 		const uri = this.localUri(URI.parse(project.uri));
@@ -655,7 +688,8 @@ export class StudioWebLaunchpad extends Disposable {
 			if (!result?.workspace || !current()) { return; }
 			const workspace = this.hostUri(URI.parse(result.workspace));
 			if (workspace && !workspace.query && !workspace.fragment && workspace.path.endsWith('.code-workspace')) {
-				await this.host.openWorkspaceInNewTab({ workspaceUri: workspace }, current);
+				if (conversationId) { await this.host.openWindow([{ workspaceUri: workspace }], { forceNewWindow: true, studioProjectEntry: { conversationId } }); }
+				else { await this.host.openWorkspaceInNewTab({ workspaceUri: workspace }, current); }
 			}
 		} catch (error) { if (current()) { this.notifications.error(error); } }
 	}

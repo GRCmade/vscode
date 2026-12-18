@@ -177,6 +177,8 @@ export class StudioLaunchpad extends Disposable {
 			open: () => run(dialogs.pickFolderAndOpen({ forceNewWindow: true })),
 			workspace: () => run(dialogs.pickWorkspaceAndOpen({ forceNewWindow: true })),
 			create: () => run(commands.executeCommand('studio.createProject')),
+			botChats: { webviews, views: webviewViews, keys: contextKeys, localUri: p => p.uri.startsWith('file:') ? p.uri : undefined,
+				workspace: (project, entryId, conversationId) => run(this.openChatWorkspace(project, entryId, conversationId)) },
 			controlTransfer: (id, scope, action, source) => run(commands.executeCommand(source === 'server' ? 'studio.internalControlSourceDownload' : 'studio.internalControlProjectTransfer', id, scope, action)),
 			importLink: () => run(commands.executeCommand('studio.importProjectFromLink')),
 			importProjects: () => run(this.pickProjectsToImport()),
@@ -660,6 +662,14 @@ export class StudioLaunchpad extends Disposable {
 		return true;
 	}
 
+	private async openChatWorkspace(project: LaunchpadProject, entryId?: string, conversationId?: string): Promise<void> {
+		if (!this.projectScopeReady()) { return; }
+		const owner = this.account?.workspaceOwner;
+		const current = () => !this._store.isDisposed && this.projectScopeReady() && owner === this.account?.workspaceOwner;
+		if (await this.native.focusStudioProjectWindow(URI.parse(project.uri), owner, project.windowId, conversationId ? { entryId, conversationId } : undefined) || !current()) { return; }
+		await this.openProject(project, entryId, conversationId, current);
+	}
+
 	private async switchToProjectWindow(project: LaunchpadProject): Promise<void> {
 		if (!this.projectScopeReady()) { return; }
 		if (!await this.native.focusStudioProjectWindow(URI.parse(project.uri), this.account?.workspaceOwner, project.windowId) && !this._store.isDisposed) {
@@ -671,12 +681,12 @@ export class StudioLaunchpad extends Disposable {
 		if (!current() || !this.projectScopeReady()) { return; }
 		const owner = this.account?.workspaceOwner;
 		if (project.builtin) {
-			await this.openBuiltinProject(project, entryId, current);
+			await this.openBuiltinProject(project, entryId, current, conversationId);
 			return;
 		}
 		if (project.managed) {
 			const result = await this.commands.executeCommand<{ workspace?: string } | undefined>('studio.runFolderBotAction', project.uri, 'open-folder-bot', owner);
-			if (current() && result?.workspace && owner === this.account?.workspaceOwner && this.projectScopeReady()) { await this.openManagedWorkspace(result.workspace, undefined, current); }
+			if (current() && result?.workspace && owner === this.account?.workspaceOwner && this.projectScopeReady()) { await this.openManagedWorkspace(result.workspace, conversationId, current); }
 			return;
 		}
 		const uri = URI.parse(project.uri);
@@ -705,7 +715,7 @@ export class StudioLaunchpad extends Disposable {
 		});
 	}
 
-	private async openBuiltinProject(project: LaunchpadProject, entryId?: string, current = () => true): Promise<void> {
+	private async openBuiltinProject(project: LaunchpadProject, entryId?: string, current = () => true, conversationId?: string): Promise<void> {
 		if (this.openingBuiltins.has(project.uri)) { return; }
 		this.openingBuiltins.add(project.uri);
 		const owner = this.account?.workspaceOwner;
@@ -718,7 +728,7 @@ export class StudioLaunchpad extends Disposable {
 			if (!release) { throw new Error(this.language.startsWith('zh') ? '内置项目的发行文件不可用，请重新构建或修复 Studio。' : 'The built-in project release is unavailable. Rebuild or repair Studio.'); }
 			if (entryId === undefined && await this.native.focusStudioProjectWindow(uri, owner)) { return; }
 			if (!current() || this._store.isDisposed || owner !== this.account?.workspaceOwner || !this.projectScopeReady()) { return; }
-			await this.native.openWindow([{ folderUri: uri }], { forceNewWindow: true, noRecentEntry: true, studioProjectEntry: { entryId } });
+			await this.native.openWindow([{ folderUri: uri }], { forceNewWindow: true, noRecentEntry: true, studioProjectEntry: { entryId, conversationId } });
 		} finally { this.openingBuiltins.delete(project.uri); }
 	}
 

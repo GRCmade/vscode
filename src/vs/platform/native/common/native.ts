@@ -349,7 +349,7 @@ export interface ICommonNativeHostService {
 	openStudioLaunchpadInbox(): Promise<boolean>;
 	openStudioLaunchpadStore(): Promise<boolean>;
 	setStudioWorkspaceOwner(owner: string | null | undefined): Promise<void>;
-	focusStudioProjectWindow(uri: URI, owner: string | undefined, preferredWindowId?: number): Promise<boolean>;
+	focusStudioProjectWindow(uri: URI, owner: string | undefined, preferredWindowId?: number, chat?: { entryId?: string; conversationId: string }): Promise<boolean>;
 	notifyStudioSocialChanged(): Promise<void>;
 
 	openAgentsWindow(options?: IOpenAgentsWindowOptions): Promise<void>;

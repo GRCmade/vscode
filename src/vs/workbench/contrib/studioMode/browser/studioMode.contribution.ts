@@ -166,6 +166,12 @@ export class StudioModeContribution extends Disposable {
 		this._register(CommandsRegistry.registerCommand('studio.internalEnterIdeMode', () => this.request(false)));
 		this._register(CommandsRegistry.registerCommand('studio.internalEnterSteamMode', () => this.request(true)));
 		this._register(CommandsRegistry.registerCommand('studio.internalLaunchProjectEntry', (_accessor, entry: IStudioProjectEntry) => launchEntry(entry)));
+		this._register(CommandsRegistry.registerCommand('studio.internalRevealBotChat', (_accessor, entry: IStudioProjectEntry) => {
+			if (!entry?.conversationId) { return; }
+			if (studioModeState.state.releaseOnly) { return launchEntry(entry); }
+			if (this.steam && studioModeState.state.kind === 'project' && !entry.uri.endsWith('.code-workspace')) { return this.request(true, entry); }
+			return this.commands.executeCommand('studio.internalRunProjectEntry', entry);
+		}));
 		this._register(CommandsRegistry.registerCommand('studio.internalOpenSteamTools', () => this.sequencer.queue(() => this.openTools())));
 		this._register(CommandsRegistry.registerCommand('studio.internalOpenSteamTool', (_accessor, id: string) => this.openTool(id)));
 		this._register(CommandsRegistry.registerCommand('studio.internalToggleSteamFiles', () => this.workspace.toggleFiles()));

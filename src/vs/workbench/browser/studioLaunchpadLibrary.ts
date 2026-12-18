@@ -48,6 +48,7 @@ export interface LibraryActions {
 	project(p: LaunchpadProject, entryId?: string): void;
 	openPreview?(p: LaunchpadProject, scopeKey?: string): Promise<void>;
 	runProject?(p: LaunchpadProject, entryId?: string): void;
+	openChat?(p: LaunchpadProject, origin: HTMLElement): void;
 	canMountBotManagement?(kind: Exclude<ProjectBotAction, 'credentials'>, project: LaunchpadProject): boolean;
 	mountBotManagement?(kind: Exclude<ProjectBotAction, 'credentials'>, project: LaunchpadProject, entryId: string | undefined, modal: LibraryBotModal): void;
 	openBotCredentials?(p: LaunchpadProject, entryId: string | undefined, modal: LibraryBotModal): void;
@@ -873,7 +874,10 @@ export class LaunchpadLibrary extends Disposable {
 				}
 			}
 			const usage = this.projectUsage(selected);
-			const detail = projectDetails(selected, t, { actions: [primary, more], secondaryActions, usage: usage?.element,
+			const chat = button(t('Open chat', '打开对话'), 'comment-discussion', () => this.actions.openChat?.(selected, chat), 'studio-project-action lp-outline');
+			chat.dataset.key = 'chat:' + selected.uri;
+			const canChat = this.actions.openChat && !selected.remote && !selected.missing && (entryBots.some(e => e.available !== false) || selected.projectType === 'bot' && !selected.entries?.length);
+			const detail = projectDetails(selected, t, { actions: canChat ? [primary, chat, more] : [primary, more], secondaryActions, usage: usage?.element,
 				runtimeDependencies: this.projectRuntimeDependencies(selected), versionAction: this.projectStoreUpdate(selected),
 				openEntry: canRun ? runProject : undefined });
 			// Before inspection, a runnable project can look like a plain folder. Even empty folders get artwork after inspection.

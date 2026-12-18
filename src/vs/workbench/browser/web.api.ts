@@ -420,7 +420,7 @@ export type IWorkspace = IWorkspaceToOpen | IFolderToOpen | undefined;
 export interface IWorkspaceOpenOptions {
 	readonly reuse?: boolean;
 	readonly payload?: object;
-	readonly studioProjectEntry?: Pick<IStudioProjectEntry, 'entryId'>;
+	readonly studioProjectEntry?: Pick<IStudioProjectEntry, 'entryId' | 'conversationId'>;
 }
 
 export interface IWorkspaceProvider {

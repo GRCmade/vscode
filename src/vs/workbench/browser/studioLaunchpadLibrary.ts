@@ -49,8 +49,7 @@ export interface LibraryActions {
 	openInNewWindow?(p: LaunchpadProject): void;
 	openPreview?(p: LaunchpadProject, scopeKey?: string): Promise<void>;
 	runProject?(p: LaunchpadProject, entryId?: string): void;
-	openChat?(p: LaunchpadProject, origin: HTMLElement): void;
-	chatLabel?(p: LaunchpadProject): string | undefined;
+	workbenchActions?(p: LaunchpadProject): { id: string; label: string; glyph: string; open(origin: HTMLElement): void }[];
 	canMountBotManagement?(kind: Exclude<ProjectBotAction, 'credentials'>, project: LaunchpadProject): boolean;
 	mountBotManagement?(kind: Exclude<ProjectBotAction, 'credentials'>, project: LaunchpadProject, entryId: string | undefined, modal: LibraryBotModal): void;
 	openBotCredentials?(p: LaunchpadProject, entryId: string | undefined, modal: LibraryBotModal): void;
@@ -336,8 +335,7 @@ export class LaunchpadLibrary extends Disposable {
 		if (this.actions.openInNewWindow && p.windowId !== undefined && !p.remote && !p.missing) {
 			items.push(action('openInNewWindow', t('Open in new window', '在新窗口中打开'), () => this.actions.openInNewWindow?.(p)));
 		}
-		const chatLabel = this.actions.chatLabel?.(p);
-		if (chatLabel) { items.push(action('chat', chatLabel, () => this.actions.openChat?.(p, origin))); }
+		for (const item of this.actions.workbenchActions?.(p) ?? []) { items.push(action(item.id, item.label, () => item.open(origin))); }
 		if (!p.builtin && !p.remote && this.actions.setPinned) {
 			const pinned = !!p.pinnedAt;
 			items.push(action(pinned ? 'unpin' : 'pin', this.pinLabel(p), () => this.actions.setPinned!(p, !pinned)));
@@ -891,11 +889,12 @@ export class LaunchpadLibrary extends Disposable {
 				}
 			}
 			const usage = this.projectUsage(selected);
-			const chatLabel = this.actions.chatLabel?.(selected);
-			const chat = button(chatLabel ?? '', 'comment-discussion', () => this.actions.openChat?.(selected, chat), 'studio-project-action lp-outline');
-			chat.dataset.key = 'chat:' + selected.uri;
-			const canChat = this.actions.openChat && chatLabel && !this.preview;
-			const detail = projectDetails(selected, t, { actions: canChat ? [primary, chat, more] : [primary, more], secondaryActions, usage: usage?.element,
+			const workbenches = this.preview ? [] : (this.actions.workbenchActions?.(selected) ?? []).map(item => {
+				const open = button(item.label, item.glyph, () => item.open(open), 'studio-project-action lp-outline');
+				open.dataset.key = `${item.id}:${selected.uri}`;
+				return open;
+			});
+			const detail = projectDetails(selected, t, { actions: [primary, ...workbenches, more], secondaryActions, usage: usage?.element,
 				runtimeDependencies: this.projectRuntimeDependencies(selected), versionAction: this.projectStoreUpdate(selected),
 				openEntry: canRun ? runProject : undefined });
 			// Before inspection, a runnable project can look like a plain folder. Even empty folders get artwork after inspection.

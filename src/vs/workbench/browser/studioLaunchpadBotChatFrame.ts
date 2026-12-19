@@ -27,8 +27,9 @@ export interface BotChatActions {
 	workspace(project: LaunchpadProject, entryId?: string, conversationId?: string): void;
 }
 
+export type WorkbenchKind = 'bot' | 'workflow';
 export interface BotChatTarget { owner: string | null; uri: string; projectId: string; entryId: string; conversationId?: string }
-export interface BotChatRequest { action: string; id?: string; requestId?: string; pinned?: boolean }
+export interface BotChatRequest { action: string; id?: string; requestId?: string; pinned?: boolean; title?: string }
 
 /** Keep the webview in its original DOM parent: moving an iframe reloads its document. */
 export class BotChatFrame extends Disposable {
@@ -39,13 +40,14 @@ export class BotChatFrame extends Disposable {
 	private readonly webview: IWebviewElement;
 	private flushRequest?: { id: string; done(value: boolean): void };
 	private ready = false;
+	private busy = false;
 	private tools?: BotChatTools;
 	get connected(): boolean { return this.ready; }
-	get dirty(): boolean { return this.tools?.dirty ?? false; }
+	get dirty(): boolean { return this.busy || !!this.tools?.dirty; }
 
-	constructor(actions: BotChatActions, body: HTMLElement, title: string, target: BotChatTarget, selected: (id: string) => void, error: (reason: string) => void) {
+	constructor(private readonly kind: WorkbenchKind, actions: BotChatActions, body: HTMLElement, title: string, target: BotChatTarget, selected: (id?: string) => void, error: (reason: string) => void) {
 		super();
-		const viewType = 'studio.launchpadBotChat';
+		const viewType = kind === 'workflow' ? 'studio.launchpadWorkflow' : 'studio.launchpadBotChat';
 		this.surface.className = 'lp-chat-surface';
 		body.prepend(this.surface);
 		const source = new CancellationTokenSource();
@@ -57,8 +59,14 @@ export class BotChatFrame extends Disposable {
 		this.deadline = this._register(new RunOnceScheduler(() => fail('timeout'), 60000));
 		this._register(webview.onFatalError(() => fail('failed')));
 		this._register(webview.onMessage(({ message }) => {
-			if (message?.type !== 'workflow-bot-chat' || typeof message.id !== 'string' || !isUUID(message.id)) { return; }
-			if (!this.ready && target.conversationId && message.id !== target.conversationId) { return; }
+			if (kind === 'workflow') {
+				// A fresh Workflow opens its parameter form without creating a run.
+				if (message?.type !== 'workflow-workbench' || message.id !== undefined && (typeof message.id !== 'string' || !isUUID(message.id))) { return; }
+				this.busy = message.busy === true;
+			} else {
+				if (message?.type !== 'workflow-bot-chat' || typeof message.id !== 'string' || !isUUID(message.id)) { return; }
+				if (!this.ready && target.conversationId && message.id !== target.conversationId) { return; }
+			}
 			this.deadline.cancel();
 			this.ready = true;
 			if (this.flushRequest && this.flushRequest.id === message.flushed) { this.flushRequest.done(true); }
@@ -89,7 +97,7 @@ export class BotChatFrame extends Disposable {
 	}
 
 	post(botChat: BotChatRequest): void {
-		void this.webview.postMessage({ type: 'workflow-host', botChat });
+		void this.webview.postMessage(this.kind === 'workflow' ? { type: 'workflow-host', workflowRun: botChat } : { type: 'workflow-host', botChat });
 	}
 
 	flush(background = false): Promise<boolean> {

@@ -70,11 +70,11 @@ export class BotChatFrame extends Disposable {
 			} else if (kind === 'workflow') {
 				// A fresh Workflow opens its parameter form without creating a run.
 				if (message?.type !== 'workflow-workbench' || message.id !== undefined && (typeof message.id !== 'string' || !isUUID(message.id))) { return; }
-				this.busy = message.busy === true;
 			} else {
 				if (message?.type !== 'workflow-bot-chat' || typeof message.id !== 'string' || !isUUID(message.id)) { return; }
 				if (!this.ready && target.conversationId && message.id !== target.conversationId) { return; }
 			}
+			this.busy = kind !== 'kanban' && message.busy === true;
 			this.deadline.cancel();
 			this.ready = true;
 			if (this.flushRequest && this.flushRequest.id === message.flushed) { this.flushRequest.done(true); }

@@ -27,7 +27,12 @@ export interface BotChatActions {
 	workspace(project: LaunchpadProject, entryId?: string, conversationId?: string): void;
 }
 
-export type WorkbenchKind = 'bot' | 'workflow';
+export const entryWorkbenches = {
+	bot: { tab: 'chats', name: 'Bot', glyph: 'comment-discussion', view: 'studio.launchpadBotChat', list: 'studio.internalListBotChats', failed: 'studio.internalBotChatFailed', preview: 'studio.internalBotChatPreview' },
+	workflow: { tab: 'workflows', name: 'Workflow', glyph: 'type-hierarchy', view: 'studio.launchpadWorkflow', list: 'studio.internalListWorkflowRuns', failed: 'studio.internalWorkflowFailed', preview: 'studio.internalWorkflowPreview' },
+	kanban: { tab: 'kanban', name: 'Kanban', glyph: 'layout', view: 'studio.launchpadKanban', list: 'studio.internalListKanbanBoards', failed: 'studio.internalKanbanFailed', preview: 'studio.internalKanbanPreview' },
+} as const;
+export type WorkbenchKind = keyof typeof entryWorkbenches;
 export interface BotChatTarget { owner: string | null; uri: string; projectId: string; entryId: string; conversationId?: string }
 export interface BotChatRequest { action: string; id?: string; requestId?: string; pinned?: boolean; title?: string }
 
@@ -47,7 +52,7 @@ export class BotChatFrame extends Disposable {
 
 	constructor(private readonly kind: WorkbenchKind, actions: BotChatActions, body: HTMLElement, title: string, target: BotChatTarget, selected: (id?: string) => void, error: (reason: string) => void) {
 		super();
-		const viewType = kind === 'workflow' ? 'studio.launchpadWorkflow' : 'studio.launchpadBotChat';
+		const viewType = entryWorkbenches[kind].view;
 		this.surface.className = 'lp-chat-surface';
 		body.prepend(this.surface);
 		const source = new CancellationTokenSource();
@@ -59,7 +64,10 @@ export class BotChatFrame extends Disposable {
 		this.deadline = this._register(new RunOnceScheduler(() => fail('timeout'), 60000));
 		this._register(webview.onFatalError(() => fail('failed')));
 		this._register(webview.onMessage(({ message }) => {
-			if (kind === 'workflow') {
+			if (kind === 'kanban') {
+				// Kanban is a project page, not a history client. The host frame reports its own load.
+				if (message?.type !== 'workflow-frame-ready' || this.ready) { return; }
+			} else if (kind === 'workflow') {
 				// A fresh Workflow opens its parameter form without creating a run.
 				if (message?.type !== 'workflow-workbench' || message.id !== undefined && (typeof message.id !== 'string' || !isUUID(message.id))) { return; }
 				this.busy = message.busy === true;
@@ -70,7 +78,7 @@ export class BotChatFrame extends Disposable {
 			this.deadline.cancel();
 			this.ready = true;
 			if (this.flushRequest && this.flushRequest.id === message.flushed) { this.flushRequest.done(true); }
-			selected(message.id);
+			selected(kind === 'kanban' ? undefined : message.id);
 		}));
 		webview.mountTo(this.surface, mainWindow);
 		this.deadline.schedule();
@@ -97,11 +105,12 @@ export class BotChatFrame extends Disposable {
 	}
 
 	post(botChat: BotChatRequest): void {
+		if (this.kind === 'kanban') { return; }
 		void this.webview.postMessage(this.kind === 'workflow' ? { type: 'workflow-host', workflowRun: botChat } : { type: 'workflow-host', botChat });
 	}
 
 	flush(background = false): Promise<boolean> {
-		if (!this.ready) { return Promise.resolve(true); }
+		if (!this.ready || this.kind === 'kanban') { return Promise.resolve(true); }
 		this.flushRequest?.done(false);
 		return new Promise(resolve => {
 			const id = generateUuid();

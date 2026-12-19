@@ -50,7 +50,7 @@ interface LaunchpadActions extends LibraryActions, StoreActions {
 	profile?: ProfileActions & { readNotice(id: string): void };
 	resource(id: 'docs' | 'github' | 'server'): void;
 }
-type Tab = 'store' | 'library' | 'community' | 'profile' | 'chats' | 'workflows';
+type Tab = 'store' | 'library' | 'community' | 'profile' | LaunchpadEntryWorkbench['config']['tab'];
 
 export class StudioLaunchpadView extends Disposable {
 	readonly element = element('div', 'studio-launchpad');
@@ -70,8 +70,7 @@ export class StudioLaunchpadView extends Disposable {
 	private readonly store: LaunchpadStore;
 	private readonly storePage = element('div', 'lp-store-page');
 	private readonly library: LaunchpadLibrary;
-	private readonly chats?: LaunchpadEntryWorkbench;
-	private readonly workflows?: LaunchpadEntryWorkbench;
+	private readonly workbenches: LaunchpadEntryWorkbench[] = [];
 	private readonly profile?: LaunchpadProfile;
 	private readonly t: LaunchpadLabel;
 	private active: Tab = 'library';
@@ -108,8 +107,7 @@ export class StudioLaunchpadView extends Disposable {
 		this.commandCenter.setAttribute('aria-haspopup', 'listbox');
 		this.commandCenter.setAttribute('aria-expanded', 'false');
 		this.search = this._register(new LaunchpadSearch(t, quickInput, this.commandCenter, commands => commands
-			? [...this.fileOptions(), ...(this.active === 'chats' && this.chats ? [{ label: t('Add Bot', '添加 Bot'), glyph: 'add', run: () => this.chats?.showAdd() }] : []),
-				...(this.active === 'workflows' && this.workflows ? [{ label: t('Add Workflow', '添加 Workflow'), glyph: 'add', run: () => this.workflows?.showAdd() }] : []),
+			? [...this.fileOptions(), ...this.workbenches.filter(w => w.config.tab === this.active).map(w => ({ label: w.labels.add, glyph: 'add', run: () => w.showAdd() })),
 				...(this.state?.platform && this.profile ? [{ label: t('View recent chats', '查看最近会话'), glyph: 'comment', run: () => this.showSocial('activity') }] : [])]
 			: [...(this.state?.recent ?? []), ...this.remoteProjects].map(p => ({ id: p.uri, label: p.name, glyph: glyph(p), avatarUrl: projectAvatarSource(p.avatarUrl, p.projectType),
 				description: p.path, run: () => this.select('library', p.uri) }))));
@@ -133,13 +131,23 @@ export class StudioLaunchpadView extends Disposable {
 		const navigation = element('div', 'lp-navigation'); this.tabs.setAttribute('role', 'tablist'); this.tabs.setAttribute('aria-label', t('Launchpad navigation', '启动台导航'));
 		let storeTab: HTMLButtonElement | undefined;
 		if (actions.botChats) {
-			this.chats = this._register(new LaunchpadEntryWorkbench('bot', t, commands, this.picker, this.search, actions.contextMenu, actions.botChats, notifications));
-			this.workflows = this._register(new LaunchpadEntryWorkbench('workflow', t, commands, this.picker, this.search, actions.contextMenu, actions.botChats, notifications));
+			for (const kind of ['bot', 'workflow', 'kanban'] as const) {
+				this.workbenches.push(this._register(new LaunchpadEntryWorkbench(kind, t, commands, this.picker, this.search, actions.contextMenu, actions.botChats, notifications)));
+			}
 		}
-		for (const [id, name] of [['store', t('Store', '商店')], ['library', t('Library', '仓库')], ['community', t('Community', '社区')], ['profile', t('My Studio', '我的')], ['chats', t('Bot Workbench', 'Bot 工作台')], ['workflows', t('Workflow Workbench', 'Workflow 工作台')]] as const) {
-			if (id === 'chats' && !this.chats || id === 'workflows' && !this.workflows) { continue; }
+		for (const [id, name, compact] of [
+			['store', t('Store', '商店'), { glyph: 'extensions' }], ['library', t('Library', '仓库'), { glyph: 'library' }],
+			['community', t('Community', '社区'), { glyph: 'organization' }], ['profile', t('My Studio', '我的'), { glyph: 'account' }],
+			...this.workbenches.map(w => [w.config.tab, w.labels.title, { short: w.config.name }] as const),
+		] as const) {
 			if (id === 'profile' && !actions.profile) { continue; }
 			const b = button(name, '', () => this.select(id)); b.id = `lp-tab-${id}`; b.dataset.tab = id; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', `lp-page-${id}`); this.tabs.append(b);
+			b.title = name; b.ariaLabel = name;
+			if ('short' in compact) {
+				b.replaceChildren(compact.short, element('span', 'lp-workbench-suffix', name.slice(compact.short.length)));
+			} else if (this.workbenches.length) {
+				b.replaceChildren(icon(compact.glyph), element('span', 'lp-tab-caption', name));
+			}
 			if (id === 'store') { storeTab = b; }
 		}
 		this.tabs.addEventListener('keydown', e => {
@@ -150,27 +158,23 @@ export class StudioLaunchpadView extends Disposable {
 		navigation.append(this.tabs);
 		this.library = this._register(new LaunchpadLibrary(t, {
 			...actions,
-			workbenchActions: project => [this.chats, this.workflows].flatMap(workbench => {
-				if (!workbench) { return []; }
+			workbenchActions: project => this.workbenches.flatMap(workbench => {
 				const entries = workbenchEntries(project, workbench.kind);
 				if (!entries.length) { return []; }
-				const workflow = workbench.kind === 'workflow';
-				const action = (joined: boolean) => workflow
-					? joined ? t('Open workflow', '打开 Workflow') : t('Add to Workflow Workbench', '加入 Workflow 工作台')
-					: joined ? t('Open chat', '打开对话') : t('Add to Bot Workbench', '加入 Bot 工作台');
+				const { labels, config } = workbench;
+				const action = (joined: boolean) => joined ? labels.open : labels.join;
 				const label = entries.length === 1 ? action(workbench.isJoined(project, entries[0].entryId))
-					: workflow ? t('Workflow Workbench…', 'Workflow 工作台…') : t('Bot Workbench…', 'Bot 工作台…');
-				const glyph = workflow ? 'type-hierarchy' : 'comment-discussion';
+					: labels.title + '…';
+				const glyph = config.glyph;
 				const owner = this.state?.account?.workspaceOwner;
 				const show = (entryId?: string) => {
 					if (owner !== this.state?.account?.workspaceOwner || this.state?.libraryPreview || this.state?.libraryLoading) { return; }
-					this.select(workflow ? 'workflows' : 'chats'); workbench.joinAndReveal(project, entryId);
+					this.select(config.tab); workbench.joinAndReveal(project, entryId);
 				};
-				return [{ id: workflow ? 'workflow' : 'chat', label, glyph, open: (origin: HTMLElement) => {
+				return [{ id: workbench.kind === 'bot' ? 'chat' : workbench.kind, label, glyph, open: (origin: HTMLElement) => {
 					if (entries.length === 1) { show(entries[0].entryId); return; }
 					this.search.show(false, {
-						origin, placeholder: workflow ? t('Choose a workflow', '选择 Workflow') : t('Choose a Bot', '选择 Bot'),
-						empty: workflow ? t('No available workflows', '暂无可用的 Workflow') : t('No available Bots', '暂无可用的 Bot'),
+						origin, placeholder: labels.choose, empty: labels.empty,
 						options: () => entries.map(entry => {
 							const joined = workbench.isJoined(project, entry.entryId);
 							const name = entries.some(other => other !== entry && other.name === entry.name) ? `${entry.name} (${entry.entryId})` : entry.name;
@@ -207,7 +211,8 @@ export class StudioLaunchpadView extends Disposable {
 		}
 		if (actions.profile) { this.profile = this._register(new LaunchpadProfile(t, actions.profile, actions.profile.readNotice, this.picker)); }
 		const community = element('div', 'lp-community'); community.append(icon('organization'), element('h1', '', t('Community', '社区')), element('p', '', t('Coming soon', '暂未开放')));
-		for (const [id, page] of [['store', this.storePage], ['library', this.library.element], ['community', community], ['profile', this.profile?.element], ['chats', this.chats?.element], ['workflows', this.workflows?.element]] as const) {
+		for (const [id, page] of [['store', this.storePage], ['library', this.library.element], ['community', community], ['profile', this.profile?.element],
+			...this.workbenches.map(w => [w.config.tab, w.element] as const)] as const) {
 			if (!page) { continue; }
 			page.id = `lp-page-${id}`; page.setAttribute('role', 'tabpanel'); page.setAttribute('aria-labelledby', `lp-tab-${id}`); this.panels.append(page);
 		}
@@ -261,8 +266,7 @@ export class StudioLaunchpadView extends Disposable {
 		this.library.setVisible(this.active === 'library' && !this.element.hidden && !this.element.ownerDocument.hidden);
 		if (this.state) {
 			const visible = !this.element.hidden && !this.element.ownerDocument.hidden;
-			this.chats?.update(this.state, visible && this.active === 'chats');
-			this.workflows?.update(this.state, visible && this.active === 'workflows');
+			for (const workbench of this.workbenches) { workbench.update(this.state, visible && this.active === workbench.config.tab); }
 		}
 	}
 	private updateStoreVisibility(): void {
@@ -285,8 +289,10 @@ export class StudioLaunchpadView extends Disposable {
 		this.library.transfers.update(p);
 	}
 	refreshLibraryActivity(): void {
-		if (this.active === 'chats') { void this.chats?.refresh(); }
-		if (this.active === 'workflows') { void this.workflows?.refresh(); }
+		// Boards have no history to poll. Membership and project changes already trigger a refresh.
+		for (const workbench of this.workbenches) {
+			if (workbench.kind !== 'kanban' && this.active === workbench.config.tab) { void workbench.refresh(); }
+		}
 		if (this.active === 'library' && !this.element.hidden && !document.hidden) { void this.library.refreshActivity(); }
 	}
 	refreshSocial(): void { this.profile?.refresh(); }

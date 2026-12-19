@@ -75,12 +75,19 @@ export class LaunchpadPicker {
 }
 
 interface LaunchpadSearchOption extends LaunchpadOption { id?: string; description?: string; avatarUrl?: string }
+interface SearchScope {
+	origin: HTMLElement;
+	placeholder: string;
+	empty: string;
+	options(): LaunchpadSearchOption[];
+}
 type SearchItem = IQuickPickItem & ({ run(): void } | { nextMode: boolean });
 
 /** Reuse the workbench Quick Pick without exposing project-window commands on the launchpad. */
 export class LaunchpadSearch extends Disposable {
 	private readonly session = this._register(new MutableDisposable<{
 		pick: IQuickPick<SearchItem, { useSeparators: true }>;
+		scope?: SearchScope;
 		update(): void;
 		dispose(): void;
 	}>());
@@ -96,13 +103,14 @@ export class LaunchpadSearch extends Disposable {
 	close(): void { this.session.value?.pick.hide(); }
 	update(): void { this.session.value?.update(); }
 
-	show(commands: boolean): void {
+	show(commands: boolean, scope?: SearchScope): void {
 		const open = this.session.value;
-		if (open) {
+		if (open && !open.scope && !scope) {
 			open.pick.value = commands ? '>' : '';
 			this.quickInput.focus();
 			return;
 		}
+		if (open) { this.close(); }
 		const t = this.t;
 		const disposables = new DisposableStore();
 		const pick = disposables.add(this.quickInput.createQuickPick<SearchItem>({ useSeparators: true }));
@@ -112,26 +120,26 @@ export class LaunchpadSearch extends Disposable {
 		pick.valueSelection = [pick.value.length, pick.value.length];
 		pick.filterValue = value => {
 			const query = value.trimStart();
-			return query.startsWith('>') ? query.slice(1).trimStart() : query;
+			return !scope && query.startsWith('>') ? query.slice(1).trimStart() : query;
 		};
 		let hasQuery = false;
 		const update = () => {
-			const options = this.options(commands);
+			const options = scope ? scope.options() : this.options(commands);
 			const items: QuickPickInput<SearchItem>[] = [];
-			if (!commands && !hasQuery) {
+			if (!scope && !commands && !hasQuery) {
 				items.push({ label: t('Show and Run Commands', '显示并运行命令'), description: '>', iconClass: 'codicon codicon-terminal', nextMode: true });
 			}
-			if (options.length && !hasQuery) {
+			if (!scope && options.length && !hasQuery) {
 				items.push({ type: 'separator', label: commands ? t('Commands', '命令') : t('Recently opened projects', '最近打开的项目') });
 			}
 			items.push(...options.map(({ id, label, description, glyph, avatarUrl, run }) => ({ id, label, description,
 				iconClass: `codicon codicon-${glyph}`, iconPath: avatarUrl ? { dark: URI.parse(avatarUrl) } : undefined, run })));
-			if (commands && !hasQuery) {
+			if (!scope && commands && !hasQuery) {
 				items.push({ type: 'separator' }, { label: t('Search projects', '搜索项目'), iconClass: 'codicon codicon-search', nextMode: false });
 			}
-			const placeholder = commands ? t('Find a command', '查找命令') : t('Search by project name or path', '按名称或路径搜索项目');
+			const placeholder = scope?.placeholder ?? (commands ? t('Find a command', '查找命令') : t('Search by project name or path', '按名称或路径搜索项目'));
 			if (pick.placeholder !== placeholder) { pick.placeholder = placeholder; }
-			const prompt = !commands && !options.length ? t('No open history yet.', '还没有打开记录。') : undefined;
+			const prompt = !commands && !options.length ? scope?.empty ?? t('No open history yet.', '还没有打开记录。') : undefined;
 			if (pick.prompt !== prompt) { pick.prompt = prompt; }
 			// Launchpad refreshes also include unrelated account, window and notification updates.
 			if (!equals(pick.items, items, (a, b) => {
@@ -145,6 +153,7 @@ export class LaunchpadSearch extends Disposable {
 			}
 		};
 		disposables.add(pick.onDidChangeValue(value => {
+			if (scope) { return; }
 			const nextCommands = value.trimStart().startsWith('>');
 			const nextHasQuery = !!pick.filterValue(value).trim();
 			if (commands !== nextCommands || hasQuery !== nextHasQuery) {
@@ -165,9 +174,13 @@ export class LaunchpadSearch extends Disposable {
 			}
 		}));
 		disposables.add(pick.onDidHide(() => this.session.clear()));
-		disposables.add(toDisposable(() => this.origin.setAttribute('aria-expanded', 'false')));
-		this.session.value = { pick, update, dispose: () => disposables.dispose() };
+		disposables.add(toDisposable(() => {
+			this.origin.setAttribute('aria-expanded', 'false');
+			scope?.origin.setAttribute('aria-expanded', 'false');
+		}));
+		this.session.value = { pick, scope, update, dispose: () => disposables.dispose() };
 		this.origin.setAttribute('aria-expanded', 'true');
+		scope?.origin.setAttribute('aria-expanded', 'true');
 		update();
 		pick.show();
 	}

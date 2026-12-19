@@ -17,7 +17,8 @@ import { edition, LaunchpadProject, projectMark } from './studioLaunchpadCards.j
 import { LaunchpadLibrary } from './studioLaunchpadLibrary.js';
 import { compareLibraryRows, displayVersion, libraryGroups, libraryVariants, type LibraryGroup, type LibraryVariant } from './studioLaunchpadVariants.js';
 import { projectPurpose } from './studioProjectDetailsView.js';
-import { button, element, icon, LaunchpadLabel, LaunchpadPicker } from './studioLaunchpadPicker.js';
+import { button, element, icon, LaunchpadLabel, LaunchpadPicker, type LaunchpadSearch } from './studioLaunchpadPicker.js';
+import { projectAvatarSource } from './studioProjectDetails.js';
 import type { LaunchpadState } from './studioLaunchpadView.js';
 
 interface Chat {
@@ -90,7 +91,7 @@ export class LaunchpadBotChats extends Disposable {
 	private pending?: { uri: string; entryId?: string };
 	private lastResult = '';
 
-	constructor(private readonly t: LaunchpadLabel, private readonly commands: ICommandService, private readonly picker: LaunchpadPicker, private readonly contextMenu: IContextMenuService,
+	constructor(private readonly t: LaunchpadLabel, private readonly commands: ICommandService, private readonly picker: LaunchpadPicker, private readonly commandCenter: LaunchpadSearch, private readonly contextMenu: IContextMenuService,
 		private readonly actions: BotChatActions, private readonly notifications: INotificationService) {
 		super();
 		const rail = element('aside', 'lp-rail lp-chat-rail');
@@ -103,7 +104,11 @@ export class LaunchpadBotChats extends Disposable {
 		});
 		this.workspace.classList.add('lp-chat-workspace');
 		this.workspace.hidden = true;
-		tools.append(element('h2', '', t('Bots', 'Bot')), this.workspace);
+		this.addBot = this.tool(t('Add Bot', '添加 Bot'), 'add', () => this.showAddBot());
+		this.addBot.classList.add('lp-chat-add');
+		this.addBot.setAttribute('aria-haspopup', 'listbox');
+		this.addBot.setAttribute('aria-expanded', 'false');
+		tools.append(element('h2', '', t('Bots', 'Bot')), this.workspace, this.addBot);
 		const search = element('div', 'lp-search-field');
 		this.search.type = 'search'; this.search.placeholder = t('Search Bots or chats', '搜索 Bot 或对话');
 		this.search.setAttribute('aria-label', this.search.placeholder);
@@ -116,15 +121,7 @@ export class LaunchpadBotChats extends Disposable {
 		});
 		this.filterButton.classList.add('lp-quick-filter');
 		search.append(icon('search'), this.search, this.filterButton);
-		const addLabel = t('Add Bot', '添加 Bot');
-		this.addBot = button(addLabel, 'add', () => {
-			const choices = this.botChoices(true);
-			this.picker.choices(addLabel, [], this.addBot, choices);
-			choices.querySelector('input')?.focus();
-		}, 'lp-chat-add');
-		this.addBot.setAttribute('aria-haspopup', 'dialog');
-		this.addBot.hidden = true;
-		rail.append(tools, search, this.tree, this.addBot);
+		rail.append(tools, search, this.tree);
 		this.body.append(this.placeholder);
 		const area = element('div', 'lp-chat-area');
 		area.append(this.body);
@@ -159,7 +156,7 @@ export class LaunchpadBotChats extends Disposable {
 			this.joined = read(this.storageKey);
 			this.excludedBuiltins = read(this.storageKey + '.excludedBuiltins');
 		}
-		if (this.addBot.getAttribute('aria-expanded') === 'true' && (!visible || owner !== this.owner || state.libraryPreview || state.libraryLoading)) { this.picker.close(); }
+		if (this.addBot.getAttribute('aria-expanded') === 'true' && (!visible || owner !== this.owner || state.libraryPreview || state.libraryLoading)) { this.commandCenter.close(); }
 		if (owner !== this.owner || state.libraryPreview || state.libraryLoading) {
 			this.owner = owner; this.version++; this.navigation++; this.frames.clearAndDisposeAll(); this.selected = this.pending = undefined;
 			this.groups = []; this.blocked = []; this.loaded = false; this.projects.clear(); this.linked.clear(); this.expandedHistory = false;
@@ -271,11 +268,37 @@ export class LaunchpadBotChats extends Disposable {
 		const t = this.t;
 		this.placeholder.hidden = false;
 		if (!this.loaded) { this.placeholder.replaceChildren(); return; }
-		this.placeholder.replaceChildren(element('h2', '', t('Choose a Bot', '选择 Bot')), this.botChoices(false));
+		this.placeholder.replaceChildren(element('h2', '', t('Choose a Bot', '选择 Bot')), this.botChoices());
 	}
 
 	/** Candidates come from project metadata only. History is requested after joining. */
-	private botChoices(addOnly: boolean): HTMLElement {
+	private candidates() {
+		return [...this.projects.values()].flatMap(project => botEntries(project).flatMap(entry => {
+			if (this.isJoined(project, entry.entryId)) { return []; }
+			const duplicate = project.entries?.some(e => e.type === 'bot' && e.entryId !== entry.entryId && e.name === entry.name);
+			const name = !project.managed && entry.name && entry.name !== project.name ? `${project.name} · ${entry.name}` : project.name;
+			return [{ ...project, name: duplicate ? `${name} · ${entry.entryId}` : name, entryId: entry.entryId,
+				avatarUrl: project.entries?.find(e => e.entryId === entry.entryId)?.avatarUrl ?? project.avatarUrl }];
+		}));
+	}
+
+	showAddBot(): void {
+		if (!this.visible || this._store.isDisposed) { return; }
+		const membership = this.joined, t = this.t;
+		this.commandCenter.show(false, {
+			origin: this.addBot,
+			placeholder: t('Add Bot: search by name or path', '添加 Bot：按名称或路径搜索'),
+			empty: t('No Bots available to add', '暂无可加入的 Bot'),
+			options: () => this.candidates().map(project => ({
+				id: membershipKey(project.uri, project, project.entryId), label: project.name,
+				description: [project.builtin ? t('Built-in', '内置项目') : edition(project, t), displayVersion(project.version), project.path].filter(Boolean).join(' · '),
+				glyph: 'comment-discussion', avatarUrl: projectAvatarSource(project.avatarUrl, 'bot'),
+				run: () => { if (this.joined === membership && !this.isJoined(project, project.entryId)) { this.joinAndReveal(project, project.entryId); } },
+			})),
+		});
+	}
+
+	private botChoices(): HTMLElement {
 		const t = this.t, membership = this.joined;
 		const choices = element('div', 'lp-chat-choices');
 		const field = element('div', 'lp-search-field');
@@ -284,13 +307,7 @@ export class LaunchpadBotChats extends Disposable {
 		field.append(icon('search'), search);
 		const list = element('div', 'lp-chat-options lp-index lp-scroll');
 		const joined = this.copies().filter(copy => !copy.group.unavailable);
-		const candidates = [...this.projects.values()].flatMap(project => botEntries(project).flatMap(entry => {
-			if (this.isJoined(project, entry.entryId)) { return []; }
-			const duplicate = project.entries?.some(e => e.type === 'bot' && e.entryId !== entry.entryId && e.name === entry.name);
-			const name = !project.managed && entry.name && entry.name !== project.name ? `${project.name} · ${entry.name}` : project.name;
-			return [{ ...project, name: duplicate ? `${name} · ${entry.entryId}` : name, entryId: entry.entryId,
-				avatarUrl: project.entries?.find(e => e.entryId === entry.entryId)?.avatarUrl ?? project.avatarUrl }];
-		}));
+		const candidates = this.candidates();
 		const variants = libraryVariants([...joined, ...candidates], t);
 		const render = () => {
 			const query = search.value.trim().toLocaleLowerCase();
@@ -301,11 +318,10 @@ export class LaunchpadBotChats extends Disposable {
 					const location = variants.get(project.uri)?.location;
 					const detail = project.builtin ? t('Built-in', '内置项目') : project.managed ? project.path : [edition(project, t), displayVersion(project.version), location].filter(Boolean).join(' · ');
 					if (![project.name, project.path, detail].join(' ').toLocaleLowerCase().includes(query)) { continue; }
-					if (first && !addOnly) { list.append(element('small', 'lp-chat-option-heading', label)); }
+					if (first) { list.append(element('small', 'lp-chat-option-heading', label)); }
 					first = false;
 					const row = button('', '', () => {
 						if (this.joined !== membership || !this.visible || !row.isConnected) { return; }
-						if (addOnly) { this.picker.close(); }
 						select(project);
 					}, 'lp-index-row');
 					const caption = element('span', 'lp-chat-option-caption');
@@ -315,17 +331,12 @@ export class LaunchpadBotChats extends Disposable {
 					list.append(row);
 				}
 			};
-			if (!addOnly) { section(t('Added', '已加入'), joined, false, copy => this.selectBot(copy.group, copy.hostUri)); }
+			section(t('Added', '已加入'), joined, false, copy => this.selectBot(copy.group, copy.hostUri));
 			section(t('Available', '可加入'), candidates, true, project => this.joinAndReveal(project, project.entryId));
 			if (!list.childElementCount) { list.append(element('p', 'lp-chat-none', query ? t('No results', '没有匹配的结果') : t('No available Bots', '暂无可用的 Bot'))); }
 		};
 		search.addEventListener('input', render);
-		if (addOnly) {
-			search.addEventListener('keydown', e => {
-				if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); this.picker.close(); }
-			});
-		}
-		if (addOnly || candidates.length + joined.length > 5) { choices.append(field); }
+		if (candidates.length + joined.length > 5) { choices.append(field); }
 		choices.append(list); render();
 		return choices;
 	}
@@ -469,7 +480,6 @@ export class LaunchpadBotChats extends Disposable {
 		const copies = this.copies();
 		const selection = copies.find(p => this.isSelected(p));
 		this.workspace.hidden = !selection;
-		this.addBot.hidden = !selection || ![...this.projects.values()].some(p => botEntries(p).some(entry => !this.isJoined(p, entry.entryId)));
 		const matches = new Map<BotCopy, Chat[]>();
 		for (const copy of copies) {
 			const match = [copy.name, copy.path, copy.group.entryId, edition(copy, t), displayVersion(copy.version)].join(' ').toLocaleLowerCase().includes(query);

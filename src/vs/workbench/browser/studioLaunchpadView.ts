@@ -107,7 +107,8 @@ export class StudioLaunchpadView extends Disposable {
 		this.commandCenter.setAttribute('aria-haspopup', 'listbox');
 		this.commandCenter.setAttribute('aria-expanded', 'false');
 		this.search = this._register(new LaunchpadSearch(t, quickInput, this.commandCenter, commands => commands
-			? [...this.fileOptions(), ...(this.state?.platform && this.profile ? [{ label: t('View recent chats', '查看最近会话'), glyph: 'comment', run: () => this.showSocial('activity') }] : [])]
+			? [...this.fileOptions(), ...(this.active === 'chats' && this.chats ? [{ label: t('Add Bot', '添加 Bot'), glyph: 'add', run: () => this.chats?.showAddBot() }] : []),
+				...(this.state?.platform && this.profile ? [{ label: t('View recent chats', '查看最近会话'), glyph: 'comment', run: () => this.showSocial('activity') }] : [])]
 			: [...(this.state?.recent ?? []), ...this.remoteProjects].map(p => ({ id: p.uri, label: p.name, glyph: glyph(p), avatarUrl: projectAvatarSource(p.avatarUrl, p.projectType),
 				description: p.path, run: () => this.select('library', p.uri) }))));
 		this.bell = tool(t('Studio notifications', 'Studio 通知'), 'bell', () => { this.select('profile'); this.profile?.select('notifications'); });
@@ -129,7 +130,7 @@ export class StudioLaunchpadView extends Disposable {
 		this._register(addDisposableListener(chrome.ownerDocument.fonts, 'loadingdone', () => fitResourceLabels.schedule()));
 		const navigation = element('div', 'lp-navigation'); this.tabs.setAttribute('role', 'tablist'); this.tabs.setAttribute('aria-label', t('Launchpad navigation', '启动台导航'));
 		let storeTab: HTMLButtonElement | undefined;
-		if (actions.botChats) { this.chats = this._register(new LaunchpadBotChats(t, commands, this.picker, actions.contextMenu, actions.botChats, notifications)); }
+		if (actions.botChats) { this.chats = this._register(new LaunchpadBotChats(t, commands, this.picker, this.search, actions.contextMenu, actions.botChats, notifications)); }
 		for (const [id, name] of [['store', t('Store', '商店')], ['library', t('Library', '仓库')], ['community', t('Community', '社区')], ['profile', t('My Studio', '我的')], ['chats', t('Bot chats', 'Bot 对话')]] as const) {
 			if (id === 'chats' && !this.chats) { continue; }
 			if (id === 'profile' && !actions.profile) { continue; }
@@ -158,11 +159,14 @@ export class StudioLaunchpadView extends Disposable {
 					this.select('chats'); this.chats?.joinAndReveal(project, entryId);
 				};
 				if (entries.length > 1) {
-					this.picker.choices(t('Choose a Bot', '选择 Bot'), entries.map(entry => {
-						const joined = !!this.chats?.isJoined(project, entry.entryId);
-						const name = entries.some(other => other !== entry && other.name === entry.name) ? `${entry.name} (${entry.entryId})` : entry.name;
-						return { label: `${name} · ${chatAction(joined)}`, glyph: joined ? 'comment-discussion' : 'add', run: () => show(entry.entryId) };
-					}), origin);
+					this.search.show(false, {
+						origin, placeholder: t('Choose a Bot', '选择 Bot'), empty: t('No available Bots', '暂无可用的 Bot'),
+						options: () => entries.map(entry => {
+							const joined = !!this.chats?.isJoined(project, entry.entryId);
+							const name = entries.some(other => other !== entry && other.name === entry.name) ? `${entry.name} (${entry.entryId})` : entry.name;
+							return { id: entry.entryId, label: name, description: chatAction(joined), glyph: joined ? 'comment-discussion' : 'add', run: () => show(entry.entryId) };
+						}),
+					});
 				} else if (entries.length) { show(entries[0].entryId); }
 			} : undefined,
 			openStore: () => { this.select('store'); storeTab?.focus({ preventScroll: true }); },
@@ -332,7 +336,7 @@ export class StudioLaunchpadView extends Disposable {
 		if (state.libraryLoading || state.libraryPreview) { this.setProjectDropActive(false); }
 		this.consoleButton.hidden = !state.platform;
 		this.accountButton.hidden = !this.profile && !(this.actions.account && state.platform);
-		if (previous?.account?.scopeKey !== state.account?.scopeKey || previous?.account?.signedIn !== state.account?.signedIn) { this.closePicker(); }
+		if (previous?.account?.scopeKey !== state.account?.scopeKey || previous?.account?.workspaceOwner !== state.account?.workspaceOwner || previous?.account?.signedIn !== state.account?.signedIn) { this.closePicker(); }
 		const toolbar = state.toolbar ?? { key: state.account?.scopeKey, avatar: state.account, unread: state.notificationUnread };
 		const initial = Array.from(toolbar.avatar?.name ?? '')[0] ?? '';
 		const src = toolbar.avatar?.avatarUrl;

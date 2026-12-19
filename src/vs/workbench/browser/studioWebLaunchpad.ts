@@ -161,7 +161,7 @@ export class StudioWebLaunchpad extends Disposable {
 			open: () => run(this.pickAndOpen('folder')),
 			workspace: () => run(this.pickAndOpen('workspace')),
 			create: () => run(commands.executeCommand('studio.createProject')),
-			botChats: { webviews, views: webviewViews, keys: contextKeys, localUri: p => this.localUri(URI.parse(p.uri))?.toString(),
+			botChats: { storage, webviews, views: webviewViews, keys: contextKeys, localUri: p => this.localUri(URI.parse(p.uri))?.toString(),
 				workspace: (project, entryId, conversationId) => run(this.openChatWorkspace(project, entryId, conversationId)) },
 			controlTransfer: (id, scope, action, source) => run(commands.executeCommand(source === 'server' ? 'studio.internalControlSourceDownload' : 'studio.internalControlProjectTransfer', id, scope, action)),
 			importLink: () => run(commands.executeCommand('studio.importProjectFromLink')),

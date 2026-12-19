@@ -142,13 +142,27 @@ export class StudioLaunchpadView extends Disposable {
 			e.preventDefault(); const next = buttons[e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : (i + (e.key === 'ArrowLeft' ? -1 : 1) + buttons.length) % buttons.length]; next.focus(); this.select(next.dataset.tab as Tab);
 		});
 		navigation.append(this.tabs);
+		const chatAction = (joined: boolean) => joined ? t('Open chat', '打开对话') : t('Add to Bot chats', '加入 Bot 对话');
 		this.library = this._register(new LaunchpadLibrary(t, {
 			...actions,
+			chatLabel: this.chats ? project => {
+				const entries = botEntries(project);
+				if (!entries.length) { return undefined; }
+				return entries.length === 1 ? chatAction(!!this.chats?.isJoined(project, entries[0].entryId)) : t('Bot chats…', 'Bot 对话…');
+			} : undefined,
 			openChat: this.chats ? (project, origin) => {
 				const entries = botEntries(project);
-				const show = (entryId?: string) => { this.select('chats'); this.chats?.reveal(project, entryId); };
+				const owner = this.state?.account?.workspaceOwner;
+				const show = (entryId?: string) => {
+					if (owner !== this.state?.account?.workspaceOwner || this.state?.libraryPreview || this.state?.libraryLoading) { return; }
+					this.select('chats'); this.chats?.joinAndReveal(project, entryId);
+				};
 				if (entries.length > 1) {
-					this.picker.choices(t('Choose a Bot', '选择 Bot'), entries.map(entry => ({ label: entry.name, glyph: 'comment-discussion', run: () => show(entry.entryId) })), origin);
+					this.picker.choices(t('Choose a Bot', '选择 Bot'), entries.map(entry => {
+						const joined = !!this.chats?.isJoined(project, entry.entryId);
+						const name = entries.some(other => other !== entry && other.name === entry.name) ? `${entry.name} (${entry.entryId})` : entry.name;
+						return { label: `${name} · ${chatAction(joined)}`, glyph: joined ? 'comment-discussion' : 'add', run: () => show(entry.entryId) };
+					}), origin);
 				} else if (entries.length) { show(entries[0].entryId); }
 			} : undefined,
 			openStore: () => { this.select('store'); storeTab?.focus({ preventScroll: true }); },
@@ -331,8 +345,8 @@ export class StudioLaunchpadView extends Disposable {
 		const preview = notice ? `${notice.title}${notice.detail ? `: ${notice.detail}` : ''}` : '';
 		if (this.noticeContent.textContent !== preview) { this.noticeContent.textContent = this.latestNotice.title = preview; }
 		this.bell.classList.toggle('lp-has-unread', toolbar.unread);
-		this.updateLibrary();
 		this.updateLibraryVisibility();
+		this.updateLibrary();
 		this.updateStoreVisibility();
 		this.profile?.update(this.active === 'profile', state.platform, state.account, state.inbox, state.notices, state.notificationUnread, state.dismissedSocialNoticeIds);
 		this.picker.update();

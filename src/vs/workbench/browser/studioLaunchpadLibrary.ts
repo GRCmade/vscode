@@ -50,6 +50,7 @@ export interface LibraryActions {
 	openPreview?(p: LaunchpadProject, scopeKey?: string): Promise<void>;
 	runProject?(p: LaunchpadProject, entryId?: string): void;
 	openChat?(p: LaunchpadProject, origin: HTMLElement): void;
+	chatLabel?(p: LaunchpadProject): string | undefined;
 	canMountBotManagement?(kind: Exclude<ProjectBotAction, 'credentials'>, project: LaunchpadProject): boolean;
 	mountBotManagement?(kind: Exclude<ProjectBotAction, 'credentials'>, project: LaunchpadProject, entryId: string | undefined, modal: LibraryBotModal): void;
 	openBotCredentials?(p: LaunchpadProject, entryId: string | undefined, modal: LibraryBotModal): void;
@@ -335,6 +336,8 @@ export class LaunchpadLibrary extends Disposable {
 		if (this.actions.openInNewWindow && p.windowId !== undefined && !p.remote && !p.missing) {
 			items.push(action('openInNewWindow', t('Open in new window', '在新窗口中打开'), () => this.actions.openInNewWindow?.(p)));
 		}
+		const chatLabel = this.actions.chatLabel?.(p);
+		if (chatLabel) { items.push(action('chat', chatLabel, () => this.actions.openChat?.(p, origin))); }
 		if (!p.builtin && !p.remote && this.actions.setPinned) {
 			const pinned = !!p.pinnedAt;
 			items.push(action(pinned ? 'unpin' : 'pin', this.pinLabel(p), () => this.actions.setPinned!(p, !pinned)));
@@ -888,9 +891,10 @@ export class LaunchpadLibrary extends Disposable {
 				}
 			}
 			const usage = this.projectUsage(selected);
-			const chat = button(t('Open chat', '打开对话'), 'comment-discussion', () => this.actions.openChat?.(selected, chat), 'studio-project-action lp-outline');
+			const chatLabel = this.actions.chatLabel?.(selected);
+			const chat = button(chatLabel ?? '', 'comment-discussion', () => this.actions.openChat?.(selected, chat), 'studio-project-action lp-outline');
 			chat.dataset.key = 'chat:' + selected.uri;
-			const canChat = this.actions.openChat && !selected.remote && !selected.missing && (entryBots.some(e => e.available !== false) || selected.projectType === 'bot' && !selected.entries?.length);
+			const canChat = this.actions.openChat && chatLabel && !this.preview;
 			const detail = projectDetails(selected, t, { actions: canChat ? [primary, chat, more] : [primary, more], secondaryActions, usage: usage?.element,
 				runtimeDependencies: this.projectRuntimeDependencies(selected), versionAction: this.projectStoreUpdate(selected),
 				openEntry: canRun ? runProject : undefined });

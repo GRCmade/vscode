@@ -11,6 +11,7 @@ import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
 import { generateUuid, isUUID } from '../../base/common/uuid.js';
 import type { IContextKeyService } from '../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../platform/instantiation/common/instantiation.js';
+import type { IStorageService } from '../../platform/storage/common/storage.js';
 import type { IWebviewElement, IWebviewService } from '../contrib/webview/browser/webview.js';
 import type { IWebviewViewService } from '../contrib/webviewView/browser/webviewViewService.js';
 import { IEditorGroupsService } from '../services/editor/common/editorGroupsService.js';
@@ -18,6 +19,7 @@ import { BotChatTools, type BotChatPreview } from './studioLaunchpadBotChatTools
 import type { LaunchpadProject } from './studioLaunchpadCards.js';
 
 export interface BotChatActions {
+	storage: IStorageService;
 	webviews: IWebviewService;
 	views: IWebviewViewService;
 	keys: IContextKeyService;

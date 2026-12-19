@@ -109,6 +109,7 @@ export interface IBaseOpenConfiguration {
 export interface IOpenConfiguration extends IBaseOpenConfiguration {
 	readonly cli: NativeParsedArgs;
 	readonly studioProjectEntry?: IStudioProjectEntry;
+	readonly studioNewProjectWindow?: boolean;
 	readonly userEnv?: IProcessEnvironment;
 	readonly urisToOpen?: IWindowOpenable[];
 	readonly waitMarkerFileURI?: URI;

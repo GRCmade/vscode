@@ -83,6 +83,8 @@ export interface IOpenWindowOptions extends IBaseOpenWindowsOptions {
 
 	/** Run the requested entry (or the default if omitted) in the single folder being opened. */
 	readonly studioProjectEntry?: Omit<IStudioProjectEntry, 'uri'>;
+	/** The Launchpad explicitly requested another window for an already open project. */
+	readonly studioNewProjectWindow?: boolean;
 }
 
 export interface IAddRemoveFoldersRequest {

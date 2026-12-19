@@ -72,6 +72,7 @@ import { studioEntryForWorkspace, type IStudioProjectEntry } from '../../window/
 
 interface IOpenBrowserWindowOptions {
 	readonly studioOpenedFromLibrary?: boolean;
+	readonly studioNewProjectWindow?: boolean;
 	readonly studioProjectEntry?: IStudioProjectEntry;
 	readonly studioLaunchpad?: { background: boolean };
 	readonly userEnv?: IProcessEnvironment;
@@ -780,7 +781,7 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 		if (allWorkspacesToOpen.length > 0) {
 
 			// Check for existing instances
-			const windowsOnWorkspace = coalesce(allWorkspacesToOpen.map(workspaceToOpen => findWindowOnWorkspaceOrFolder(this.getWindows(), workspaceToOpen.workspace.configPath)));
+			const windowsOnWorkspace = openConfig.studioNewProjectWindow ? [] : coalesce(allWorkspacesToOpen.map(workspaceToOpen => findWindowOnWorkspaceOrFolder(this.getWindows(), workspaceToOpen.workspace.configPath)));
 			if (windowsOnWorkspace.length > 0) {
 				const windowOnWorkspace = windowsOnWorkspace[0];
 				const filesToOpenInWindow = isEqualAuthority(filesToOpen?.remoteAuthority, windowOnWorkspace.remoteAuthority) ? filesToOpen : undefined;
@@ -812,7 +813,7 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 		if (allFoldersToOpen.length > 0) {
 
 			// Check for existing instances
-			const windowsOnFolderPath = coalesce(allFoldersToOpen.map(folderToOpen => findWindowOnWorkspaceOrFolder(this.getWindows(), folderToOpen.workspace.uri)));
+			const windowsOnFolderPath = openConfig.studioNewProjectWindow ? [] : coalesce(allFoldersToOpen.map(folderToOpen => findWindowOnWorkspaceOrFolder(this.getWindows(), folderToOpen.workspace.uri)));
 			if (windowsOnFolderPath.length > 0) {
 				const windowOnFolderPath = windowsOnFolderPath[0];
 				const filesToOpenInWindow = isEqualAuthority(filesToOpen?.remoteAuthority, windowOnFolderPath.remoteAuthority) ? filesToOpen : undefined;
@@ -987,6 +988,7 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 		return this.openInBrowserWindow({
 			workspace: folderOrWorkspace.workspace,
 			studioOpenedFromLibrary: typeof openConfig.contextWindowId === 'number' && this.getWindowById(openConfig.contextWindowId)?.isStudioLaunchpad,
+			studioNewProjectWindow: openConfig.studioNewProjectWindow,
 			studioProjectEntry: studioEntryForWorkspace(openConfig.studioProjectEntry, folderOrWorkspace.workspace),
 			...folderLocation,
 			userEnv: openConfig.userEnv,
@@ -1886,24 +1888,20 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 		// keep any backups.
 
 		if (!configuration.extensionDevelopmentPath) {
-			if (isWorkspaceIdentifier(configuration.workspace)) {
+			if (!options.studioNewProjectWindow && isWorkspaceIdentifier(configuration.workspace)) {
 				configuration.backupPath = this.backupMainService.registerWorkspaceBackup({
 					workspace: configuration.workspace,
 					remoteAuthority: configuration.remoteAuthority
 				});
-			} else if (isSingleFolderWorkspaceIdentifier(configuration.workspace)) {
+			} else if (!options.studioNewProjectWindow && isSingleFolderWorkspaceIdentifier(configuration.workspace)) {
 				configuration.backupPath = this.backupMainService.registerFolderBackup({
 					folderUri: configuration.workspace.uri,
 					remoteAuthority: configuration.remoteAuthority
 				});
 			} else {
 
-				// Empty windows are special in that they provide no workspace on
-				// their configuration. To properly register them with the backup
-				// service, we either use the provided associated `backupFolder`
-				// in case we restore a previously opened empty window or we have
-				// to generate a new empty window workspace identifier to be used
-				// as `backupFolder`.
+				// Extra Studio windows share a project URI but must not overwrite the original window's
+				// unsaved backups. Use the same independent recovery slots as empty windows.
 
 				configuration.backupPath = this.backupMainService.registerEmptyWindowBackup({
 					backupFolder: options.emptyWindowBackupInfo?.backupFolder ?? createEmptyWorkspaceIdentifier().id,

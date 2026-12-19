@@ -46,6 +46,7 @@ export interface LibraryActions {
 	importProjects(): void;
 	controlTransfer?: ControlTransfer;
 	project(p: LaunchpadProject, entryId?: string): void;
+	openInNewWindow?(p: LaunchpadProject): void;
 	openPreview?(p: LaunchpadProject, scopeKey?: string): Promise<void>;
 	runProject?(p: LaunchpadProject, entryId?: string): void;
 	openChat?(p: LaunchpadProject, origin: HTMLElement): void;
@@ -330,6 +331,9 @@ export class LaunchpadLibrary extends Disposable {
 		if (preview) {
 			this.actions.contextMenu.showContextMenu({ getAnchor: () => point ?? origin, getActions: () => items, autoSelectItem: !point });
 			return;
+		}
+		if (this.actions.openInNewWindow && p.windowId !== undefined && !p.remote && !p.missing) {
+			items.push(action('openInNewWindow', t('Open in new window', '在新窗口中打开'), () => this.actions.openInNewWindow?.(p)));
 		}
 		if (!p.builtin && !p.remote && this.actions.setPinned) {
 			const pinned = !!p.pinnedAt;
@@ -829,7 +833,7 @@ export class LaunchpadLibrary extends Disposable {
 				if (this.actions.runProject) { this.actions.runProject(selected, entryId); }
 				else { this.actions.project(selected, entryId); }
 			};
-			const showRun = canRun && (!selected.builtin || selected.windowId === undefined);
+			const showRun = canRun && selected.windowId === undefined;
 			const runLabel = selected.distribution === 'source' ? t('Run project (IDE)', '运行项目（IDE）') : t('Run project (Steam)', '运行项目（Steam）');
 			const primary = showRun
 				? button(runLabel, 'play', () => runProject(), 'studio-project-action lp-primary')

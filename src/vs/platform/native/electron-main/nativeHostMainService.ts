@@ -405,6 +405,8 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
 				urisToOpen: toOpen,
 				cli: this.environmentMainService.args,
 				studioProjectEntry: studioEntryForOpenables(toOpen, options),
+				studioNewProjectWindow: options.studioNewProjectWindow === true && options.forceNewWindow === true && !options.forceReuseWindow
+					&& !options.addMode && !options.removeMode && toOpen.length === 1 && windowId !== undefined && this.windowsMainService.getWindowById(windowId)?.isStudioLaunchpad,
 				forceNewWindow: options.forceNewWindow,
 				forceReuseWindow: options.forceReuseWindow,
 				preferNewWindow: options.preferNewWindow,

@@ -193,8 +193,10 @@ export class WebviewEditor extends EditorPane {
 		// Check if this editor is inside a modal editor
 		const modalEditorContainer = this._editorGroupsService.activeModalEditorPart?.modalElement;
 		const isModal = isHTMLElement(modalEditorContainer) && this._element && modalEditorContainer.contains(this._element);
-		// Embedded editor parts own their own clipping bounds, just like the main editor.
-		this._clippingContainer = isModal ? undefined : this._element?.closest<HTMLElement>('.part.editor')
+		// A fixed overlay cannot be an anchor for the absolutely positioned clipping root.
+		// Like a modal, the launchpad preview already bounds its single editor pane.
+		const part = this._element?.closest<HTMLElement>('.part.editor');
+		this._clippingContainer = isModal || part?.classList.contains('lp-chat-editors') ? undefined : part
 			?? this._workbenchLayoutService.getContainer(this.window, Parts.EDITOR_PART);
 
 		this._webviewVisibleDisposables.clear();

@@ -29,7 +29,18 @@
 .studio-launchpad .lp-chat-row button :is(.lp-chat-running,.lp-chat-background) { color: var(--vscode-charts-green); }
 .studio-launchpad .lp-chat-row button .lp-chat-waiting { color: var(--vscode-editorWarning-foreground); }
 .studio-launchpad .lp-chat-row button .lp-chat-failed { color: var(--vscode-errorForeground); }
-.lp-chat-body { display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); min-height: 0; min-width: 0; }
+.lp-chat-area { display: flex; position: relative; min-width: 0; min-height: 0; container: lp-chat-area / size; }
+.lp-chat-body { flex: 1; display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); min-height: 0; min-width: 0; }
+.lp-chat-tools { position: relative; width: clamp(300px,var(--preview-width,46%),100% - 360px); min-width: 0; min-height: 0; margin-inline-start: 1px; box-shadow: -1px 0 var(--lp-line); }
+/* Keep the entire hit area on the chat side of the fixed editor, including in floating-panel mode. */
+.lp-chat-tools > .monaco-sash.vertical { transform: none !important; }
+.monaco-workbench.studio-launchpad-window .part.editor.lp-chat-editors { visibility: visible; }
+.monaco-workbench .part.lp-chat-editors[hidden] { display: none !important; }
+@container lp-chat-area (width < 720px) {
+	.lp-chat-area:has(> .lp-chat-tools:not([hidden])) > .lp-chat-body { margin-bottom: 45cqh; }
+	.lp-chat-tools { position: absolute; inset: auto 0 0; width: 100%; height: 45%; margin: 0; box-shadow: 0 -1px var(--lp-line); }
+	.lp-chat-tools > .monaco-sash { display: none; }
+}
 .lp-chat-surface,.lp-chat-placeholder { grid-area: 1 / 1; position: relative; min-width: 0; min-height: 0; }
 .lp-chat-surface[inert] { visibility: hidden; pointer-events: none; }
 .lp-chat-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; gap: 16px; background: var(--lp-bg); text-align: center; }

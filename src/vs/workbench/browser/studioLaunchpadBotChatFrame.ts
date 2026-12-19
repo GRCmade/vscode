@@ -10,8 +10,11 @@ import { Emitter } from '../../base/common/event.js';
 import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
 import { generateUuid, isUUID } from '../../base/common/uuid.js';
 import type { IContextKeyService } from '../../platform/contextkey/common/contextkey.js';
+import type { ServicesAccessor } from '../../platform/instantiation/common/instantiation.js';
 import type { IWebviewElement, IWebviewService } from '../contrib/webview/browser/webview.js';
 import type { IWebviewViewService } from '../contrib/webviewView/browser/webviewViewService.js';
+import { IEditorGroupsService } from '../services/editor/common/editorGroupsService.js';
+import { BotChatTools, type BotChatPreview } from './studioLaunchpadBotChatTools.js';
 import type { LaunchpadProject } from './studioLaunchpadCards.js';
 
 export interface BotChatActions {
@@ -34,7 +37,9 @@ export class BotChatFrame extends Disposable {
 	private readonly webview: IWebviewElement;
 	private flushRequest?: { id: string; done(value: boolean): void };
 	private ready = false;
+	private tools?: BotChatTools;
 	get connected(): boolean { return this.ready; }
+	get dirty(): boolean { return this.tools?.dirty ?? false; }
 
 	constructor(actions: BotChatActions, body: HTMLElement, title: string, target: BotChatTarget, selected: (id: string) => void, error: (reason: string) => void) {
 		super();
@@ -64,9 +69,16 @@ export class BotChatFrame extends Disposable {
 		}, source.token).catch(() => fail('failed'));
 	}
 
+	preview(accessor: ServicesAccessor, target: BotChatPreview, area: HTMLElement, label: string) {
+		if (!this.ready || this.surface.inert || this._store.isDisposed) { return undefined; }
+		this.tools ??= this._register(new BotChatTools(area, label, this.request, accessor.get(IEditorGroupsService)));
+		return this.tools.open(accessor, target);
+	}
+
 	setVisible(visible: boolean): void {
 		if (this.surface.inert === !visible) { return; }
 		this.surface.inert = !visible;
+		this.tools?.setVisible(visible);
 		this.visibility.fire(visible);
 		// Background frames can have their first paint throttled by Chromium.
 		if (!this.ready) {

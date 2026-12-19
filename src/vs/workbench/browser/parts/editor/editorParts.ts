@@ -183,18 +183,18 @@ export class EditorParts extends MultiWindowParts<EditorPart, IEditorPartsMement
 
 	//#region Auxiliary Editor Parts
 
-	createEmbeddedEditorPart(container: unknown, id: string, label: string): IEmbeddedEditorPart {
+	createEmbeddedEditorPart(container: unknown, id: string, label: string, options?: { persist?: boolean }): IEmbeddedEditorPart {
 		if (!isHTMLElement(container)) { throw new Error('An embedded editor part requires an HTML container.'); }
 		const disposables = new DisposableStore();
 		const part = this.instantiationService.createInstance(EmbeddedEditorPart, this, id, label, getWindow(container).vscodeWindowId);
 		disposables.add(this.registerPart(part));
-		part.create(container);
+		part.create(container, { restorePreviousState: options?.persist !== false });
 		const service = this.instantiationService.invokeFunction(accessor => disposables.add(part.scopedInstantiationService.createChild(new ServiceCollection(
 			[IEditorService, accessor.get(IEditorService).createScoped(part, disposables)]
 		))));
 		this.embeddedParts.set(part, service);
 		disposables.add(part.onWillDispose(() => {
-			new Memento(id, this.storageService).saveMemento();
+			if (part.willRestoreState) { new Memento(id, this.storageService).saveMemento(); }
 			this.embeddedParts.delete(part);
 			disposables.dispose();
 			for (const group of part.groups) { this._onDidRemoveGroup.fire(group); }
@@ -1380,6 +1380,10 @@ export class EditorParts extends MultiWindowParts<EditorPart, IEditorPartsMement
 /** Save the final model before a temporary embedded surface is removed. */
 class EmbeddedEditorPart extends EditorPart {
 	override get isTransient(): boolean { return true; }
+
+	protected override saveState(): void {
+		if (this.willRestoreState) { super.saveState(); }
+	}
 
 	override dispose(): void {
 		if (this._store.isDisposed) { return; }

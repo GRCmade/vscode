@@ -11,6 +11,7 @@ import { CommandsRegistry, type ICommandService } from '../../platform/commands/
 import type { IContextMenuService } from '../../platform/contextview/browser/contextView.js';
 import type { INotificationService } from '../../platform/notification/common/notification.js';
 import { BotChatActions, BotChatFrame, type BotChatRequest } from './studioLaunchpadBotChatFrame.js';
+import type { BotChatPreview } from './studioLaunchpadBotChatTools.js';
 import { edition, LaunchpadProject, projectMark } from './studioLaunchpadCards.js';
 import { LaunchpadLibrary } from './studioLaunchpadLibrary.js';
 import { compareLibraryRows, displayVersion, libraryGroups, libraryVariants, type LibraryGroup, type LibraryVariant } from './studioLaunchpadVariants.js';
@@ -107,7 +108,14 @@ export class LaunchpadBotChats extends Disposable {
 		search.append(icon('search'), this.search, this.filterButton);
 		rail.append(tools, search, this.tree);
 		this.body.append(this.placeholder);
-		this.element.append(rail, this.body);
+		const area = element('div', 'lp-chat-area');
+		area.append(this.body);
+		this.element.append(rail, area);
+		this._register(CommandsRegistry.registerCommand('studio.internalBotChatPreview', (accessor, id: string, target: BotChatPreview) => {
+			const frame = this.visible && this.selected ? this.frames.get(this.selected) : undefined;
+			if (frame && frame.request === id) { return frame.preview(accessor, target, area, t('Chat preview', '对话预览')); }
+			return undefined;
+		}));
 		this._register(CommandsRegistry.registerCommand('studio.internalBotChatFailed', (_accessor, id: string, reason: string) => {
 			for (const [target, frame] of this.frames) {
 				if (frame.request === id) { this.failed(target, reason); break; }
@@ -467,7 +475,7 @@ export class LaunchpadBotChats extends Disposable {
 		for (const target of this.frames.keys()) {
 			const group = this.groups.find(g => g.key === target.key && g.uris.includes(target.uri));
 			if (!group) { this.frames.deleteAndDispose(target); continue; }
-			if (target === this.selected || this.navigation !== navigation || !target.saved || group.unavailable) { continue; }
+			if (target === this.selected || this.navigation !== navigation || !target.saved || group.unavailable || this.frames.get(target)?.dirty) { continue; }
 			if (!group.sessions.some(chat => active(chat) && (!chat.executingUri || chat.executingUri === target.uri))) { idle.push(target); }
 		}
 		idle.sort((a, b) => b.visit - a.visit);

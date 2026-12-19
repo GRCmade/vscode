@@ -889,8 +889,8 @@ export interface IEditorGroupsService extends IEditorGroupsContainer {
 	 */
 	createAuxiliaryEditorPart(options?: { bounds?: Partial<IRectangle>; compact?: boolean; alwaysOnTop?: boolean }): Promise<IAuxiliaryEditorPart>;
 
-	/** Creates a registered editor surface with its own scoped services and persisted editor state. */
-	createEmbeddedEditorPart(container: unknown /* HTMLElement */, id: string, label: string): IEmbeddedEditorPart;
+	/** Embedded surfaces persist their editor state unless their owner opts out. */
+	createEmbeddedEditorPart(container: unknown /* HTMLElement */, id: string, label: string, options?: { persist?: boolean }): IEmbeddedEditorPart;
 
 	/**
 	 * Creates an editor part that renders into the provided container,

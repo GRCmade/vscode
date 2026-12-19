@@ -367,7 +367,7 @@ export class LaunchpadBotChats extends Disposable {
 	private bindRemoval(row: HTMLButtonElement, uri: string, entryId?: string): void {
 		const owner = this.owner;
 		const menu = (point?: { x: number; y: number }) => {
-			const remove = toAction({ id: 'studio.botChat.removeBot', label: this.t('Remove from Bot chats', '从 Bot 对话移除'), run: async () => {
+			const remove = toAction({ id: 'studio.botChat.removeBot', label: this.t('Remove from Bot Workbench', '从 Bot 工作台移除'), run: async () => {
 				const project = this.projects.get(uri);
 				if (!this.visible || owner !== this.owner || !project || !row.isConnected) { return; }
 				const group = this.groups.find(g => g.uris.includes(uri) && (!entryId || g.entryId === entryId));

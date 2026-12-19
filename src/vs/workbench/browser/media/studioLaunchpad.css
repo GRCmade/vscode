@@ -83,6 +83,7 @@
 .lp-scroll { overflow: auto; scrollbar-width: thin; scrollbar-color: transparent transparent; }
 .lp-scroll:hover,.lp-scroll:focus-within { scrollbar-color: var(--vscode-scrollbarSlider-background) transparent; }
 .lp-library,.lp-chats { display: grid; grid-template-columns: clamp(168px,21%,270px) minmax(0,1fr); }
+.lp-library .lp-project-details { max-width: 920px; }
 .lp-rail { display: flex; flex-direction: column; gap: 14px; min-height: 0; min-width: 0; padding: 20px 12px; background: var(--lp-side); border-inline-end: 1px solid var(--lp-line); }
 .lp-rail .lp-search-field { padding-inline-end: 2px; gap: 3px; }
 .lp-rail .lp-search-field > .codicon { color: var(--lp-icon); }

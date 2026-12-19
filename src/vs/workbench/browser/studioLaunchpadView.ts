@@ -131,7 +131,7 @@ export class StudioLaunchpadView extends Disposable {
 		const navigation = element('div', 'lp-navigation'); this.tabs.setAttribute('role', 'tablist'); this.tabs.setAttribute('aria-label', t('Launchpad navigation', '启动台导航'));
 		let storeTab: HTMLButtonElement | undefined;
 		if (actions.botChats) { this.chats = this._register(new LaunchpadBotChats(t, commands, this.picker, this.search, actions.contextMenu, actions.botChats, notifications)); }
-		for (const [id, name] of [['store', t('Store', '商店')], ['library', t('Library', '仓库')], ['community', t('Community', '社区')], ['profile', t('My Studio', '我的')], ['chats', t('Bot chats', 'Bot 对话')]] as const) {
+		for (const [id, name] of [['store', t('Store', '商店')], ['library', t('Library', '仓库')], ['community', t('Community', '社区')], ['profile', t('My Studio', '我的')], ['chats', t('Bot Workbench', 'Bot 工作台')]] as const) {
 			if (id === 'chats' && !this.chats) { continue; }
 			if (id === 'profile' && !actions.profile) { continue; }
 			const b = button(name, '', () => this.select(id)); b.id = `lp-tab-${id}`; b.dataset.tab = id; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', `lp-page-${id}`); this.tabs.append(b);
@@ -143,13 +143,13 @@ export class StudioLaunchpadView extends Disposable {
 			e.preventDefault(); const next = buttons[e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : (i + (e.key === 'ArrowLeft' ? -1 : 1) + buttons.length) % buttons.length]; next.focus(); this.select(next.dataset.tab as Tab);
 		});
 		navigation.append(this.tabs);
-		const chatAction = (joined: boolean) => joined ? t('Open chat', '打开对话') : t('Add to Bot chats', '加入 Bot 对话');
+		const chatAction = (joined: boolean) => joined ? t('Open chat', '打开对话') : t('Add to Bot Workbench', '加入 Bot 工作台');
 		this.library = this._register(new LaunchpadLibrary(t, {
 			...actions,
 			chatLabel: this.chats ? project => {
 				const entries = botEntries(project);
 				if (!entries.length) { return undefined; }
-				return entries.length === 1 ? chatAction(!!this.chats?.isJoined(project, entries[0].entryId)) : t('Bot chats…', 'Bot 对话…');
+				return entries.length === 1 ? chatAction(!!this.chats?.isJoined(project, entries[0].entryId)) : t('Bot Workbench…', 'Bot 工作台…');
 			} : undefined,
 			openChat: this.chats ? (project, origin) => {
 				const entries = botEntries(project);

@@ -33,9 +33,19 @@
 .studio-launchpad .lp-chat-row button :is(.lp-chat-timed_out,.lp-chat-interrupted) { color: var(--vscode-editorWarning-foreground); }
 .studio-launchpad .lp-chat-row button .lp-chat-aborted { color: var(--lp-muted); }
 @media (max-width: 1000px) {
-	.lp-chats[data-kind=workflow] :is(.lp-index-projects,.lp-index-builtin) .lp-purpose { display: none; }
+	.lp-chats:is([data-kind=workflow],[data-kind=kanban]) :is(.lp-index-projects,.lp-index-builtin) .lp-purpose { display: none; }
 	.lp-chats[data-kind=workflow] .lp-chat-history { margin-inline-start: 6px; }
 	.studio-launchpad .lp-chats[data-kind=workflow] .lp-chat-row > .lp-chat-link { gap: 4px; padding-inline: 3px 6px; }
+}
+/* Keep the project controls accessible without squeezing an embedded board into a narrow column. */
+@media (max-width: 519px) {
+	.lp-chats[data-kind=kanban] { grid-template: auto minmax(0,1fr) / minmax(0,1fr); }
+	.lp-chats[data-kind=kanban] .lp-chat-rail {
+		display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 4px 12px;
+		padding: 6px 10px; border-inline-end: none; border-bottom: 1px solid var(--lp-line);
+	}
+	.lp-chats[data-kind=kanban] .lp-chat-tree { grid-column: 1 / -1; max-height: clamp(64px,18vh,112px); }
+	.lp-chats[data-kind=kanban] .lp-chat-tree:empty { display: none; }
 }
 .lp-chat-area { display: flex; position: relative; min-width: 0; min-height: 0; container: lp-chat-area / size; }
 .lp-chat-body { flex: 1; display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); min-height: 0; min-width: 0; }

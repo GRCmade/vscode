@@ -132,6 +132,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private reading = false;
 	private dirty = false;
 	private loaded = false;
+	private boardListFailed = false;
 	private selected?: Selection;
 	private pending?: { uri: string; entryId?: string };
 	private lastResult = '';
@@ -207,7 +208,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		if (this.addBot.getAttribute('aria-expanded') === 'true' && (!visible || owner !== this.owner || state.libraryPreview || state.libraryLoading)) { this.commandCenter.close(); }
 		if (owner !== this.owner || state.libraryPreview || state.libraryLoading) {
 			this.owner = owner; this.version++; this.navigation++; this.frames.clearAndDisposeAll(); this.selected = this.pending = undefined;
-			this.groups = []; this.blocked = []; this.loaded = false; this.projects.clear(); this.linked.clear(); this.expandedHistory = false;
+			this.groups = []; this.blocked = []; this.loaded = false; this.boardListFailed = false; this.projects.clear(); this.linked.clear(); this.expandedHistory = false;
 			this.expansion.clear(); this.filteredExpansion.clear(); this.search.value = ''; this.filter = 'all'; this.filterButton.removeAttribute('aria-pressed');
 			this.lastResult = this.fingerprint = ''; this.render(); this.empty();
 		}
@@ -266,9 +267,12 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			const result = targets.length ? await this.commands.executeCommand<Catalogue>(this.config.list, this.owner, targets).catch(() => undefined) : { groups: [], blocked: [] };
 			if (this._store.isDisposed || version !== this.version || !this.visible) { return; }
 			if (!result) {
-				if (!this.loaded) { this.tree.replaceChildren(button(this.labels.retry, 'refresh', () => void this.refresh())); }
+				// Boards have no history poll. Keep the current page and pending selection available for a retry.
+				if (this.board) { this.boardListFailed = true; this.lastResult = ''; this.render(); }
+				else if (!this.loaded) { this.tree.replaceChildren(button(this.labels.retry, 'refresh', () => void this.refresh())); }
 				return;
 			}
+			this.boardListFailed = false;
 			const signature = JSON.stringify(result);
 			if (!this.pending && signature === this.lastResult) {
 				this.trimFrames(navigation);
@@ -311,12 +315,12 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		}
 	}
 
-	private name(group: Group, uri: string): string {
-		const p = this.projects.get(uri);
-		const entry = p?.entries?.find(e => e.entryId === group.entryId);
-		if (!p) { return group.entryId; }
-		if (p.managed || !entry || (p.entries?.length ?? 0) <= 1 || !entry.name.trim()) { return p.name; }
-		return entry.name.trim() === p.name.trim() ? p.name : `${p.name} · ${entry.name}`;
+	private entryName(project: LaunchpadProject, entryId?: string, showSingleEntry = false): string {
+		const entry = project.entries?.find(e => e.entryId === entryId && e.type === this.kind);
+		if (!entry || project.managed || !showSingleEntry && project.entries?.length === 1) { return project.name; }
+		const name = entry.name.trim() && entry.name.trim() !== project.name.trim() ? `${project.name} · ${entry.name}` : project.name;
+		const duplicate = project.entries?.some(e => e.type === this.kind && e.entryId !== entryId && e.name === entry.name);
+		return duplicate ? `${name} · ${entryId}` : name;
 	}
 
 	private empty(): void {
@@ -329,9 +333,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private candidates() {
 		return [...this.projects.values()].flatMap(project => workbenchEntries(project, this.kind).flatMap(entry => {
 			if (this.isJoined(project, entry.entryId)) { return []; }
-			const duplicate = project.entries?.some(e => e.type === this.kind && e.entryId !== entry.entryId && e.name === entry.name);
-			const name = !project.managed && entry.name && entry.name !== project.name ? `${project.name} · ${entry.name}` : project.name;
-			return [{ ...project, projectType: this.kind, name: duplicate ? `${name} · ${entry.entryId}` : name, entryId: entry.entryId,
+			return [{ ...project, projectType: this.kind, name: this.entryName(project, entry.entryId, !this.board), entryId: entry.entryId,
 				avatarUrl: project.entries?.find(e => e.entryId === entry.entryId)?.avatarUrl ?? project.avatarUrl }];
 		}));
 	}
@@ -401,12 +403,11 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		for (const group of this.groups) {
 			const uris = group.uris.filter(uri => order.has(uri)).sort((a, b) => order.get(a)! - order.get(b)!);
 			if (!uris.length) { continue; }
-			const name = this.name(group, uris[0]);
+			const name = this.entryName(this.projects.get(uris[0])!, group.entryId);
 			for (const hostUri of uris) {
 				const project = this.projects.get(hostUri)!;
 				const entry = project.entries?.find(e => e.entryId === group.entryId);
-				const duplicate = entry && project.entries?.some(e => e.type === this.kind && e.entryId !== entry.entryId && e.name === entry.name);
-				copies.push({ ...project, group, hostUri, name: duplicate ? `${name} · ${group.entryId}` : name,
+				copies.push({ ...project, group, hostUri, name,
 					avatarUrl: entry?.avatarUrl ?? project.avatarUrl, projectType: this.kind, entries: entry ? [entry] : undefined, entryTypes: [this.kind] });
 			}
 		}
@@ -532,13 +533,14 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const filtered = !!query || this.filter !== 'all';
 		const previous = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.chatFocus : undefined;
 		const nodes = document.createDocumentFragment();
+		if (this.boardListFailed) { nodes.append(button(this.labels.retry, 'refresh', () => void this.refresh())); }
 		const expansion = filtered ? this.filteredExpansion : this.expansion;
 		const copies = this.copies();
 		const selection = copies.find(p => this.isSelected(p));
 		this.workspace.hidden = !selection;
 		const matches = new Map<BotCopy, Chat[]>();
 		for (const copy of copies) {
-			const match = [copy.name, copy.path, copy.group.entryId, edition(copy, t), displayVersion(copy.version)].join(' ').toLocaleLowerCase().includes(query);
+			const match = [copy.name, copy.entries?.[0]?.name, copy.path, copy.group.entryId, edition(copy, t), displayVersion(copy.version)].join(' ').toLocaleLowerCase().includes(query);
 			const rows = copy.group.sessions.filter(chat => {
 				if (!match && !chat.title.toLocaleLowerCase().includes(query)) { return false; }
 				if (this.filter === 'all') { return true; }
@@ -579,8 +581,10 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		}
 		for (const item of this.blocked) {
 			const p = this.projects.get(item.uri);
-			if (p && this.filter === 'all' && p.name.toLocaleLowerCase().includes(query)) {
-				const check = button(p.name, 'lock', () => this.actions.workspace(p, item.entryId), 'lp-chat-blocked');
+			if (!p) { continue; }
+			const name = this.entryName(p, item.entryId);
+			if (this.filter === 'all' && [name, p.path, item.entryId].join(' ').toLocaleLowerCase().includes(query)) {
+				const check = button(name, 'lock', () => this.actions.workspace(p, item.entryId), 'lp-chat-blocked');
 				this.bindRemoval(check, item.uri, item.entryId);
 				check.title = this.labels.blocked; entries.push(check);
 			}
@@ -706,7 +710,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		void frame.flush(true).then(saved => {
 			if (target.visit !== visit || this.frames.get(target) !== frame) { return; }
 			target.saved = saved;
-			if (this.visible) { this.reload.schedule(); }
+			if (this.board) { this.trimFrames(this.navigation); }
+			else if (this.visible) { this.reload.schedule(); }
 		});
 	}
 
@@ -742,7 +747,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.placeholder.hidden = false;
 		this.placeholder.replaceChildren(element('span', '', this.labels.loading));
 		if (frame) { frame.setVisible(true); return; }
-		this.frames.set(target, new BotChatFrame(this.kind, this.actions, this.body, this.name(group, uri), {
+		this.frames.set(target, new BotChatFrame(this.kind, this.actions, this.body, this.entryName(this.projects.get(uri)!, group.entryId), {
 			owner: this.owner, uri, projectId: group.projectId, entryId: group.entryId, conversationId: this.kind === 'bot' ? chat?.id : undefined,
 		}, id => {
 			const changed = target.id !== id;
@@ -753,7 +758,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				this.placeholder.hidden = true;
 				if (changed) { this.render(); }
 			}
-			if (this.visible) { this.reload.schedule(); }
+			if (!this.board && this.visible) { this.reload.schedule(); }
 		}, reason => this.failed(target, reason)));
 	}
 

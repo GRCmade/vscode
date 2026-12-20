@@ -26,7 +26,6 @@ import { IHoverService } from '../../platform/hover/browser/hover.js';
 import { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
 import { ILabelService } from '../../platform/label/common/label.js';
 import { INotificationService } from '../../platform/notification/common/notification.js';
-import { IOpenerService } from '../../platform/opener/common/opener.js';
 import { IProductService } from '../../platform/product/common/productService.js';
 import { IQuickInputService } from '../../platform/quickinput/common/quickInput.js';
 import { IStorageService } from '../../platform/storage/common/storage.js';
@@ -144,7 +143,6 @@ export class StudioWebLaunchpad extends Disposable {
 		@IWorkspacesService private readonly workspaces: IWorkspacesService,
 		@ILabelService private readonly labels: ILabelService,
 		@INotificationService private readonly notifications: INotificationService,
-		@IOpenerService opener: IOpenerService,
 		@IClipboardService clipboard: IClipboardService,
 		@IContextMenuService contextMenu: IContextMenuService,
 		@IHoverService hoverService: IHoverService,
@@ -166,8 +164,9 @@ export class StudioWebLaunchpad extends Disposable {
 			botChats: { storage, instantiation, webviews, views: webviewViews, keys: contextKeys, localUri: p => this.localUri(URI.parse(p.uri))?.toString(),
 				workspace: (project, entryId, conversationId) => run(this.openChatWorkspace(project, entryId, conversationId)) },
 			controlTransfer: (id, scope, action, source) => run(commands.executeCommand(source === 'server' ? 'studio.internalControlSourceDownload' : 'studio.internalControlProjectTransfer', id, scope, action)),
-			importLink: () => run(commands.executeCommand('studio.importProjectFromLink')),
-			importProjects: () => run(this.importFolders()),
+			importLink: value => run(commands.executeCommand('studio.importProjectFromLink', value)),
+			pickFolders: () => this.pickFolders(),
+			addFolders: folders => run(this.importFolders(folders)),
 			project: project => run(this.openProject(project, project.builtin ? {} : undefined)),
 			runProject: (project, entryId) => run(this.openProject(project, { entryId })),
 			canMountBotManagement: (kind, project) => kind === 'settings' && !!this.localUri(URI.parse(project.uri)),
@@ -223,7 +222,7 @@ export class StudioWebLaunchpad extends Disposable {
 				chatUser: id => this.openInbox(undefined, id),
 				addContact: () => this.openInbox(undefined, undefined, 'add-contact'),
 				createGroup: () => this.openInbox(undefined, undefined, 'create-group'),
-				confirmRemoveFriend: async name => (await dialogService.confirm({
+				confirmRemoveFriend: async name => (await dialogService.confirm({ custom: { classes: ['studio-message-dialog'] },
 					message: studioLabel(`Remove “${name}” from your friends?`, `从好友中移除「${name}」？`),
 					primaryButton: studioLabel('Remove friend', '移除好友'),
 				})).confirmed,
@@ -241,7 +240,6 @@ export class StudioWebLaunchpad extends Disposable {
 					this.refreshNotices.schedule();
 				},
 			},
-			resource: id => run(id === 'github' ? opener.open(URI.parse('https://github.com/steamharness/steamharness'), { openExternal: true }) : commands.executeCommand('studio.openLaunchpadResource', id)),
 			catalog: async request => {
 				const page = await commands.executeCommand<CatalogPage>('studio.getLocalCatalog', request);
 				if (!page) { throw new Error('Catalog unavailable'); }
@@ -580,12 +578,17 @@ export class StudioWebLaunchpad extends Disposable {
 			current: () => revision === this.projectScopeRevision && !this._store.isDisposed && this.projectScopeReady() };
 	}
 
-	private async importFolders(): Promise<void> {
-		const { owner, current } = this.projectScope();
+	private async pickFolders(): Promise<URI[] | undefined> {
+		const { current } = this.projectScope();
 		if (!current()) { return; }
-		const uris = await this.dialogs.showOpenDialog({ title: studioLabel('Import project', '导入项目'), openLabel: studioLabel('Import', '导入'),
+		const uris = await this.dialogs.showOpenDialog({ title: studioLabel('Import project', '导入项目'), openLabel: studioLabel('Add', '添加'),
 			canSelectFolders: true, canSelectFiles: false, canSelectMany: true, availableFileSystems: [Schemas.vscodeRemote] });
-		if (!uris?.length || !current()) { return; }
+		return current() ? uris : undefined;
+	}
+
+	private async importFolders(uris: URI[]): Promise<void> {
+		const { owner, current } = this.projectScope();
+		if (!uris.length || !current()) { return; }
 		if (owner) {
 			const local = uris.filter(uri => uri.scheme === Schemas.vscodeRemote && uri.authority === this.authority)
 				.map(uri => uri.with({ scheme: Schemas.file, authority: '' }).toString());
@@ -652,7 +655,7 @@ export class StudioWebLaunchpad extends Disposable {
 	private async locateProject(project: LaunchpadProject, { owner, current }: ReturnType<StudioWebLaunchpad['projectScope']>): Promise<void> {
 		this.missingProjects.add(project.uri);
 		this.paint();
-		const { result } = await this.dialogService.prompt<'locate' | 'remove'>({
+		const { result } = await this.dialogService.prompt<'locate' | 'remove'>({ custom: { classes: ['studio-message-dialog'] },
 			type: 'warning', message: studioLabel('Project not found', '找不到项目'), detail: project.path,
 			buttons: [{ label: studioLabel('Locate…', '重新定位…'), run: () => 'locate' },
 				{ label: studioLabel('Remove record…', '移除打开记录…'), run: () => 'remove' }], cancelButton: true,

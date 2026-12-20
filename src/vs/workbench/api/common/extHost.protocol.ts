@@ -852,6 +852,7 @@ export interface TransferInputBox extends BaseTransferQuickInput {
 }
 
 export interface IInputBoxOptions {
+	studio?: boolean;
 	title?: string;
 	value?: string;
 	valueSelection?: Readonly<[number, number]>;

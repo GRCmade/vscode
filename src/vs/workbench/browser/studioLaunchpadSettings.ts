@@ -70,7 +70,11 @@ export class StudioLaunchpadSettings extends Disposable {
 			this.container.append(back, surface);
 			lifetime.add(toDisposable(() => { surface.remove(); back.remove(); }));
 			const deadline = lifetime.add(new RunOnceScheduler(failed, 15_000));
-			lifetime.add(webview.onMessage(({ message }) => { if (message?.type === 'ready') { deadline.cancel(); } }));
+			lifetime.add(webview.onMessage(({ message }) => { if (message?.type === 'ready') {
+				deadline.cancel();
+				const width = this.container.querySelector<HTMLElement>('.studio-launchpad')?.style.getPropertyValue('--lp-width');
+				void webview.postMessage({ type: 'settings-sidebar-width', width: Number.parseInt(width || '296', 10) });
+			} }));
 			lifetime.add(webview.onFatalError(failed));
 			lifetime.add(addDisposableListener(surface, 'focus', () => webview.focus()));
 			this.onOpen();

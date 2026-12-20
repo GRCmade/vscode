@@ -188,8 +188,9 @@ export class StudioLaunchpad extends Disposable {
 			botChats: { storage, instantiation, webviews, views: webviewViews, keys: contextKeys, localUri: p => p.uri.startsWith('file:') ? p.uri : undefined,
 				workspace: (project, entryId, conversationId) => run(this.openChatWorkspace(project, entryId, conversationId)) },
 			controlTransfer: (id, scope, action, source) => run(commands.executeCommand(source === 'server' ? 'studio.internalControlSourceDownload' : 'studio.internalControlProjectTransfer', id, scope, action)),
-			importLink: () => run(commands.executeCommand('studio.importProjectFromLink')),
-			importProjects: () => run(this.pickProjectsToImport()),
+			importLink: value => run(commands.executeCommand('studio.importProjectFromLink', value)),
+			pickFolders: () => this.pickProjectsToImport(),
+			addFolders: folders => run(this.importFolders(folders)),
 			project: (project, entryId) => { if (!this.previewOpens.has(`${this.previewEpoch}:${project.uri}`)) { run(entryId === undefined && project.windowId !== undefined ? this.switchToProjectWindow(project) : this.openProject(project, { entryId })); } },
 			openInNewWindow: project => { if (!this.previewOpens.has(`${this.previewEpoch}:${project.uri}`)) { run(this.openProject(project, { newWindow: true })); } },
 			openPreview: (project, key) => this.openPreviewProject(project, key).catch(error => { notifications.error(error); }),
@@ -265,7 +266,7 @@ export class StudioLaunchpad extends Disposable {
 				},
 				confirmRemoveFriend: async name => {
 					const zh = this.language.startsWith('zh');
-					const { response } = await native.showMessageBox({ type: 'question', message: zh ? `从好友中移除「${name}」？` : `Remove “${name}” from your friends?`,
+					const { response } = await this.view.message({ type: 'question', message: zh ? `从好友中移除「${name}」？` : `Remove “${name}” from your friends?`,
 						buttons: zh ? ['移除好友', '取消'] : ['Remove friend', 'Cancel'], cancelId: 1, defaultId: 1, noLink: true });
 					return response === 0;
 				},
@@ -275,7 +276,6 @@ export class StudioLaunchpad extends Disposable {
 				readNotice: id => run(this.notices.read(id)),
 				readAllNotices: () => this.markAllNoticesRead(),
 			},
-			resource: id => run(id === 'github' ? opener.open(URI.parse('https://github.com/steamharness/steamharness'), { openExternal: true }) : commands.executeCommand('studio.openLaunchpadResource', id)),
 		}, quickInput, commands, notifications, storeFrame, {
 			version: product.studioVersion,
 			openAbout: () => run(commands.executeCommand('studio.openSettings', { section: 'about', target: 'user' })),
@@ -287,7 +287,7 @@ export class StudioLaunchpad extends Disposable {
 			this.view.closePicker();
 			this.view.setVisible(false);
 			this.start.setVisible('launchpad', false);
-		}, message => { void native.showMessageBox({ type: 'warning', message, buttons: [zh ? '确定' : 'OK'], noLink: true }); }, webviews, webviewViews));
+		}, message => { void this.view.message({ type: 'warning', message, buttons: [zh ? '确定' : 'OK'], noLink: true }); }, webviews, webviewViews));
 		const repaintNotices = this._register(new RunOnceScheduler(() => this.paint(), 100));
 		this._register(Event.debounce(notices.onDidChange, () => undefined, MicrotaskDelay)(() => {
 			repaintNotices.schedule();
@@ -611,7 +611,7 @@ export class StudioLaunchpad extends Disposable {
 				opened = result === true; reason = typeof result === 'string' ? result : undefined;
 			} catch { /* An unavailable extension or webview gets the same modal, never an editor fallback. */ }
 			if (!opened && id === this.appRequests.get(target)) {
-				await this.native.showMessageBox({ type: 'warning', message: zh ? '无法打开 IM' : 'Could not open IM', detail: reason,
+				await this.view.message({ type: 'warning', message: zh ? '无法打开 IM' : 'Could not open IM', detail: reason,
 					buttons: [zh ? '确定' : 'OK'], noLink: true });
 			}
 			return opened && id === this.appRequests.get(target);
@@ -623,13 +623,14 @@ export class StudioLaunchpad extends Disposable {
 		}
 	}
 
-	private async pickProjectsToImport(): Promise<void> {
+	private async pickProjectsToImport(): Promise<URI[] | undefined> {
 		if (!this.projectScopeReady()) { return; }
 		const owner = this.account?.workspaceOwner;
 		const zh = this.language.startsWith('zh');
-		const uris = await this.dialogs.showOpenDialog({ title: zh ? '导入项目' : 'Import project', openLabel: zh ? '导入' : 'Import',
+		const uris = await this.dialogs.showOpenDialog({ title: zh ? '导入项目' : 'Import project', openLabel: zh ? '添加' : 'Add',
 			canSelectFolders: true, canSelectFiles: false, canSelectMany: true, availableFileSystems: [Schemas.file] });
-		if (uris?.length && !this._store.isDisposed && owner === this.account?.workspaceOwner) { await this.importFolders(uris); }
+		if (uris?.length && !this._store.isDisposed && owner === this.account?.workspaceOwner) { return uris; }
+		return undefined;
 	}
 
 	private async importFolders(uris: URI[]): Promise<void> {
@@ -653,7 +654,7 @@ export class StudioLaunchpad extends Disposable {
 			this.view.showImportedProjects(folders.length === 1 ? folders[0].folderUri.toString() : undefined);
 		} else {
 			const zh = this.language.startsWith('zh');
-			await this.native.showMessageBox({ type: 'warning', message: zh ? '没有可导入的项目文件夹' : 'No project folders could be imported',
+			await this.view.message({ type: 'warning', message: zh ? '没有可导入的项目文件夹' : 'No project folders could be imported',
 				buttons: [zh ? '确定' : 'OK'], noLink: true });
 		}
 	}
@@ -763,7 +764,7 @@ export class StudioLaunchpad extends Disposable {
 		if (project.managed) { await this.commands.executeCommand('studio.runFolderBotAction', project.uri, 'remove-folder-bot'); return; }
 		const owner = this.account?.workspaceOwner;
 		const zh = this.language.startsWith('zh');
-		const { response } = await this.native.showMessageBox({ type: 'question', message: zh ? `移除「${project.name}」的打开记录？` : `Remove “${project.name}” from open history?`,
+		const { response } = await this.view.message({ type: 'question', message: zh ? `移除「${project.name}」的打开记录？` : `Remove “${project.name}” from open history?`,
 			detail: zh ? '仅移除记录，不会删除本机文件。' : 'This removes only the history entry, not the files on disk.',
 			buttons: zh ? ['移除记录', '取消'] : ['Remove record', 'Cancel'], cancelId: 1, defaultId: 1, noLink: true });
 		if (response === 0 && owner === this.account?.workspaceOwner) { await this.removeHistory(project.uri, owner); }
@@ -780,7 +781,7 @@ export class StudioLaunchpad extends Disposable {
 		const owner = this.account?.workspaceOwner;
 		const zh = this.language.startsWith('zh');
 		this.missing.add(project.uri); this.paint();
-		const { response } = await this.native.showMessageBox({ type: 'warning', message: zh ? '找不到项目' : 'Project not found', detail: project.path,
+		const { response } = await this.view.message({ type: 'warning', message: zh ? '找不到项目' : 'Project not found', detail: project.path,
 			buttons: zh ? ['重新定位…', '移除打开记录…', '取消'] : ['Locate…', 'Remove record…', 'Cancel'], cancelId: 2, noLink: true });
 		if (!current() || owner !== this.account?.workspaceOwner) { return; }
 		if (response === 1) { await this.removeProject(project); return; }

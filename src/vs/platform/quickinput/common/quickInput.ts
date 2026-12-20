@@ -225,6 +225,7 @@ export interface IPickOptions<T extends IQuickPickItem> {
 }
 
 export interface IInputOptions {
+	contextKey?: string;
 
 	/**
 	 * an optional string to show as the title of the quick input

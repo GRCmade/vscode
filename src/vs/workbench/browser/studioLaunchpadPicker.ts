@@ -7,7 +7,7 @@ import { equals } from '../../base/common/arrays.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
 import { URI } from '../../base/common/uri.js';
 import type { IQuickInputService, IQuickPick, IQuickPickItem, QuickPickInput } from '../../platform/quickinput/common/quickInput.js';
-import { button, element, type StudioLabel } from './studioUiElements.js';
+import { button, element, icon, type StudioLabel } from './studioUiElements.js';
 
 export { button, element, icon } from './studioUiElements.js';
 
@@ -18,6 +18,7 @@ export class LaunchpadPicker {
 	readonly dialog = element('dialog', 'lp-dialog lp-scroll');
 	private origin?: HTMLElement;
 	private refresh?: () => void;
+	private onClose?: () => void;
 
 	constructor(private readonly t: LaunchpadLabel) {
 		this.dialog.addEventListener('cancel', e => { e.preventDefault(); this.close(); });
@@ -30,6 +31,7 @@ export class LaunchpadPicker {
 	close(): void {
 		if (!this.dialog.open) { return; }
 		this.dialog.close();
+		this.onClose?.(); this.onClose = undefined;
 		this.refresh = undefined;
 		this.origin?.setAttribute('aria-expanded', 'false');
 		if (this.origin?.isConnected) { this.origin.focus({ preventScroll: true }); }
@@ -48,19 +50,122 @@ export class LaunchpadPicker {
 		}
 	}
 
-	choices(title: string, options: LaunchpadOption[], origin: HTMLElement, detail?: string | HTMLElement): void {
+	importProject(online: boolean, pick: () => Promise<URI[] | undefined>, submit: (folders: URI[]) => void, link: (value: string, remote: boolean) => void): void {
+		const t = this.t;
+		const origin = this.dialog.ownerDocument.activeElement;
+		this.show(t('Import project', '导入项目'), origin instanceof HTMLButtonElement ? origin : undefined);
+		const sources = element('div', 'lp-import-sources');
+		const body = element('div', 'lp-import-body');
+		const error = element('p', 'lp-import-error');
+		error.setAttribute('role', 'alert');
+		const actions = element('footer', 'lp-modal-actions');
+		const folders = new Map<string, URI>();
+		const values = ['', '', ''];
+		const input = element('input', 'lp-import-value');
+		const cancel = button(t('Cancel', '取消'), '', () => this.close());
+		let mode = 0;
+		let busy = false;
+		const confirm = button(t('Import', '导入'), '', () => {
+			if (busy || confirm.disabled) { return; }
+			const value = input.value.trim();
+			if (mode && !/^https?:\/\/\S+$/i.test(value) && !(mode === 2 && /^[\w-]{12}$/.test(value))) {
+				error.textContent = mode === 1 ? t('Enter a valid share link.', '请输入有效的分享链接。') : t('Enter a project link or connection code.', '请输入项目链接或连接码。');
+				input.focus(); return;
+			}
+			this.close();
+			if (mode === 0) { submit([...folders.values()]); } else { link(value, mode === 2); }
+		}, 'lp-primary');
+		const validate = () => {
+			error.textContent = '';
+			confirm.disabled = busy || (mode ? !input.value.trim() : !folders.size);
+		};
+		input.addEventListener('input', validate);
+		input.addEventListener('keydown', e => { if (!e.isComposing && e.key === 'Enter') { confirm.click(); } });
+		const add = button(t('Add folder', '添加文件夹'), 'new-folder', async () => {
+			if (busy) { return; }
+			busy = add.disabled = true; validate();
+			try {
+				const items = await pick();
+				if (!this.dialog.open || !body.isConnected) { return; }
+				for (const item of items ?? []) { folders.set(item.toString(), item); }
+				if (!mode) { render(); }
+			} catch (e) { error.textContent = e instanceof Error ? e.message : String(e); }
+			finally { busy = add.disabled = false; confirm.disabled = mode ? !input.value.trim() : !folders.size; }
+		}, 'lp-outline');
+		const render = () => {
+			validate();
+			body.replaceChildren();
+			Array.from(sources.children).forEach((b, index) => b.setAttribute('aria-pressed', String(index === mode)));
+			if (mode === 0) {
+				const list = element('div', 'lp-import-folders lp-scroll');
+				for (const [key, folder] of folders) {
+					const row = element('div', 'lp-import-folder');
+					const path = element('span', '', folder.fsPath);
+					path.title = folder.fsPath;
+					const remove = button('', 'close', () => { folders.delete(key); render(); add.focus(); }, 'lp-tool');
+					remove.title = remove.ariaLabel = t('Remove', '移除') + ' ' + folder.fsPath;
+					row.append(icon('folder'), path, remove);
+					list.append(row);
+				}
+				if (!folders.size) { list.append(element('span', '', t('Source folders', '项目文件夹'))); }
+				list.append(add);
+				body.append(list);
+			} else {
+				input.placeholder = mode === 1 ? t('Store or console share link', '商店或控制台分享链接') : t('Project link or connection code', '项目链接或连接码');
+				input.ariaLabel = input.placeholder;
+				input.value = values[mode];
+				body.append(input); validate(); input.focus();
+			}
+		};
+		if (online) {
+			[t('Local folders', '本地文件夹'), t('Share link', '分享链接'), t('Remote project', '远程项目')].forEach((name, index) => {
+				sources.append(button(name, '', () => { values[mode] = input.value; mode = index; render(); }));
+			});
+			this.dialog.append(sources);
+		}
+		actions.append(cancel, confirm);
+		this.dialog.append(body, error, actions);
+		render(); add.focus();
+	}
+
+	private show(title: string, origin?: HTMLElement): void {
 		this.close();
 		this.origin = origin;
-		origin.setAttribute('aria-expanded', 'true');
+		origin?.setAttribute('aria-expanded', 'true');
 		this.dialog.setAttribute('aria-label', title);
-		this.dialog.replaceChildren();
+		const dismiss = button('', 'close', () => this.close(), 'lp-dismiss');
+		dismiss.title = dismiss.ariaLabel = this.t('Close', '关闭');
+		const header = element('header', 'lp-modal-head');
+		header.append(element('h2', '', title), dismiss);
+		this.dialog.replaceChildren(header);
 		this.dialog.showModal();
-		this.dialog.append(element('h2', '', title));
+	}
+
+	message(options: { message: string; detail?: string; buttons: string[]; cancelId?: number; defaultId?: number }): Promise<{ response: number }> {
+		const origin = this.dialog.ownerDocument.activeElement;
+		this.show(options.message, origin instanceof HTMLButtonElement ? origin : undefined);
+		if (options.detail) { this.dialog.append(element('p', 'lp-dialog-detail', options.detail)); }
+		const actions = element('footer', 'lp-modal-actions');
+		this.dialog.append(actions);
+		return new Promise(resolve => {
+			let response = options.cancelId ?? -1;
+			this.onClose = () => resolve({ response });
+			const controls = options.buttons.map((label, index) => button(label, '', () => { response = index; this.close(); }, index === 0 ? 'lp-primary' : 'lp-secondary'));
+			actions.append(...controls.slice(1).reverse(), controls[0]);
+			controls[options.defaultId ?? 0].focus();
+		});
+	}
+
+	choices(title: string, options: LaunchpadOption[], origin: HTMLElement, detail?: string | HTMLElement): void {
+		this.show(title, origin);
 		if (detail) { this.dialog.append(typeof detail === 'string' ? element('p', 'lp-dialog-detail', detail) : detail); }
-		const choices = options.map(item => button(item.label, item.glyph, () => { this.close(); item.run(); }, 'lp-choice'));
+		const choices = options.map(item => {
+			const choice = button(item.label, item.glyph, () => { this.close(); item.run(); }, 'lp-choice');
+			choice.append(icon('chevron-right'));
+			return choice;
+		});
 		this.dialog.append(...choices);
-		const close = button(this.t('Close', '关闭'), 'close', () => this.close(), 'lp-dismiss');
-		this.dialog.append(close);
+		const close = this.dialog.querySelector<HTMLButtonElement>('.lp-dismiss')!;
 		const first = () => choices.find(choice => !choice.hidden) ?? close;
 		this.refresh = () => {
 			const active = document.activeElement;
@@ -114,6 +219,7 @@ export class LaunchpadSearch extends Disposable {
 		const t = this.t;
 		const disposables = new DisposableStore();
 		const pick = disposables.add(this.quickInput.createQuickPick<SearchItem>({ useSeparators: true }));
+		pick.contextKey = 'studioQuickInput';
 		pick.matchOnDescription = true;
 		pick.sortByLabel = false;
 		pick.value = commands ? '>' : '';

@@ -6,7 +6,7 @@
 import { mainWindow } from '../../base/browser/window.js';
 import { IAction, Separator, toAction } from '../../base/common/actions.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
-import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
+import { Disposable } from '../../base/common/lifecycle.js';
 import { IContextMenuService } from '../../platform/contextview/browser/contextView.js';
 import { studioProjectGlyphMask } from '../common/studioProjectIcons.js';
 import { picture } from './studioLaunchpadCards.js';
@@ -173,12 +173,10 @@ export class LaunchpadProfile extends Disposable {
 			b.id = `lp-profile-tab-${id}`; b.title = title; b.setAttribute('aria-label', title); b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', this.content.id);
 			this.tabs.set(id, b); this.nav.append(b);
 		}
-		const narrow = mainWindow.matchMedia('(max-width: 700px)');
-		const orient = () => this.nav.setAttribute('aria-orientation', narrow.matches ? 'horizontal' : 'vertical');
-		orient(); narrow.addEventListener('change', orient); this._register(toDisposable(() => narrow.removeEventListener('change', orient)));
+		this.nav.setAttribute('aria-orientation', 'horizontal');
 		this.nav.addEventListener('keydown', e => {
 			const ids = [...this.tabs.keys()].filter(id => !this.tabs.get(id)!.hidden), i = ids.indexOf(this.section);
-			const prev = narrow.matches ? 'ArrowLeft' : 'ArrowUp', next = narrow.matches ? 'ArrowRight' : 'ArrowDown';
+			const prev = 'ArrowLeft', next = 'ArrowRight';
 			if (i < 0 || ![prev, next, 'Home', 'End'].includes(e.key)) { return; }
 			e.preventDefault(); const id = ids[e.key === 'Home' ? 0 : e.key === 'End' ? ids.length - 1 : (i + (e.key === prev ? -1 : 1) + ids.length) % ids.length];
 			this.select(id); this.tabs.get(id)!.focus();

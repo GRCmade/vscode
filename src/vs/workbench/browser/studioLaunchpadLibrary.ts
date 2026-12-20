@@ -127,7 +127,25 @@ export class LaunchpadLibrary extends Disposable {
 
 	constructor(private readonly t: LaunchpadLabel, private readonly actions: LibraryActions) {
 		super();
-		const rail = element('aside', 'lp-rail');
+		const rail = element('aside', 'lp-rail lp-library-index');
+		rail.hidden = true;
+		const index = button('', 'list-tree', () => toggleIndex(!!rail.hidden), 'lp-tool');
+		index.title = index.ariaLabel = t('Project index', '项目索引');
+		index.setAttribute('aria-expanded', 'false');
+		const toggleIndex = (show: boolean) => {
+			rail.hidden = !show;
+			index.setAttribute('aria-expanded', String(show));
+			if (show) { rail.querySelector<HTMLElement>('button')?.focus(); }
+		};
+		this._register(addDisposableListener(this.element.ownerDocument, 'pointerdown', e => {
+			if (!rail.hidden && e.target instanceof Node && !rail.contains(e.target) && !index.contains(e.target)) { toggleIndex(false); }
+		}, true));
+		rail.addEventListener('click', event => {
+			if ((event.target as Element).closest('.lp-index-row,.lp-variants-toggle')) { toggleIndex(false); }
+		});
+		this.element.addEventListener('keydown', event => {
+			if (!rail.hidden && event.key === 'Escape') { event.preventDefault(); toggleIndex(false); index.focus(); }
+		});
 		this.search.type = 'search'; this.search.placeholder = t('Find a project', '查找项目'); this.search.setAttribute('aria-label', this.search.placeholder);
 		this.search.addEventListener('input', () => this.selectFilter(this.filter));
 		this.quickFilter = button('', 'filter', () => {
@@ -154,7 +172,7 @@ export class LaunchpadLibrary extends Disposable {
 		help.setAttribute('aria-label', t('Project status guide', '项目状态说明'));
 		this._register(actions.hoverService.setupDelayedHover(help, hover));
 		railHeading.append(element('h2', '', t('Library', '仓库')), help);
-		rail.append(railHeading, field, this.index);
+		rail.append(railHeading, this.index);
 		const addFilter = (id: string, label: string) => {
 			const b = button(label, '', () => this.selectFilter(id), 'lp-filter-btn');
 			b.dataset.id = id; this.filters.append(b);
@@ -168,8 +186,11 @@ export class LaunchpadLibrary extends Disposable {
 		const heading = element('div', 'lp-library-heading'), manage = element('div', 'lp-library-actions');
 		this.createButton = button(t('New project', '新建项目'), 'add', actions.create, 'lp-primary'); this.createButton.disabled = true;
 		this.importButton = button(t('Import project', '导入项目'), 'folder-opened', actions.importProjects, 'lp-outline');
-		manage.append(this.importButton, this.createButton);
-		heading.append(element('h1', '', t('Project library', '项目仓库')), manage);
+		manage.append(field, this.importButton, this.createButton);
+		const title = element('div', 'lp-library-name');
+		const back = button(t('Project library', '项目仓库'), 'arrow-left', () => this.show(), 'lp-back-library');
+		title.append(index, element('h1', '', t('Project library', '项目仓库')), back);
+		heading.append(title, manage);
 		const status = element('p', 'lp-library-loading-status', t('Loading projects…', '正在加载项目…'));
 		status.setAttribute('role', 'status');
 		const skeleton = element('div', 'lp-library-skeleton'), caption = element('div', 'lp-caption');
@@ -789,7 +810,8 @@ export class LaunchpadLibrary extends Disposable {
 		const focus = document.activeElement instanceof HTMLElement && this.element.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
 		const heading = (title: string, count?: number) => { const h = element('header', 'lp-shelf-head'); h.append(element('h2', '', title)); if (count !== undefined) { h.append(element('small', '', String(count))); } return h; };
 		this.renderIndex(groups, rows, builtins, group);
-		this.toolbar.hidden = !!selected;
+		this.toolbar.hidden = false;
+		this.toolbar.classList.toggle('lp-detail-nav', !!selected);
 		const restoreFocus = () => {
 			if (!focus) { return; }
 			const target = Array.from(this.element.querySelectorAll<HTMLElement>('[data-key]')).find(b => b.dataset.key === focus);

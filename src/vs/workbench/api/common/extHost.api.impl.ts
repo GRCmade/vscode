@@ -930,7 +930,7 @@ export function createApiFactoryAndRegisterActors(accessor: ServicesAccessor): I
 				return extHostQuickOpen.showWorkspaceFolderPick(options);
 			},
 			showInputBox(options?: vscode.InputBoxOptions, token?: vscode.CancellationToken) {
-				return extHostQuickOpen.showInput(options, token);
+				return extHostQuickOpen.showInput(options, token, extension.identifier.value.toLowerCase() === 'studio.studio-workstation');
 			},
 			showOpenDialog(options) {
 				return extHostDialogs.showOpenDialog(options);

@@ -111,6 +111,7 @@ export class MainThreadQuickOpen implements MainThreadQuickOpenShape {
 
 		if (options) {
 			inputOptions.title = options.title;
+			if (options.studio) { inputOptions.contextKey = 'studioQuickInput'; }
 			inputOptions.password = options.password;
 			inputOptions.placeHolder = options.placeHolder;
 			inputOptions.valueSelection = options.valueSelection;

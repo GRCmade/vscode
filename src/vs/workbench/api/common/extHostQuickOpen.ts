@@ -26,7 +26,7 @@ export interface ExtHostQuickOpen extends IDisposable {
 	showQuickPick(extension: IExtensionDescription, itemsOrItemsPromise: QuickPickItem[] | Promise<QuickPickItem[]>, options?: QuickPickOptions, token?: CancellationToken): Promise<QuickPickItem | undefined>;
 	showQuickPick(extension: IExtensionDescription, itemsOrItemsPromise: Item[] | Promise<Item[]>, options?: QuickPickOptions, token?: CancellationToken): Promise<Item | Item[] | undefined>;
 
-	showInput(options?: InputBoxOptions, token?: CancellationToken): Promise<string | undefined>;
+	showInput(options?: InputBoxOptions, token?: CancellationToken, studio?: boolean): Promise<string | undefined>;
 
 	showWorkspaceFolderPick(options?: WorkspaceFolderPickOptions, token?: CancellationToken): Promise<WorkspaceFolder | undefined>;
 
@@ -68,6 +68,7 @@ export function createExtHostQuickOpen(mainContext: IMainContext, workspace: IEx
 			const instance = ++this._instances;
 
 			const quickPickWidget = proxy.$show(instance, {
+				contextKey: extension.identifier.value.toLowerCase() === 'studio.studio-workstation' ? 'studioQuickInput' : undefined,
 				title: options?.title,
 				placeHolder: options?.placeHolder,
 				prompt: options?.prompt,
@@ -149,12 +150,12 @@ export function createExtHostQuickOpen(mainContext: IMainContext, workspace: IEx
 
 		// ---- input
 
-		showInput(options?: InputBoxOptions, token: CancellationToken = CancellationToken.None): Promise<string | undefined> {
+		showInput(options?: InputBoxOptions, token: CancellationToken = CancellationToken.None, studio = false): Promise<string | undefined> {
 
 			// global validate fn used in callback below
 			this._validateInput = options?.validateInput;
 
-			return proxy.$input(options, typeof this._validateInput === 'function', token)
+			return proxy.$input(studio ? { ...options, studio: true } : options, typeof this._validateInput === 'function', token)
 				.then(undefined, err => {
 					if (isCancellationError(err)) {
 						return undefined;

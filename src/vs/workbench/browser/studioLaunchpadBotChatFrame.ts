@@ -10,7 +10,7 @@ import { Emitter } from '../../base/common/event.js';
 import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
 import { generateUuid, isUUID } from '../../base/common/uuid.js';
 import type { IContextKeyService } from '../../platform/contextkey/common/contextkey.js';
-import type { ServicesAccessor } from '../../platform/instantiation/common/instantiation.js';
+import type { IInstantiationService, ServicesAccessor } from '../../platform/instantiation/common/instantiation.js';
 import type { IStorageService } from '../../platform/storage/common/storage.js';
 import type { IWebviewElement, IWebviewService } from '../contrib/webview/browser/webview.js';
 import type { IWebviewViewService } from '../contrib/webviewView/browser/webviewViewService.js';
@@ -20,6 +20,7 @@ import type { LaunchpadProject } from './studioLaunchpadCards.js';
 
 export interface BotChatActions {
 	storage: IStorageService;
+	instantiation: IInstantiationService;
 	webviews: IWebviewService;
 	views: IWebviewViewService;
 	keys: IContextKeyService;
@@ -28,9 +29,9 @@ export interface BotChatActions {
 }
 
 export const entryWorkbenches = {
-	bot: { tab: 'chats', name: 'Bot', glyph: 'comment-discussion', view: 'studio.launchpadBotChat', list: 'studio.internalListBotChats', failed: 'studio.internalBotChatFailed', preview: 'studio.internalBotChatPreview' },
-	workflow: { tab: 'workflows', name: 'Workflow', glyph: 'type-hierarchy', view: 'studio.launchpadWorkflow', list: 'studio.internalListWorkflowRuns', failed: 'studio.internalWorkflowFailed', preview: 'studio.internalWorkflowPreview' },
-	kanban: { tab: 'kanban', name: 'Kanban', glyph: 'layout', view: 'studio.launchpadKanban', list: 'studio.internalListKanbanBoards', failed: 'studio.internalKanbanFailed', preview: 'studio.internalKanbanPreview' },
+	bot: { storage: 'botChats', name: 'Bot', glyph: 'comment-discussion', view: 'studio.launchpadBotChat', list: 'studio.internalListBotChats', failed: 'studio.internalBotChatFailed', preview: 'studio.internalBotChatPreview' },
+	workflow: { storage: 'workflows', name: 'Workflow', glyph: 'type-hierarchy', view: 'studio.launchpadWorkflow', list: 'studio.internalListWorkflowRuns', failed: 'studio.internalWorkflowFailed', preview: 'studio.internalWorkflowPreview' },
+	kanban: { storage: 'kanban', name: 'Kanban', glyph: 'layout', view: 'studio.launchpadKanban', list: 'studio.internalListKanbanBoards', failed: 'studio.internalKanbanFailed', preview: 'studio.internalKanbanPreview' },
 } as const;
 export type WorkbenchKind = keyof typeof entryWorkbenches;
 export interface BotChatTarget { owner: string | null; uri: string; projectId: string; entryId: string; conversationId?: string }

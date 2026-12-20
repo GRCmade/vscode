@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 .monaco-workbench .studio-folder {
+	min-height: 0;
 	--sf-divider: var(--vscode-panel-border, color-mix(in srgb, currentColor 13%, transparent));
 	--sf-track: minmax(0, 1fr) 204px 120px 100px;
 	container-type: inline-size;

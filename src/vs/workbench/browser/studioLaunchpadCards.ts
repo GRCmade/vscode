@@ -36,6 +36,10 @@ export interface LaunchpadProject extends StudioProjectDetails {
 	parentUri?: string;
 }
 
+export function isPlainFolder(project: LaunchpadProject): boolean {
+	return project.kind === 'folder' && !project.projectType && !project.entries?.length && !project.distribution && !project.remote && !project.managed && !project.builtin;
+}
+
 export type LaunchpadProjectMetadata = Pick<LaunchpadProject, 'projectId' | 'projectType' | 'avatarUrl' | 'distribution' | 'storeImported' | 'artwork' | 'version' | 'entries' | 'description'> & { projectName?: string };
 
 export function setLibraryPinned(commands: ICommandService, owner: string | undefined, project: LaunchpadProject, uri: string, pinned: boolean, fromUri?: string): Promise<boolean | undefined> {

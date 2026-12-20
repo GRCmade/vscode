@@ -17,7 +17,7 @@ import { hasProjectRuntimeDependencies, projectDetails, projectTypeMark, storeUp
 import { PublishedProjectLookup, type LibraryAppearance, type PublishedProjects, type PublishedReader } from './studioPublishedProjects.js';
 import { listingLabel, projectPurpose, publishedBadge, projectBotAction, projectBotManagementLabel, projectDetailActionGroup, projectRuntimeDependencyView, type ProjectBotAction, type ProjectDetailsEntry } from './studioProjectDetailsView.js';
 import { projectUsageKey, StudioProjectUsage, type ProjectUsageBridge } from './studioProjectUsage.js';
-import { edition, LaunchpadProject, libraryArtwork, openProjectLabel, projectMark, typeLabel } from './studioLaunchpadCards.js';
+import { edition, isPlainFolder, LaunchpadProject, libraryArtwork, openProjectLabel, projectMark, typeLabel } from './studioLaunchpadCards.js';
 import { compareLibraryRows, displayVersion, libraryGroups, libraryVariants, type LibraryGroup, type LibraryVariant } from './studioLaunchpadVariants.js';
 import { button, element, icon, LaunchpadLabel } from './studioLaunchpadPicker.js';
 
@@ -31,10 +31,6 @@ type ActivityProject = Pick<LaunchpadProject, 'uri' | 'projectId' | 'distributio
 type DetailActionSource = 'local' | 'account';
 interface LibraryGroupSelection { uri: string; tag?: string }
 interface DetailActionState { key: string; items: LibraryDetailAction[]; loading?: boolean }
-
-function isPlainFolder(project: LaunchpadProject): boolean {
-	return project.kind === 'folder' && !project.projectType && !project.distribution && !project.remote && !project.managed && !project.builtin;
-}
 
 export interface LibraryActions {
 	readPublished?: PublishedReader;
@@ -909,8 +905,9 @@ export class LaunchpadLibrary extends Disposable {
 				return open;
 			};
 			// Before an entry manifest is available, the workbench can resolve the project's default entry.
-			const fallback = !selected.entries?.length && selected.projectType
-				? { name: selected.name, type: selected.projectType, primary: true } : undefined;
+			const defaultType = selected.projectType ?? (isPlainFolder(selected) ? 'folder' : undefined);
+			const fallback = !selected.entries?.length && defaultType
+				? { name: selected.name, type: defaultType, primary: defaultType !== 'folder' } : undefined;
 			const fallbackAction = fallback && entryAction(fallback);
 			const detail = projectDetails(selected, t, { actions: [primary, more], secondaryActions, usage: usage?.element,
 				runtimeDependencies: this.projectRuntimeDependencies(selected), versionAction: this.projectStoreUpdate(selected),

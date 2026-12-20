@@ -23,6 +23,7 @@ import { IContextMenuService } from '../../platform/contextview/browser/contextV
 import { IDialogService, IFileDialogService } from '../../platform/dialogs/common/dialogs.js';
 import { FileOperationResult, IFileService, toFileOperationResult } from '../../platform/files/common/files.js';
 import { IHoverService } from '../../platform/hover/browser/hover.js';
+import { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
 import { ILabelService } from '../../platform/label/common/label.js';
 import { INotificationService } from '../../platform/notification/common/notification.js';
 import { IOpenerService } from '../../platform/opener/common/opener.js';
@@ -153,6 +154,7 @@ export class StudioWebLaunchpad extends Disposable {
 		@IProductService product: IProductService,
 		@IStorageService storage: IStorageService,
 		@IQuickInputService quickInput: IQuickInputService,
+		@IInstantiationService instantiation: IInstantiationService,
 	) {
 		super();
 		const run = (operation: Promise<unknown>) => { void operation.catch(error => notifications.error(error)); };
@@ -161,7 +163,7 @@ export class StudioWebLaunchpad extends Disposable {
 			open: () => run(this.pickAndOpen('folder')),
 			workspace: () => run(this.pickAndOpen('workspace')),
 			create: () => run(commands.executeCommand('studio.createProject')),
-			botChats: { storage, webviews, views: webviewViews, keys: contextKeys, localUri: p => this.localUri(URI.parse(p.uri))?.toString(),
+			botChats: { storage, instantiation, webviews, views: webviewViews, keys: contextKeys, localUri: p => this.localUri(URI.parse(p.uri))?.toString(),
 				workspace: (project, entryId, conversationId) => run(this.openChatWorkspace(project, entryId, conversationId)) },
 			controlTransfer: (id, scope, action, source) => run(commands.executeCommand(source === 'server' ? 'studio.internalControlSourceDownload' : 'studio.internalControlProjectTransfer', id, scope, action)),
 			importLink: () => run(commands.executeCommand('studio.importProjectFromLink')),

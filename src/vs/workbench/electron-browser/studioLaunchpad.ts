@@ -29,6 +29,7 @@ import { containsDragType } from '../../platform/dnd/browser/dnd.js';
 import { IExtensionStorageService } from '../../platform/extensionManagement/common/extensionStorage.js';
 import { FileOperationResult, IFileService, toFileOperationResult } from '../../platform/files/common/files.js';
 import { IHoverService } from '../../platform/hover/browser/hover.js';
+import { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
 import { INativeHostService } from '../../platform/native/common/native.js';
 import { INotificationService } from '../../platform/notification/common/notification.js';
 import { IOpenerService } from '../../platform/opener/common/opener.js';
@@ -155,6 +156,7 @@ export class StudioLaunchpad extends Disposable {
 		@IProductService product: IProductService,
 		@IUpdateService updates: IUpdateService,
 		@IQuickInputService quickInput: IQuickInputService,
+		@IInstantiationService instantiation: IInstantiationService,
 	) {
 		super();
 		this.cache = new StudioLibrarySnapshot(storage);
@@ -183,7 +185,7 @@ export class StudioLaunchpad extends Disposable {
 			open: () => run(dialogs.pickFolderAndOpen({ forceNewWindow: true })),
 			workspace: () => run(dialogs.pickWorkspaceAndOpen({ forceNewWindow: true })),
 			create: () => run(commands.executeCommand('studio.createProject')),
-			botChats: { storage, webviews, views: webviewViews, keys: contextKeys, localUri: p => p.uri.startsWith('file:') ? p.uri : undefined,
+			botChats: { storage, instantiation, webviews, views: webviewViews, keys: contextKeys, localUri: p => p.uri.startsWith('file:') ? p.uri : undefined,
 				workspace: (project, entryId, conversationId) => run(this.openChatWorkspace(project, entryId, conversationId)) },
 			controlTransfer: (id, scope, action, source) => run(commands.executeCommand(source === 'server' ? 'studio.internalControlSourceDownload' : 'studio.internalControlProjectTransfer', id, scope, action)),
 			importLink: () => run(commands.executeCommand('studio.importProjectFromLink')),

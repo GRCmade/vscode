@@ -14,7 +14,8 @@ import type { IQuickInputService } from '../../platform/quickinput/common/quickI
 import { STEAMHARNESS_ICON_DATA_URI } from '../common/studioBranding.js';
 import { glyph, LaunchpadProject, openProjectLabel, picture } from './studioLaunchpadCards.js';
 import { LaunchpadLibrary, LibraryActions, LibraryProjectCategory } from './studioLaunchpadLibrary.js';
-import { workbenchEntries, LaunchpadEntryWorkbench } from './studioLaunchpadBotChats.js';
+import { LaunchpadEntryWorkbench } from './studioLaunchpadBotChats.js';
+import { workbenchEntries } from './studioLaunchpadWorkbenchCatalogue.js';
 import type { BotChatActions } from './studioLaunchpadBotChatFrame.js';
 import { button, element, icon, LaunchpadLabel, LaunchpadOption, LaunchpadPicker, LaunchpadSearch } from './studioLaunchpadPicker.js';
 import { avatar, InboxAction, LaunchpadAccount, LaunchpadInbox, LaunchpadProfile, ProfileActions, StudioNotice } from './studioLaunchpadProfile.js';
@@ -50,7 +51,7 @@ interface LaunchpadActions extends LibraryActions, StoreActions {
 	profile?: ProfileActions & { readNotice(id: string): void };
 	resource(id: 'docs' | 'github' | 'server'): void;
 }
-type Tab = 'store' | 'library' | 'community' | 'profile' | LaunchpadEntryWorkbench['config']['tab'];
+type Tab = 'store' | 'library' | 'community' | 'profile' | 'workbench';
 
 export class StudioLaunchpadView extends Disposable {
 	readonly element = element('div', 'studio-launchpad');
@@ -70,7 +71,7 @@ export class StudioLaunchpadView extends Disposable {
 	private readonly store: LaunchpadStore;
 	private readonly storePage = element('div', 'lp-store-page');
 	private readonly library: LaunchpadLibrary;
-	private readonly workbenches: LaunchpadEntryWorkbench[] = [];
+	private readonly workbench?: LaunchpadEntryWorkbench;
 	private readonly profile?: LaunchpadProfile;
 	private readonly t: LaunchpadLabel;
 	private active: Tab = 'library';
@@ -107,7 +108,7 @@ export class StudioLaunchpadView extends Disposable {
 		this.commandCenter.setAttribute('aria-haspopup', 'listbox');
 		this.commandCenter.setAttribute('aria-expanded', 'false');
 		this.search = this._register(new LaunchpadSearch(t, quickInput, this.commandCenter, commands => commands
-			? [...this.fileOptions(), ...this.workbenches.filter(w => w.config.tab === this.active).map(w => ({ label: w.labels.add, glyph: 'add', run: () => w.showAdd() })),
+			? [...this.fileOptions(), ...(this.active === 'workbench' && this.workbench ? [{ label: this.workbench.addLabel, glyph: 'add', run: () => this.workbench?.showAdd() }] : []),
 				...(this.state?.platform && this.profile ? [{ label: t('View recent chats', '查看最近会话'), glyph: 'comment', run: () => this.showSocial('activity') }] : [])]
 			: [...(this.state?.recent ?? []), ...this.remoteProjects].map(p => ({ id: p.uri, label: p.name, glyph: glyph(p), avatarUrl: projectAvatarSource(p.avatarUrl, p.projectType),
 				description: p.path, run: () => this.select('library', p.uri) }))));
@@ -131,23 +132,17 @@ export class StudioLaunchpadView extends Disposable {
 		const navigation = element('div', 'lp-navigation'); this.tabs.setAttribute('role', 'tablist'); this.tabs.setAttribute('aria-label', t('Launchpad navigation', '启动台导航'));
 		let storeTab: HTMLButtonElement | undefined;
 		if (actions.botChats) {
-			for (const kind of ['bot', 'workflow', 'kanban'] as const) {
-				this.workbenches.push(this._register(new LaunchpadEntryWorkbench(kind, t, commands, this.picker, this.search, actions.contextMenu, actions.botChats, notifications)));
-			}
+			this.workbench = this._register(new LaunchpadEntryWorkbench(t, commands, this.picker, this.search, actions.contextMenu, actions.botChats, notifications));
 		}
-		for (const [id, name, compact] of [
-			['store', t('Store', '商店'), { glyph: 'extensions' }], ['library', t('Library', '仓库'), { glyph: 'library' }],
-			['community', t('Community', '社区'), { glyph: 'organization' }], ['profile', t('My Studio', '我的'), { glyph: 'account' }],
-			...this.workbenches.map(w => [w.config.tab, w.labels.title, { short: w.config.name }] as const),
+		for (const [id, name, glyph] of [
+			['store', t('Store', '商店'), 'extensions'], ['library', t('Library', '仓库'), 'library'],
+			['community', t('Community', '社区'), 'organization'], ['profile', t('My Studio', '我的'), 'account'],
+			['workbench', t('Workbench', '工作台'), ''],
 		] as const) {
-			if (id === 'profile' && !actions.profile) { continue; }
+			if (id === 'profile' && !actions.profile || id === 'workbench' && !this.workbench) { continue; }
 			const b = button(name, '', () => this.select(id)); b.id = `lp-tab-${id}`; b.dataset.tab = id; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', `lp-page-${id}`); this.tabs.append(b);
 			b.title = name; b.ariaLabel = name;
-			if ('short' in compact) {
-				b.replaceChildren(compact.short, element('span', 'lp-workbench-suffix', name.slice(compact.short.length)));
-			} else if (this.workbenches.length) {
-				b.replaceChildren(icon(compact.glyph), element('span', 'lp-tab-caption', name));
-			}
+			if (glyph && this.workbench) { b.replaceChildren(icon(glyph), element('span', 'lp-tab-caption', name)); }
 			if (id === 'store') { storeTab = b; }
 		}
 		this.tabs.addEventListener('keydown', e => {
@@ -158,34 +153,32 @@ export class StudioLaunchpadView extends Disposable {
 		navigation.append(this.tabs);
 		this.library = this._register(new LaunchpadLibrary(t, {
 			...actions,
-			workbenchActions: (project, target) => this.workbenches.flatMap(workbench => {
-				if (target && target.type !== workbench.kind) { return []; }
-				const entries = workbenchEntries(project, workbench.kind).filter(entry => !target || entry.entryId === target.entryId);
+			workbenchActions: (project, target) => {
+				const workbench = this.workbench;
+				if (!workbench || !actions.botChats?.localUri(project)) { return []; }
+				const entries = workbenchEntries(project).filter(entry => !target || entry.type === target.type && entry.entryId === target.entryId);
 				if (!entries.length) { return []; }
-				const { labels, config } = workbench;
-				const action = (joined: boolean) => joined ? labels.open : labels.join;
-				const glyph = config.glyph;
 				const owner = this.state?.account?.workspaceOwner;
-				const show = (entryId?: string) => {
+				const show = (entry: typeof entries[number]) => {
 					if (owner !== this.state?.account?.workspaceOwner || this.state?.libraryPreview || this.state?.libraryLoading) { return; }
-					this.select(config.tab); workbench.joinAndReveal(project, entryId);
+					this.select('workbench');
+					workbench.joinAndReveal(project, entry);
 				};
 				return [{
-					id: workbench.kind === 'bot' ? 'chat' : workbench.kind, glyph,
-					get label() { return entries.length === 1 ? action(workbench.isJoined(project, entries[0].entryId)) : labels.title + '…'; },
+					id: 'workbench', glyph: 'layout',
+					get label() { return entries.length === 1 ? workbench.actionLabel(project, entries[0]) : t('Open in Workbench…', '在工作台打开…'); },
 					open: (origin: HTMLElement) => {
-						if (entries.length === 1) { show(entries[0].entryId); return; }
+						if (entries.length === 1) { show(entries[0]); return; }
 						this.search.show(false, {
-							origin, placeholder: labels.choose, empty: labels.empty,
-							options: () => entries.map(entry => {
-								const joined = workbench.isJoined(project, entry.entryId);
-								const name = entries.some(other => other !== entry && other.name === entry.name) ? `${entry.name} (${entry.entryId})` : entry.name;
-								return { id: entry.entryId, label: name, description: action(joined), glyph: joined ? glyph : 'add', run: () => show(entry.entryId) };
-							}),
+							origin, placeholder: t('Choose a project entry', '选择项目入口'), empty: t('No available entries', '暂无可用入口'),
+							options: () => entries.map(entry => ({
+								id: entry.entryId, label: entries.some(other => other !== entry && other.name === entry.name) ? `${entry.name} (${entry.entryId})` : entry.name,
+								description: workbench.actionLabel(project, entry), glyph: workbench.entryGlyph(entry.type), run: () => show(entry),
+							})),
 						});
 					},
 				}];
-			}),
+			},
 			openStore: () => { this.select('store'); storeTab?.focus({ preventScroll: true }); },
 			readStoreUpdate: project => this.state?.platform ? commands.executeCommand<string>('studio.internalGetStoreProjectUpdate', { uri: project.uri }) : Promise.resolve(undefined),
 			installStoreUpdate: (project, install) => commands.executeCommand('studio.upgradeStoreInstallation', { uri: project.uri, waitForInstall: true, install }),
@@ -215,7 +208,7 @@ export class StudioLaunchpadView extends Disposable {
 		if (actions.profile) { this.profile = this._register(new LaunchpadProfile(t, actions.profile, actions.profile.readNotice, this.picker)); }
 		const community = element('div', 'lp-community'); community.append(icon('organization'), element('h1', '', t('Community', '社区')), element('p', '', t('Coming soon', '暂未开放')));
 		for (const [id, page] of [['store', this.storePage], ['library', this.library.element], ['community', community], ['profile', this.profile?.element],
-			...this.workbenches.map(w => [w.config.tab, w.element] as const)] as const) {
+			['workbench', this.workbench?.element]] as const) {
 			if (!page) { continue; }
 			page.id = `lp-page-${id}`; page.setAttribute('role', 'tabpanel'); page.setAttribute('aria-labelledby', `lp-tab-${id}`); this.panels.append(page);
 		}
@@ -269,7 +262,7 @@ export class StudioLaunchpadView extends Disposable {
 		this.library.setVisible(this.active === 'library' && !this.element.hidden && !this.element.ownerDocument.hidden);
 		if (this.state) {
 			const visible = !this.element.hidden && !this.element.ownerDocument.hidden;
-			for (const workbench of this.workbenches) { workbench.update(this.state, visible && this.active === workbench.config.tab); }
+			this.workbench?.update(this.state, visible && this.active === 'workbench');
 		}
 	}
 	private updateStoreVisibility(): void {
@@ -292,10 +285,7 @@ export class StudioLaunchpadView extends Disposable {
 		this.library.transfers.update(p);
 	}
 	refreshLibraryActivity(): void {
-		// Boards have no history to poll. Membership and project changes already trigger a refresh.
-		for (const workbench of this.workbenches) {
-			if (workbench.kind !== 'kanban' && this.active === workbench.config.tab) { void workbench.refresh(); }
-		}
+		if (this.active === 'workbench') { this.workbench?.refreshActivity(); }
 		if (this.active === 'library' && !this.element.hidden && !document.hidden) { void this.library.refreshActivity(); }
 	}
 	refreshSocial(): void { this.profile?.refresh(); }

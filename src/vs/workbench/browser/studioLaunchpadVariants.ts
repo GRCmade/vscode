@@ -29,7 +29,7 @@ export interface LibraryGroup<T extends LaunchpadProject = LaunchpadProject> {
 }
 
 /** Group copies by display name, but attach a Bot only to its working directory, never to its source ID. */
-export function libraryGroups<T extends LaunchpadProject>(projects: T[]): LibraryGroup<T>[] {
+export function libraryGroups<T extends LaunchpadProject>(projects: T[], groupKey: (p: T) => string = p => p.name): LibraryGroup<T>[] {
 	const directories = new Set(projects.filter(p => !p.parentUri).map(p => p.uri));
 	const children = new Map<string, T[]>();
 	const roots: T[] = [];
@@ -40,7 +40,7 @@ export function libraryGroups<T extends LaunchpadProject>(projects: T[]): Librar
 		children.set(p.parentUri, instances);
 	}
 	// An orphaned instance stays accessible even after the folder leaves the history.
-	return Array.from(groupByMap(roots, p => p.managed ? p : p.name).values(), entries => ({
+	return Array.from(groupByMap(roots, p => p.managed ? p : groupKey(p)).values(), entries => ({
 		title: entries[0].name, roots: entries,
 		projects: entries.flatMap(p => [p, ...(children.get(p.uri) ?? [])]),
 	}));

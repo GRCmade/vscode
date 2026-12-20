@@ -3,10 +3,10 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { compareFileNames } from '../../../../base/common/comparers.js';
-import { extUri, joinPath } from '../../../../base/common/resources.js';
-import { URI } from '../../../../base/common/uri.js';
-import { FileType, IFileService } from '../../../../platform/files/common/files.js';
+import { compareFileNames } from '../../base/common/comparers.js';
+import { extUri, joinPath } from '../../base/common/resources.js';
+import { URI } from '../../base/common/uri.js';
+import { FileType, IFileService } from '../../platform/files/common/files.js';
 
 export const columns = ['name', 'modified', 'type', 'size'] as const;
 export type SortColumn = typeof columns[number];

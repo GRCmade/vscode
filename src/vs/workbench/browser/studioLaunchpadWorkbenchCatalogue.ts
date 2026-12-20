@@ -42,6 +42,7 @@ function readKeys(storage: IStorageService, key: string): Set<string> {
 export class WorkbenchCatalogue {
 	private readonly storageKey: string;
 	private readonly joined: Set<string>;
+	private readonly pins = new Map<string, number>();
 	private readonly excludedBuiltins: Set<string>;
 	private signature = '';
 	private reading?: { next?: (changed: boolean) => void };
@@ -57,6 +58,12 @@ export class WorkbenchCatalogue {
 		this.storageKey = `studio.launchpad.${namespace}.joined:${JSON.stringify(owner)}`;
 		this.joined = readKeys(storage, this.storageKey);
 		this.excludedBuiltins = readKeys(storage, this.storageKey + '.excludedBuiltins');
+		try {
+			const pins = storage.getObject<Record<string, number>>(this.storageKey + '.pins', StorageScope.PROFILE, {});
+			for (const [key, time] of Object.entries(pins)) {
+				if (Number.isFinite(time) && time > 0) { this.pins.set(key, time); }
+			}
+		} catch { /* Ignore invalid local pin metadata without losing membership. */ }
 	}
 
 	private membership(uri: string, project: LaunchpadProject, entryId?: string) {
@@ -71,7 +78,20 @@ export class WorkbenchCatalogue {
 		return project.builtin ? !keys.has(key) : keys.has(key);
 	}
 
+	// Workbench pins belong to individual joined entries, independently of Library pins.
+	pinnedAt(uri: string, project: LaunchpadProject, entryId?: string): number | undefined {
+		return this.pins.get(this.membership(uri, project, entryId).key);
+	}
+
+	setPinned(uri: string, project: LaunchpadProject, entryId: string | undefined, pinned: boolean): void {
+		const { key } = this.membership(uri, project, entryId);
+		if (pinned === this.pins.has(key) || (pinned && !this.isJoined(uri, project, entryId))) { return; }
+		if (pinned) { this.pins.set(key, Date.now()); } else { this.pins.delete(key); }
+		this.storage.store(this.storageKey + '.pins', Object.fromEntries(this.pins), StorageScope.PROFILE, StorageTarget.MACHINE);
+	}
+
 	setJoined(uri: string, project: LaunchpadProject, entryId: string | undefined, joined: boolean): void {
+		if (!joined) { this.setPinned(uri, project, entryId, false); }
 		const { keys, key } = this.membership(uri, project, entryId);
 		if (project.builtin ? !joined : joined) { keys.add(key); } else { keys.delete(key); }
 		this.storage.store(project.builtin ? this.storageKey + '.excludedBuiltins' : this.storageKey, [...keys], StorageScope.PROFILE, StorageTarget.MACHINE);

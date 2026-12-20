@@ -3,6 +3,13 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 .lp-chat-rail .lp-query { text-overflow: ellipsis; }
+/* Keep the pin on the project row when the history expands beneath it. */
+.lp-chat-tree .lp-index-line > :is(.lp-index-row,.lp-chat-blocked) { grid-area: 1 / 1; }
+.studio-launchpad .lp-chat-tree .lp-index-line > button.lp-index-pin {
+	grid-area: 1 / 1; position: relative; inset: auto; transform: none; justify-self: end; align-self: center; margin-inline-end: 2px;
+}
+.studio-launchpad .lp-chat-tree .lp-index-line:has(> .lp-chat-history:hover) > .lp-index-pin:not(:focus-visible) { opacity: 0; pointer-events: none; }
+.lp-chat-tree .lp-index-line:has(> .lp-chat-history:hover) > .lp-index-row .lp-index-status { visibility: visible; }
 .lp-chat-tree p { color: var(--lp-muted); text-align: center; }
 .lp-chat-history { display: grid; gap: 2px; min-width: 0; margin: 3px 0 6px 18px; padding-inline-start: 4px; border-inline-start: 1px solid var(--lp-line); }
 .lp-index-children .lp-chat-history { margin-inline-start: 14px; }
@@ -33,7 +40,7 @@
 .studio-launchpad .lp-chat-row button :is(.lp-chat-timed_out,.lp-chat-interrupted) { color: var(--vscode-editorWarning-foreground); }
 .studio-launchpad .lp-chat-row button .lp-chat-aborted { color: var(--lp-muted); }
 @media (max-width: 1000px) {
-	.lp-chats :is(.lp-index-projects,.lp-index-builtin) .lp-purpose { display: none; }
+	.lp-chat-tree :is(.lp-index-projects,.lp-index-pinned) .lp-purpose { display: none; }
 	.lp-chats[data-kind=workflow] .lp-chat-history { margin-inline-start: 6px; }
 	.studio-launchpad .lp-chats[data-kind=workflow] .lp-chat-row > .lp-chat-link { gap: 4px; padding-inline: 3px 6px; }
 }

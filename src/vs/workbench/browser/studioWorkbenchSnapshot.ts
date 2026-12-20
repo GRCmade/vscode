@@ -9,8 +9,7 @@ import { entryKinds, type EntryKind, type Group } from './studioLaunchpadWorkben
 export interface WorkbenchLocation { kind: EntryKind; uri: string; projectId: string; entryId: string; id?: string }
 export interface PreviewEntry extends WorkbenchLocation {
 	name: string;
-	builtin: boolean;
-	pinned: boolean;
+	workbenchPinnedAt?: number;
 	history: { id: string; title: string; updatedAt: number }[];
 }
 
@@ -28,13 +27,14 @@ export function readWorkbenchSnapshot(storage: IStorageService, scope: string): 
 		if (snapshot.scope !== scope || !Array.isArray(snapshot.rows) || snapshot.rows.length > maxEntries) { return []; }
 		return snapshot.rows.filter((row: PreviewEntry) => row && entryKinds.includes(row.kind)
 			&& [row.uri, row.name, row.projectId, row.entryId].every(value => typeof value === 'string')
+			&& (row.workbenchPinnedAt === undefined || Number.isFinite(row.workbenchPinnedAt))
 			&& Array.isArray(row.history) && row.history.length <= maxRecords
 			&& row.history.every(item => item && typeof item.id === 'string' && typeof item.title === 'string' && Number.isFinite(item.updatedAt)));
 	} catch { return []; }
 }
 
 export function writeWorkbenchSnapshot(storage: IStorageService, scope: string, copies: readonly {
-	group: Group; hostUri: string; name: string; builtin?: boolean; pinnedAt?: number;
+	group: Group; hostUri: string; name: string; pinnedAt?: number;
 }[], current?: { uri: string; key: string; id?: string }): void {
 	const rows: PreviewEntry[] = [];
 	const seen = new Set<Group>();
@@ -56,7 +56,7 @@ export function writeWorkbenchSnapshot(storage: IStorageService, scope: string, 
 		if (index > 0) { history.unshift(...history.splice(index, 1)); }
 		seen.add(group);
 		const row = { kind: group.kind, uri: hostUri, projectId: group.projectId, entryId: group.entryId,
-			name: copy.name.slice(0, 160), builtin: !!copy.builtin, pinned: !!copy.pinnedAt, history };
+			name: copy.name.slice(0, 160), workbenchPinnedAt: copy.pinnedAt, history };
 		size += JSON.stringify(row).length + 1;
 		if (size > limit - 512) { break; }
 		rows.push(row);

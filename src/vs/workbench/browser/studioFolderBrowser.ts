@@ -56,6 +56,7 @@ export class FolderBrowser extends Disposable {
 		else { void this.navigate(this.position, 'refresh'); }
 	}, 160));
 	private readonly saveLater = this._register(new RunOnceScheduler(() => this.save(), 180));
+	readonly ready: Promise<void>;
 	private readonly paint = this._register(new RunOnceScheduler(() => this.render(), 0));
 	private readonly date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 	private readonly back: FolderPosition[] = [];
@@ -141,7 +142,7 @@ export class FolderBrowser extends Disposable {
 		this.navigation();
 		const start = initialPosition(typeof saved?.path === 'string' ? saved.path : '');
 		start.selected = saved?.selected; start.scroll = saved?.scroll ?? 0;
-		void this.navigate(start, 'restore');
+		this.ready = this.navigate(start, 'restore');
 	}
 
 	focus(): void { this.viewport.focus({ preventScroll: true }); }

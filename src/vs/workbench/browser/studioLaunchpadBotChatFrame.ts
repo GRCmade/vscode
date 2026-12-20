@@ -51,10 +51,11 @@ export class BotChatFrame extends Disposable {
 	get connected(): boolean { return this.ready; }
 	get dirty(): boolean { return this.busy || !!this.tools?.dirty; }
 
-	constructor(private readonly kind: WorkbenchKind, actions: BotChatActions, body: HTMLElement, title: string, target: BotChatTarget, selected: (id?: string) => void, error: (reason: string) => void) {
+	constructor(private readonly kind: WorkbenchKind, actions: BotChatActions, body: HTMLElement, title: string, target: BotChatTarget, selected: (id?: string) => void, error: (reason: string) => void, standby = false) {
 		super();
 		const viewType = entryWorkbenches[kind].view;
 		this.surface.className = 'lp-chat-surface';
+		this.surface.inert = standby;
 		body.prepend(this.surface);
 		const source = new CancellationTokenSource();
 		this._register(toDisposable(() => source.dispose(true)));
@@ -82,10 +83,12 @@ export class BotChatFrame extends Disposable {
 			selected(kind === 'kanban' ? undefined : message.id);
 		}));
 		webview.mountTo(this.surface, mainWindow);
-		this.deadline.schedule();
+		this.deadline.schedule(standby ? 20000 : 60000);
 		void actions.views.resolve(viewType, { title, webview, onDidChangeVisibility: this.visibility.event, onDispose: webview.onDidDispose,
 			dispose: () => fail('closed'), show: preserveFocus => { if (!preserveFocus && !this.surface.inert && !this._store.isDisposed) { webview.focus(); } },
-		}, source.token).catch(() => fail('failed'));
+		}, source.token).then(() => {
+			if (!this._store.isDisposed && this.surface.inert) { this.visibility.fire(false); }
+		}, () => fail('failed'));
 	}
 
 	preview(accessor: ServicesAccessor, target: BotChatPreview, area: HTMLElement, label: string) {
@@ -94,7 +97,13 @@ export class BotChatFrame extends Disposable {
 		return this.tools.open(accessor, target);
 	}
 
+	hold(): void {
+		this.setVisible(false);
+		this.surface.classList.add('lp-chat-held');
+	}
+
 	setVisible(visible: boolean): void {
+		this.surface.classList.remove('lp-chat-held');
 		if (this.surface.inert === !visible) { return; }
 		this.surface.inert = !visible;
 		this.tools?.setVisible(visible);

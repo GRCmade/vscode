@@ -19,7 +19,9 @@ export class LaunchpadFolderFrame extends Disposable {
 	private readonly surface = element('div', 'lp-chat-surface');
 	private readonly browser: FolderBrowser;
 	private tools?: BotChatTools;
-	readonly connected = true;
+	private mounted = false;
+	get connected(): boolean { return this.mounted; }
+	get ready(): Promise<void> { return this.browser.ready; }
 	get dirty(): boolean { return !!this.tools?.dirty; }
 
 	constructor(instantiation: IInstantiationService, area: HTMLElement, body: HTMLElement, project: LaunchpadProject, owner: string | null, t: LaunchpadLabel) {
@@ -54,10 +56,17 @@ export class LaunchpadFolderFrame extends Disposable {
 			if (this.surface.clientWidth && !this.surface.inert) { this.browser.layout(); }
 		});
 		resize.observe(this.surface);
+		void this.ready.then(() => { this.mounted = true; });
 		this._register(toDisposable(() => { resize.disconnect(); this.surface.remove(); }));
 	}
 
+	hold(): void {
+		this.setVisible(false);
+		this.surface.classList.add('lp-chat-held');
+	}
+
 	setVisible(visible: boolean): void {
+		this.surface.classList.remove('lp-chat-held');
 		this.surface.inert = !visible;
 		this.tools?.setVisible(visible);
 		if (visible) { this.browser.layout(); }

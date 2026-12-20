@@ -41,6 +41,8 @@ export interface LaunchpadState {
 	libraryCategory?: LibraryProjectCategory;
 	libraryLoading?: boolean;
 	libraryPreview?: boolean;
+	workbenchScope?: string;
+	workbenchPending?: boolean;
 	libraryAppearance?: LibraryAppearance;
 	toolbar?: LaunchpadToolbar;
 }
@@ -139,7 +141,7 @@ export class StudioLaunchpadView extends Disposable {
 			this.workbench = this._register(new LaunchpadEntryWorkbench(t, commands, this.picker, this.search, actions.contextMenu, actions.botChats, notifications, () => {
 				if (this.active !== 'workbench') { this.select('workbench'); }
 				else if (this.compact.matches) { this.setCollapsed(true); }
-			}));
+			}, () => this.select('library')));
 			this.active = 'workbench';
 		}
 		for (const [id, name, glyph] of [

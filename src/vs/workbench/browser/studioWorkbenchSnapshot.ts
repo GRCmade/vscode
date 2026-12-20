@@ -1,0 +1,69 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+import { IStorageService, StorageScope, StorageTarget } from '../../platform/storage/common/storage.js';
+import { entryKinds, type EntryKind, type Group } from './studioLaunchpadWorkbenchCatalogue.js';
+
+export interface WorkbenchLocation { kind: EntryKind; uri: string; projectId: string; entryId: string; id?: string }
+export interface PreviewEntry extends WorkbenchLocation {
+	name: string;
+	builtin: boolean;
+	pinned: boolean;
+	history: { id: string; title: string; updatedAt: number }[];
+}
+
+const key = 'studio.launchpad.workbench.preview.v1';
+const limit = 96 * 1024;
+const maxEntries = 64;
+const maxRecords = 10;
+
+/** The last profile preview is display data only. Never restore runtime handles, drafts, grants or live status. */
+export function readWorkbenchSnapshot(storage: IStorageService, scope: string): PreviewEntry[] {
+	try {
+		const raw = storage.get(key, StorageScope.PROFILE);
+		if (!raw || raw.length > limit) { return []; }
+		const snapshot = JSON.parse(raw);
+		if (snapshot.scope !== scope || !Array.isArray(snapshot.rows) || snapshot.rows.length > maxEntries) { return []; }
+		return snapshot.rows.filter((row: PreviewEntry) => row && entryKinds.includes(row.kind)
+			&& [row.uri, row.name, row.projectId, row.entryId].every(value => typeof value === 'string')
+			&& Array.isArray(row.history) && row.history.length <= maxRecords
+			&& row.history.every(item => item && typeof item.id === 'string' && typeof item.title === 'string' && Number.isFinite(item.updatedAt)));
+	} catch { return []; }
+}
+
+export function writeWorkbenchSnapshot(storage: IStorageService, scope: string, copies: readonly {
+	group: Group; hostUri: string; name: string; builtin?: boolean; pinnedAt?: number;
+}[], current?: { uri: string; key: string; id?: string }): void {
+	const rows: PreviewEntry[] = [];
+	const seen = new Set<Group>();
+	const active = (copy: typeof copies[number]) => copy.hostUri === current?.uri && copy.group.key === current.key;
+	let size = 0;
+	for (const copy of [...copies].sort((a, b) => Number(active(b)) - Number(active(a)))) {
+		const { group, hostUri } = copy;
+		if (group.unavailable) { continue; }
+		const history: PreviewEntry['history'] = [];
+		for (const item of group.sessions) {
+			if (item.executingUri ? item.executingUri !== hostUri : seen.has(group)) { continue; }
+			if (history.length >= maxRecords && (!active(copy) || !current?.id)) { break; }
+			if (history.length >= maxRecords && item.id !== current?.id) { continue; }
+			if (history.length >= maxRecords) { history.pop(); }
+			history.push({ id: item.id, title: item.title.slice(0, 160), updatedAt: item.updatedAt });
+		}
+		history.sort((a, b) => b.updatedAt - a.updatedAt);
+		const index = active(copy) ? history.findIndex(item => item.id === current?.id) : -1;
+		if (index > 0) { history.unshift(...history.splice(index, 1)); }
+		seen.add(group);
+		const row = { kind: group.kind, uri: hostUri, projectId: group.projectId, entryId: group.entryId,
+			name: copy.name.slice(0, 160), builtin: !!copy.builtin, pinned: !!copy.pinnedAt, history };
+		size += JSON.stringify(row).length + 1;
+		if (size > limit - 512) { break; }
+		rows.push(row);
+		if (rows.length >= maxEntries) { break; }
+	}
+	const value = JSON.stringify({ scope, rows });
+	if (value.length <= limit && storage.get(key, StorageScope.PROFILE) !== value) {
+		storage.store(key, value, StorageScope.PROFILE, StorageTarget.MACHINE);
+	}
+}

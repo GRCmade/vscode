@@ -558,6 +558,8 @@ export class StudioWebLaunchpad extends Disposable {
 		const builtins = new Set(this.builtinProjects?.map(project => project.uri));
 		this.view.update({ windows: [], recent: recent?.filter(project => !builtins.has(project.uri)).map(project =>
 			this.missingProjects.has(project.uri) ? { ...project, missing: true } : project) ?? [], builtinProjects: this.builtinProjects,
+			workbenchScope: this.projectScopeReady() ? JSON.stringify([this.authority, this.account?.workspaceOwner ?? null]) : undefined,
+			workbenchPending: !this.builtinSettled,
 			libraryLoading: recent === undefined || !!state && !recent.length && !this.builtinProjects?.length && !this.builtinSettled,
 			platform: !!state?.platform, account: this.account, inbox: this.inbox, canCreate: !!state?.canCreate && !state.busy,
 			notices: this.notices.list(), notificationUnread: this.socialUnread || this.notices.hasUnread(), dismissedSocialNoticeIds: this.notices.dismissedSocialNoticeIds });

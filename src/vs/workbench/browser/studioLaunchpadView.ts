@@ -141,7 +141,7 @@ export class StudioLaunchpadView extends Disposable {
 			this.workbench = this._register(new LaunchpadEntryWorkbench(t, commands, this.picker, this.search, actions.contextMenu, actions.botChats, notifications, () => {
 				if (this.active !== 'workbench') { this.select('workbench'); }
 				else if (this.compact.matches) { this.setCollapsed(true); }
-			}, () => this.select('library')));
+			}, uri => this.select('library', uri), actions.reveal, actions.copyPath));
 			this.active = 'workbench';
 		}
 		for (const [id, name, glyph] of [

@@ -799,6 +799,10 @@ class BaseMenuActionViewItem extends BaseActionViewItem {
 
 		this.check = append(this.item, $('span.menu-item-check' + ThemeIcon.asCSSSelector(Codicon.menuSelection)));
 		this.check.setAttribute('role', 'none');
+		if (this.action.id.startsWith('studio.') && this.action.class?.startsWith('codicon codicon-') && this.action.checked === undefined) {
+			this.check.className = 'menu-item-check studio-menu-symbol ' + this.action.class;
+			this.check.setAttribute('aria-hidden', 'true');
+		}
 
 		this.label = append(this.item, $('span.action-label'));
 

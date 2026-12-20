@@ -341,13 +341,14 @@ export class LaunchpadLibrary extends Disposable {
 		const preview = this.preview || p.previewOnly;
 		const scopeKey = this.appearance?.key;
 		const revision = this.actionRevision;
-		const action = (id: string, label: string, run: () => void) => toAction({ id: `studio.library.${id}`, label, run: () => {
+		const icons: Record<string, string> = { details: 'info', open: 'folder-opened', openInNewWindow: 'open-in-window', workbench: 'layout', pin: 'pin', unpin: 'pinned', reveal: 'folder', copyPath: 'copy', forget: 'close' };
+		const action = (id: string, label: string, run: () => void) => toAction({ id: `studio.library.${id}`, label, class: icons[id] ? 'codicon codicon-' + icons[id] : undefined, run: () => {
 			if (revision === this.actionRevision && this.loading.hidden && this.projects.has(p.uri)) { run(); }
 		} });
 		const items: IAction[] = [action('details', t('View details', '查看详情'), () => this.show(p.uri)),
 			action('open', preview ? t('Open project', '打开项目') : this.actions.openLabel?.(p) ?? openProjectLabel(p, t), () => preview ? this.actions.openPreview?.(p, scopeKey) : this.actions.project(p))];
 		if (preview) {
-			this.actions.contextMenu.showContextMenu({ getAnchor: () => point ?? origin, getActions: () => items, autoSelectItem: !point });
+			this.actions.contextMenu.showContextMenu({ getMenuClassName: () => 'studio-workbench-menu', getAnchor: () => point ?? origin, getActions: () => items, autoSelectItem: !point });
 			return;
 		}
 		if (this.actions.openInNewWindow && p.windowId !== undefined && !p.remote && !p.missing) {
@@ -365,7 +366,7 @@ export class LaunchpadLibrary extends Disposable {
 			const label = p.remote ? t('Remove from library', '从项目仓库移除') : p.managed ? t('Remove folder Bot…', '移除分身…') : t('Remove from history…', '移除打开记录…');
 			items.push(new Separator(), action('forget', label, () => this.actions.remove(p)));
 		}
-		this.actions.contextMenu.showContextMenu({ getAnchor: () => point ?? origin, getActions: () => items, autoSelectItem: !point });
+		this.actions.contextMenu.showContextMenu({ getMenuClassName: () => 'studio-workbench-menu', getAnchor: () => point ?? origin, getActions: () => items, autoSelectItem: !point });
 	}
 
 	private bindMenu(row: HTMLButtonElement, p: LaunchpadProject): void {

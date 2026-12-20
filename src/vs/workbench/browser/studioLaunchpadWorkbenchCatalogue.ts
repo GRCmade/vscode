@@ -12,11 +12,11 @@ export type EntryKind = WorkbenchKind | 'folder';
 export const entryKinds = ['bot', 'workflow', 'kanban', 'folder'] as const;
 export interface WorkbenchEntry { type: EntryKind; entryId?: string; name: string }
 export interface Chat {
-	id: string; title: string; im: boolean; updatedAt: number; pinnedAt: number;
+	id: string; title: string; im: boolean; protected?: boolean; updatedAt: number; pinnedAt: number;
 	status?: 'running' | 'waiting' | 'background' | 'failed' | 'success' | 'aborted' | 'timed_out' | 'interrupted'; executingUri?: string;
 }
-interface History { key: string; uris: string[]; projectId: string; entryId: string; sessions: Chat[]; unavailable?: boolean }
-export interface Group extends History { kind: EntryKind }
+interface History { key: string; archivedCount?: number; uris: string[]; projectId: string; entryId: string; sessions: Chat[]; unavailable?: boolean }
+export interface Group extends History { kind: EntryKind; historyKey?: string }
 interface Catalogue { groups: History[]; blocked: { uri: string; entryId?: string }[] }
 interface Target { uri: string; projectId?: string; entryId?: string }
 
@@ -122,13 +122,13 @@ export class WorkbenchCatalogue {
 
 	invalidate(): void { this.reading = undefined; }
 
-	async refresh(commands: ICommandService, complete: (changed: boolean) => void): Promise<void> {
+	async refresh(commands: ICommandService, complete: (changed: boolean) => void, protectedIds?: string[]): Promise<void> {
 		if (this.kind === 'folder' || !this.targets.length) { return; }
 		if (this.reading) { this.reading.next = complete; return; }
 		const read: NonNullable<WorkbenchCatalogue['reading']> = {};
 		this.reading = read;
 		try {
-			const result = await commands.executeCommand<Catalogue>(entryWorkbenches[this.kind].list, this.owner, this.targets).catch(() => undefined);
+			const result = await commands.executeCommand<Catalogue>(entryWorkbenches[this.kind].list, this.owner, this.targets, protectedIds).catch(() => undefined);
 			if (this.reading !== read) { return; }
 			this.loaded = true;
 			if (!result) {
@@ -145,14 +145,14 @@ export class WorkbenchCatalogue {
 				this.blocked = result.blocked;
 				this.groups = result.groups.map(group => {
 					const key = JSON.stringify([this.kind, group.key]);
-					return { ...group, kind: this.kind, key, sessions: this.kind === 'kanban' ? [] : group.sessions ?? this.groups.find(g => g.key === key)?.sessions ?? [] };
+					return { ...group, kind: this.kind, key, historyKey: group.key, sessions: this.kind === 'kanban' ? [] : group.sessions ?? this.groups.find(g => g.key === key)?.sessions ?? [] };
 				});
 			}
 			complete(changed);
 		} finally {
 			if (this.reading === read) {
 				this.reading = undefined;
-				if (read.next) { void this.refresh(commands, read.next); }
+				if (read.next) { void this.refresh(commands, read.next, protectedIds); }
 			}
 		}
 	}

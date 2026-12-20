@@ -261,6 +261,7 @@ export class LaunchpadProfile extends Disposable {
 		if (meta?.childElementCount) { activate.append(meta); }
 		item.append(activate);
 		const menu = (point?: { x: number; y: number }) => this.actions.contextMenu.showContextMenu({
+			getMenuClassName: () => 'studio-workbench-menu',
 			getAnchor: () => point ?? activate, getActions: () => actions(activate), autoSelectItem: !point,
 		});
 		activate.addEventListener('contextmenu', e => {
@@ -287,7 +288,8 @@ export class LaunchpadProfile extends Disposable {
 
 	private menuAction(id: string, label: string, run: () => void | Promise<void>, enabled = true): IAction {
 		const scope = this.changing;
-		return toAction({ id: `studio.social.${id}`, label, enabled, run: () => { if (scope === this.changing) { return run(); } } });
+		const icons: Record<string, string> = { open: 'comment-discussion', details: 'info', pin: 'pin', unpin: 'pinned', favorite: 'star-empty', unfavorite: 'star-full', read: 'mail-read', remove: 'close', 'accept-invite': 'check', 'decline-invite': 'close' };
+		return toAction({ id: `studio.social.${id}`, label, class: 'codicon codicon-' + (icons[id] ?? 'chevron-right'), enabled, run: () => { if (scope === this.changing) { return run(); } } });
 	}
 
 	private entries(identity: NamedIdentity, preview: string, key: string, open: () => void, state?: ConversationState, contact?: StudioPerson | StudioGroup, group = false): HTMLLIElement {

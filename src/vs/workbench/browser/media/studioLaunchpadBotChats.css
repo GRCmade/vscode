@@ -3,15 +3,50 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 .lp-chat-rail .lp-query { text-overflow: ellipsis; }
-/* Keep the pin on the project row when the history expands beneath it. */
+.lp-row-tools { display: flex; gap: 2px; align-items: center; opacity: 0; pointer-events: none; }
 .lp-chat-tree .lp-index-line > :is(.lp-index-row,.lp-chat-blocked) { grid-area: 1 / 1; }
-.studio-launchpad .lp-chat-tree .lp-index-line > button.lp-index-pin {
-	grid-area: 1 / 1; position: relative; inset: auto; transform: none; justify-self: end; align-self: center; margin-inline-end: 2px;
+.lp-chat-tree .lp-index-line > .lp-row-tools { grid-area: 1 / 1; position: relative; justify-self: end; align-self: center; margin-inline-end: 3px; }
+.studio-launchpad .lp-row-tools > .lp-tool { width: 25px; height: 25px; border-radius: 50%; }
+.studio-launchpad .lp-row-tools > .lp-tool:hover:not(:disabled) { background: color-mix(in srgb, currentColor 13%, transparent); }
+.lp-chat-tree :is(.lp-index-row,.lp-chat-blocked):is(:hover,:focus-visible) + .lp-row-tools,
+.lp-chat-tree .lp-row-tools:is(:hover,:focus-within),.lp-chat-row:is(:hover,:focus-within) > .lp-row-tools { opacity: 1; pointer-events: auto; }
+.lp-chat-tree .lp-index-line:has(> .lp-row-tools:is(:hover,:focus-within)) > .lp-index-row,
+.lp-chat-tree .lp-index-line > .lp-index-row:is(:hover,:focus-visible) { padding-inline-end: 60px; }
+.lp-chat-tree .lp-index-line:has(> .lp-row-tools:is(:hover,:focus-within)) > .lp-index-row :is(.lp-index-status,.lp-purpose),
+.lp-chat-tree .lp-index-row:is(:hover,:focus-visible) :is(.lp-index-status,.lp-purpose) { display: none; }
+.lp-chat-row > .lp-row-tools { position: absolute; inset-inline-end: 3px; }
+.studio-launchpad .lp-chat-row:is(:hover,:focus-within):has(> .lp-row-tools) > .lp-chat-link { padding-inline-end: 60px; }
+.lp-chat-row:is(:hover,:focus-within):has(> .lp-row-tools) > .lp-chat-link > :is(time,.codicon:last-child) { display: none; }
+.lp-chat-row .lp-chat-text { overflow: hidden; }
+.studio-launchpad .lp-workbench-tip {
+	position: fixed; inset: auto; margin: 0; padding: 6px; width: min(316px,calc(100vw - 16px)); max-height: calc(100vh - 16px);
+	color: var(--lp-text); background: var(--lp-panel); border: 1px solid var(--lp-line); border-radius: 12px;
+	box-shadow: 0 8px 26px #0003; font: inherit; pointer-events: auto; overflow: auto; user-select: text;
 }
-.studio-launchpad .lp-chat-tree .lp-index-line:has(> .lp-chat-history:hover) > .lp-index-pin:not(:focus-visible) { opacity: 0; pointer-events: none; }
-.lp-chat-tree .lp-index-line:has(> .lp-chat-history:hover) > .lp-index-row .lp-index-status { visibility: visible; }
+.lp-workbench-tip .lp-tip-line { display: flex; align-items: center; gap: 9px; padding: 8px; color: var(--lp-muted); }
+.lp-workbench-tip .lp-tip-line:first-child { color: var(--lp-strong); font-weight: 550; }
+.lp-workbench-tip .lp-tip-line > span:nth-child(2) { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.lp-workbench-tip time { white-space: nowrap; color: var(--lp-muted); font-size: 12px; font-weight: 400; }
+.lp-workbench-tip .lp-tip-line:last-of-type:not(:first-child) { border-top: 1px solid var(--lp-line); }
+.studio-launchpad .lp-tip-details { width: 100%; justify-content: start; gap: 9px; padding: 8px; }
+.studio-launchpad .lp-tip-line .lp-index-pin { width: 24px; height: 24px; }
+.monaco-workbench :is(.studio-workbench-menu,.studio-launchpad-menu) .monaco-menu-container,
+.monaco-workbench.studio-launchpad-window .monaco-menu-container { padding: 5px; border-radius: 12px; box-shadow: 0 10px 32px #0003; }
+.monaco-workbench :is(.studio-workbench-menu,.studio-launchpad-menu) .monaco-menu .action-menu-item,
+.monaco-workbench.studio-launchpad-window .monaco-menu .action-menu-item { min-height: 30px; border-radius: 7px; }
+.monaco-workbench .studio-workbench-menu :is(.monaco-menu-container,.monaco-menu) {
+	background-color: var(--vscode-editorWidget-background,var(--vscode-sideBar-background,var(--vscode-editor-background))) !important;
+}
+.monaco-workbench .studio-workbench-menu .monaco-menu { padding: 5px; border-radius: 11px; border: 1px solid var(--lp-line); }
+.studio-launchpad .lp-chat-tree .lp-index-line:has(> .lp-chat-history:hover) > .lp-index-row:not([aria-current]) { background: transparent; }
+.studio-launchpad .lp-chat-tree .lp-index-line:has(> .lp-row-tools:hover) > .lp-index-row { background: var(--lp-hover); }
+.monaco-workbench .studio-workbench-menu .monaco-menu .action-menu-item { min-width: 192px; font-size: 13px; }
+.monaco-workbench .studio-workbench-menu .monaco-menu .action-item.focused > .action-menu-item { background: var(--lp-active,var(--vscode-menu-selectionBackground)) !important; }
+.monaco-workbench .studio-workbench-menu .monaco-menu .action-label.separator { border-color: var(--lp-line) !important; border-bottom: 1px solid var(--lp-line) !important; }
+.monaco-workbench .studio-workbench-menu .monaco-menu .action-item:not(.disabled) .action-menu-item { color: var(--lp-text) !important; }
+.monaco-workbench .studio-workbench-menu .monaco-menu .menu-item-check.studio-menu-symbol { visibility: visible; opacity: 1; }
 .lp-chat-tree p { color: var(--lp-muted); text-align: center; }
-.lp-chat-history { display: grid; gap: 2px; min-width: 0; margin: 3px 0 6px 18px; padding-inline-start: 4px; border-inline-start: 1px solid var(--lp-line); }
+.lp-chat-history { display: grid; gap: 2px; min-width: 0; margin: 2px 0 6px 21px; }
 .lp-index-children .lp-chat-history { margin-inline-start: 14px; }
 .lp-chat-history .lp-chat-none { padding: 6px; }
 .lp-chat-tree .lp-index-dot-waiting { color: var(--vscode-editorWarning-foreground); }
@@ -31,7 +66,8 @@
 .lp-chat-row .lp-chat-text { display: grid; gap: 2px; min-width: 0; flex: 1; }
 .lp-chat-row .lp-chat-text > * { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .lp-chat-row :is(time,small,.codicon) { flex: none; }
-.studio-launchpad .lp-chat-more { margin-inline-start: 24px; font-size: 12px; color: var(--lp-muted); }
+.studio-launchpad .lp-chat-more { margin: 0; justify-self: start; padding: 5px 6px; font-size: 13px; color: var(--lp-muted); }
+.studio-launchpad .lp-chat-history .lp-chat-more { margin-inline-start: 0; }
 .lp-chat-blocked { color: var(--lp-muted); white-space: normal; overflow-wrap: anywhere; }
 .studio-launchpad .lp-chat-row button :is(.lp-chat-running,.lp-chat-background) { color: var(--vscode-charts-green); }
 .studio-launchpad .lp-chat-row button .lp-chat-waiting { color: var(--vscode-editorWarning-foreground); }

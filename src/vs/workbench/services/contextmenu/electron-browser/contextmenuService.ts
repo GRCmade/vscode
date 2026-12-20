@@ -36,10 +36,11 @@ export class ContextMenuService implements IContextMenuService {
 	declare readonly _serviceBrand: undefined;
 
 	private impl: HTMLContextMenuService | NativeContextMenuService;
+	private readonly studioMenus: HTMLContextMenuService;
 	private listener?: IDisposable;
 
-	get onDidShowContextMenu(): Event<void> { return this.impl.onDidShowContextMenu; }
-	get onDidHideContextMenu(): Event<void> { return this.impl.onDidHideContextMenu; }
+	get onDidShowContextMenu(): Event<void> { return Event.any(this.impl.onDidShowContextMenu, this.studioMenus.onDidShowContextMenu); }
+	get onDidHideContextMenu(): Event<void> { return Event.any(this.impl.onDidHideContextMenu, this.studioMenus.onDidHideContextMenu); }
 
 	constructor(
 		@INotificationService notificationService: INotificationService,
@@ -60,6 +61,7 @@ export class ContextMenuService implements IContextMenuService {
 		// set initial context menu service
 		let isNativeContextMenu = hasNativeContextMenu(configurationService);
 		this.impl = createContextMenuService(isNativeContextMenu);
+		this.studioMenus = new HTMLContextMenuService(telemetryService, notificationService, contextViewService, keybindingService, menuService, contextKeyService);
 
 		// MacOS does not need a restart when the menu style changes
 		// It should update the context menu style on menu style configuration change
@@ -84,9 +86,14 @@ export class ContextMenuService implements IContextMenuService {
 	dispose(): void {
 		this.listener?.dispose();
 		this.impl.dispose();
+		this.studioMenus.dispose();
 	}
 
 	showContextMenu(delegate: IContextMenuDelegate | IContextMenuMenuDelegate): void {
+		if (delegate.getMenuClassName?.() === 'studio-workbench-menu') {
+			this.studioMenus.showContextMenu(delegate);
+			return;
+		}
 		this.impl.showContextMenu(delegate);
 	}
 }

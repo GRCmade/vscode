@@ -139,6 +139,8 @@ interface ProjectDetailsOptions {
 	actions: readonly HTMLElement[];
 	secondaryActions?: HTMLElement;
 	openEntry?(entryId: string): void;
+	entryAction?(entry: ProjectDetailsEntry): HTMLElement | undefined;
+	defaultEntry?: ProjectDetailsEntry;
 	currentWindow?: boolean;
 	extraFacts?: [label: string, value: string | undefined][];
 	usage?: HTMLElement;

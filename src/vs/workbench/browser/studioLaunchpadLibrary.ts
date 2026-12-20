@@ -15,7 +15,7 @@ import type { IHoverService } from '../../platform/hover/browser/hover.js';
 import { studioBotIcon } from '../common/studioProjectIcons.js';
 import { hasProjectRuntimeDependencies, projectDetails, projectTypeMark, storeUpgradeControl, type StudioRuntimeDependencyReader } from './studioProjectDetails.js';
 import { PublishedProjectLookup, type LibraryAppearance, type PublishedProjects, type PublishedReader } from './studioPublishedProjects.js';
-import { listingLabel, projectPurpose, publishedBadge, projectBotAction, projectBotManagementLabel, projectDetailActionGroup, projectRuntimeDependencyView, type ProjectBotAction } from './studioProjectDetailsView.js';
+import { listingLabel, projectPurpose, publishedBadge, projectBotAction, projectBotManagementLabel, projectDetailActionGroup, projectRuntimeDependencyView, type ProjectBotAction, type ProjectDetailsEntry } from './studioProjectDetailsView.js';
 import { projectUsageKey, StudioProjectUsage, type ProjectUsageBridge } from './studioProjectUsage.js';
 import { edition, LaunchpadProject, libraryArtwork, openProjectLabel, projectMark, typeLabel } from './studioLaunchpadCards.js';
 import { compareLibraryRows, displayVersion, libraryGroups, libraryVariants, type LibraryGroup, type LibraryVariant } from './studioLaunchpadVariants.js';
@@ -49,7 +49,7 @@ export interface LibraryActions {
 	openInNewWindow?(p: LaunchpadProject): void;
 	openPreview?(p: LaunchpadProject, scopeKey?: string): Promise<void>;
 	runProject?(p: LaunchpadProject, entryId?: string): void;
-	workbenchActions?(p: LaunchpadProject): { id: string; label: string; glyph: string; open(origin: HTMLElement): void }[];
+	workbenchActions?(p: LaunchpadProject, entry?: Pick<ProjectDetailsEntry, 'entryId' | 'type'>): { id: string; label: string; glyph: string; open(origin: HTMLElement): void }[];
 	canMountBotManagement?(kind: Exclude<ProjectBotAction, 'credentials'>, project: LaunchpadProject): boolean;
 	mountBotManagement?(kind: Exclude<ProjectBotAction, 'credentials'>, project: LaunchpadProject, entryId: string | undefined, modal: LibraryBotModal): void;
 	openBotCredentials?(p: LaunchpadProject, entryId: string | undefined, modal: LibraryBotModal): void;
@@ -106,6 +106,7 @@ export class LaunchpadLibrary extends Disposable {
 	private readonly detailActionStates = new Map<DetailActionSource, DetailActionState>();
 	private readonly runningActions = new Set<string>();
 	private updateDetailActions?: () => void;
+	private readonly updateWorkbenchLabels: (() => void)[] = [];
 	private projects = new Map<string, LaunchpadProject>();
 	private originals = new Map<string, LaunchpadProject>();
 	private readonly published = new PublishedProjectLookup();
@@ -802,6 +803,7 @@ export class LaunchpadLibrary extends Disposable {
 		};
 		this.updateIndexStatuses();
 		if (activityOnly && (selected || group)) { restoreFocus(); return; }
+		this.updateWorkbenchLabels.length = 0;
 		if (selected) {
 			const selection = this.selectedGroup;
 			const showDetails = (detail: HTMLElement) => {
@@ -889,14 +891,31 @@ export class LaunchpadLibrary extends Disposable {
 				}
 			}
 			const usage = this.projectUsage(selected);
-			const workbenches = this.preview ? [] : (this.actions.workbenchActions?.(selected) ?? []).map(item => {
-				const open = button(item.label, item.glyph, () => item.open(open), 'studio-project-action lp-outline');
-				open.dataset.key = `${item.id}:${selected.uri}`;
+			const entryAction = (entry: ProjectDetailsEntry) => {
+				const [item] = this.actions.workbenchActions?.(selected, entry) ?? [];
+				if (!item) { return undefined; }
+				const open = button('', item.glyph, () => item.open(open), 'studio-project-action lp-outline');
+				const label = element('span');
+				open.append(label);
+				open.dataset.key = `workbench:${selected.uri}:${entry.type}:${entry.entryId ?? ''}`;
+				const updateLabel = () => {
+					const text = item.label;
+					if (label.textContent === text) { return; }
+					label.textContent = text;
+					open.setAttribute('aria-label', `${text}: ${entry.name}`);
+				};
+				updateLabel();
+				this.updateWorkbenchLabels.push(updateLabel);
 				return open;
-			});
-			const detail = projectDetails(selected, t, { actions: [primary, ...workbenches, more], secondaryActions, usage: usage?.element,
+			};
+			// Before an entry manifest is available, the workbench can resolve the project's default entry.
+			const fallback = !selected.entries?.length && selected.projectType
+				? { name: selected.name, type: selected.projectType, primary: true } : undefined;
+			const fallbackAction = fallback && entryAction(fallback);
+			const detail = projectDetails(selected, t, { actions: [primary, more], secondaryActions, usage: usage?.element,
 				runtimeDependencies: this.projectRuntimeDependencies(selected), versionAction: this.projectStoreUpdate(selected),
-				openEntry: canRun ? runProject : undefined });
+				openEntry: canRun ? runProject : undefined, defaultEntry: fallbackAction ? fallback : undefined,
+				entryAction: entry => entry === fallback ? fallbackAction : entryAction(entry) });
 			// Before inspection, a runnable project can look like a plain folder. Even empty folders get artwork after inspection.
 			const hint = isPlainFolder(selected) && selected.artwork && !selected.missing ? this.folderBotHint(selected) : undefined;
 			if (hint) { primary.closest('header')?.after(hint); }
@@ -958,7 +977,11 @@ export class LaunchpadLibrary extends Disposable {
 	}
 
 	setVisible(visible: boolean): void {
-		if (visible && !this.visible) { this.runtimeDependencies?.view.refresh(); }
+		if (visible && !this.visible) {
+			// Membership can change in another tab while this detail view stays mounted.
+			for (const updateLabel of this.updateWorkbenchLabels) { updateLabel(); }
+			this.runtimeDependencies?.view.refresh();
+		}
 		this.visible = visible;
 		this.usage?.view.setVisible(visible);
 		if (visible) { this.selectedStoreUpdate.value?.refresh(); }

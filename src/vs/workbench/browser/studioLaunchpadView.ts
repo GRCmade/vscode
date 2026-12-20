@@ -158,30 +158,33 @@ export class StudioLaunchpadView extends Disposable {
 		navigation.append(this.tabs);
 		this.library = this._register(new LaunchpadLibrary(t, {
 			...actions,
-			workbenchActions: project => this.workbenches.flatMap(workbench => {
-				const entries = workbenchEntries(project, workbench.kind);
+			workbenchActions: (project, target) => this.workbenches.flatMap(workbench => {
+				if (target && target.type !== workbench.kind) { return []; }
+				const entries = workbenchEntries(project, workbench.kind).filter(entry => !target || entry.entryId === target.entryId);
 				if (!entries.length) { return []; }
 				const { labels, config } = workbench;
 				const action = (joined: boolean) => joined ? labels.open : labels.join;
-				const label = entries.length === 1 ? action(workbench.isJoined(project, entries[0].entryId))
-					: labels.title + '…';
 				const glyph = config.glyph;
 				const owner = this.state?.account?.workspaceOwner;
 				const show = (entryId?: string) => {
 					if (owner !== this.state?.account?.workspaceOwner || this.state?.libraryPreview || this.state?.libraryLoading) { return; }
 					this.select(config.tab); workbench.joinAndReveal(project, entryId);
 				};
-				return [{ id: workbench.kind === 'bot' ? 'chat' : workbench.kind, label, glyph, open: (origin: HTMLElement) => {
-					if (entries.length === 1) { show(entries[0].entryId); return; }
-					this.search.show(false, {
-						origin, placeholder: labels.choose, empty: labels.empty,
-						options: () => entries.map(entry => {
-							const joined = workbench.isJoined(project, entry.entryId);
-							const name = entries.some(other => other !== entry && other.name === entry.name) ? `${entry.name} (${entry.entryId})` : entry.name;
-							return { id: entry.entryId, label: name, description: action(joined), glyph: joined ? glyph : 'add', run: () => show(entry.entryId) };
-						}),
-					});
-				} }];
+				return [{
+					id: workbench.kind === 'bot' ? 'chat' : workbench.kind, glyph,
+					get label() { return entries.length === 1 ? action(workbench.isJoined(project, entries[0].entryId)) : labels.title + '…'; },
+					open: (origin: HTMLElement) => {
+						if (entries.length === 1) { show(entries[0].entryId); return; }
+						this.search.show(false, {
+							origin, placeholder: labels.choose, empty: labels.empty,
+							options: () => entries.map(entry => {
+								const joined = workbench.isJoined(project, entry.entryId);
+								const name = entries.some(other => other !== entry && other.name === entry.name) ? `${entry.name} (${entry.entryId})` : entry.name;
+								return { id: entry.entryId, label: name, description: action(joined), glyph: joined ? glyph : 'add', run: () => show(entry.entryId) };
+							}),
+						});
+					},
+				}];
 			}),
 			openStore: () => { this.select('store'); storeTab?.focus({ preventScroll: true }); },
 			readStoreUpdate: project => this.state?.platform ? commands.executeCommand<string>('studio.internalGetStoreProjectUpdate', { uri: project.uri }) : Promise.resolve(undefined),

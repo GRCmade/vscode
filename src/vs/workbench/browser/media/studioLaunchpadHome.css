@@ -1,0 +1,65 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.lp-home {
+	display: flex;
+	flex-direction: column;
+	container-type: inline-size;
+	padding: 36px var(--lp-pad);
+	user-select: text;
+	-webkit-user-select: text;
+}
+.lp-home-content {
+	flex: none;
+	width: min(100%, 690px);
+	margin: auto;
+	color: var(--lp-strong);
+}
+.lp-home-content > header {
+	display: grid;
+	justify-items: center;
+	gap: 16px;
+	text-align: center;
+	margin-bottom: 30px;
+}
+.lp-home-content > header img { width: 54px; height: 54px; }
+.lp-home-content h1 span { display: inline-block; max-width: 100%; }
+.lp-home-content > section {
+	display: grid;
+	grid-template-columns: 42px minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 18px;
+	padding: 23px 0;
+}
+.lp-home-content > section + section { border-top: 1px solid var(--lp-line); }
+.lp-home-assistant { --home-icon: #0d9488; }
+.lp-home-folder { --home-icon: #3481df; }
+.lp-home-store { --home-icon: #b77919; }
+.lp-home-icon {
+	display: grid;
+	place-items: center;
+	height: 42px;
+	border-radius: 10px;
+	background: color-mix(in srgb, var(--home-icon) 12%, transparent);
+	color: color-mix(in srgb, var(--home-icon) 76%, var(--lp-strong));
+}
+.lp-home-icon .codicon { font-size: 22px; }
+.lp-home .lp-home-copy h2 { font-size: 16px; font-weight: 600; }
+.lp-home .lp-home-copy p { margin-top: 5px; font-size: 14px; line-height: 1.6; color: var(--lp-muted); text-wrap: pretty; }
+.lp-home-content > section > button { min-width: 112px; font-size: 13px; }
+.studio-launchpad .lp-home-workbench { display: flex; margin: 24px auto 0; color: var(--lp-muted); font-size: 13px; border-radius: 6px; }
+.studio-launchpad .lp-home-workbench:hover { color: var(--lp-strong); }
+.studio-launchpad .lp-home-workbench .codicon { color: inherit; }
+.hc-black .lp-home-icon, .hc-light .lp-home-icon { color: var(--lp-strong); border: 1px solid var(--lp-edge); }
+
+@container (max-width: 540px) {
+	.lp-home-content > header { gap: 12px; margin-bottom: 12px; }
+	.lp-home-content > header img { width: 44px; height: 44px; }
+	.lp-home-content > header h1 { font-size: 21px; }
+	.lp-home-content > section { grid-template-columns: 34px minmax(0, 1fr); align-items: start; gap: 12px; padding: 18px 0; }
+	.lp-home-icon { height: 34px; border-radius: 8px; }
+	.lp-home-icon .codicon { font-size: 19px; }
+	.lp-home-content > section > button { grid-column: 2; justify-self: start; }
+}

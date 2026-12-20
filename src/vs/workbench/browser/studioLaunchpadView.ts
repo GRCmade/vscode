@@ -15,6 +15,7 @@ import { StorageScope, StorageTarget } from '../../platform/storage/common/stora
 import type { IQuickInputService } from '../../platform/quickinput/common/quickInput.js';
 import { STEAMHARNESS_ICON_DATA_URI } from '../common/studioBranding.js';
 import { glyph, LaunchpadProject, openProjectLabel, picture } from './studioLaunchpadCards.js';
+import { LaunchpadHome } from './studioLaunchpadHome.js';
 import { LaunchpadLibrary, LibraryActions, LibraryProjectCategory } from './studioLaunchpadLibrary.js';
 import { LaunchpadEntryWorkbench } from './studioLaunchpadBotChats.js';
 import { workbenchEntries } from './studioLaunchpadWorkbenchCatalogue.js';
@@ -55,7 +56,9 @@ interface LaunchpadActions extends Omit<LibraryActions, 'importProjects'>, Store
 	open(): void; workspace(): void; settings(): void;
 	profile?: ProfileActions & { readNotice(id: string): void };
 }
-type Tab = 'store' | 'library' | 'community' | 'profile' | 'workbench';
+const assistantProjectId = 'a3aca697-b086-459b-84e4-d357ad2d9fb2';
+const homeSeenKey = 'studio.launchpad.homeSeen';
+type Tab = 'home' | 'store' | 'library' | 'community' | 'profile' | 'workbench';
 
 export class StudioLaunchpadView extends Disposable {
 	readonly element = element('div', 'studio-launchpad');
@@ -81,6 +84,8 @@ export class StudioLaunchpadView extends Disposable {
 	private readonly store: LaunchpadStore;
 	private readonly storePage = element('div', 'lp-store-page');
 	private readonly library: LaunchpadLibrary;
+	private readonly home: LaunchpadHome;
+	private readonly brand: HTMLButtonElement;
 	private readonly workbench?: LaunchpadEntryWorkbench;
 	private readonly profile?: LaunchpadProfile;
 	private readonly t: LaunchpadLabel;
@@ -102,11 +107,12 @@ export class StudioLaunchpadView extends Disposable {
 		this.element.addEventListener('pointerdown', () => this.element.classList.add('lp-pointer'), true);
 		this.element.addEventListener('keydown', () => this.element.classList.remove('lp-pointer'), true);
 		const chrome = element('header', 'lp-titlebar');
-		const brand = button('', '', () => this.select('workbench'), 'lp-brand'), wordmark = element('span', 'lp-wordmark');
+		const brand = this.brand = button('', '', () => this.select('home'), 'lp-brand'), wordmark = element('span', 'lp-wordmark');
 		wordmark.append(element('strong', '', 'SteamHarness'), ' Studio'); brand.append(picture(STEAMHARNESS_ICON_DATA_URI), wordmark);
 		const tool = (name: string, glyph: string, run: () => void) => { const b = button('', glyph, run, 'lp-tool'); b.title = name; b.setAttribute('aria-label', name); return b; };
-		brand.id = 'lp-tab-workbench';
-		brand.title = t('Workbench', '工作台');
+		brand.id = 'lp-tab-home';
+		brand.setAttribute('aria-controls', 'lp-page-home');
+		brand.title = t('Home', '首页');
 		brand.setAttribute('aria-label', 'SteamHarness Studio · ' + brand.title);
 		this.toggle = tool(t('Toggle sidebar', '切换侧栏'), 'layout-sidebar-left', () => this.setCollapsed(!this.collapsed));
 		this.sidebar.id = 'lp-sidebar';
@@ -153,7 +159,8 @@ export class StudioLaunchpadView extends Disposable {
 				this.addProjects([uri], !!reveal && !this.element.hidden);
 				return true;
 			}));
-			this.active = 'workbench';
+			const { storage } = actions.botChats;
+			this.active = storage.isNew(StorageScope.PROFILE) && !storage.getBoolean(homeSeenKey, StorageScope.PROFILE) ? 'home' : 'workbench';
 		}
 		for (const [id, name, glyph] of [
 			['store', t('Store', '商店'), 'extensions'], ['library', t('Library', '仓库'), 'library'],
@@ -170,6 +177,12 @@ export class StudioLaunchpadView extends Disposable {
 			if (i < 0 || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) { return; }
 			e.preventDefault(); const next = buttons[e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : (i + (e.key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length]; next.focus(); this.select(next.dataset.tab as Tab);
 		});
+		this.home = new LaunchpadHome(t, () => {
+			const target = this.assistant();
+			if (!target || !this.workbench) { return; }
+			this.select('workbench');
+			this.workbench.joinAndReveal(target.project, target.entry);
+		}, actions.open, () => this.select('store'), () => this.select(this.workbench ? 'workbench' : 'library'));
 		this.library = this._register(new LaunchpadLibrary(t, {
 			...actions,
 			inWorkbench: project => workbenchEntries(project).some(entry => this.workbench?.isJoined(project, entry)),
@@ -227,7 +240,7 @@ export class StudioLaunchpadView extends Disposable {
 		}
 		if (actions.profile) { this.profile = this._register(new LaunchpadProfile(t, actions.profile, actions.profile.readNotice, this.picker)); }
 		const community = element('div', 'lp-community'); community.append(icon('organization'), element('h1', '', t('Community', '社区')), element('p', '', t('Coming soon', '暂未开放')));
-		for (const [id, page] of [['store', this.storePage], ['library', this.library.element], ['community', community], ['profile', this.profile?.element],
+		for (const [id, page] of [['home', this.home.element], ['store', this.storePage], ['library', this.library.element], ['community', community], ['profile', this.profile?.element],
 			['workbench', this.workbench?.element]] as const) {
 			if (!page) { continue; }
 			page.id = `lp-page-${id}`; page.setAttribute('role', 'region'); page.setAttribute('aria-labelledby', `lp-tab-${id}`); this.panels.append(page);
@@ -256,6 +269,16 @@ export class StudioLaunchpadView extends Disposable {
 		this.element.append(chrome, this.shade, this.sidebar, this.panels, this.drop, this.picker.dialog);
 		this.setupSidebar();
 		this.select(this.active);
+		if (this.active === 'home') { actions.botChats?.storage.store(homeSeenKey, true, StorageScope.PROFILE, StorageTarget.MACHINE); }
+	}
+
+	private assistant() {
+		const state = this.state;
+		if (!state || state.libraryLoading || state.libraryPreview) { return; }
+		const project = state.builtinProjects?.find(p => p.builtin && p.projectId === assistantProjectId && !p.previewOnly);
+		if (!project || !this.actions.botChats?.localUri(project)) { return; }
+		const entry = workbenchEntries(project).find(e => e.type === 'bot' && (!e.entryId || e.entryId === 'main'));
+		return entry && { project, entry };
 	}
 
 	private setupSidebar(): void {
@@ -307,13 +330,15 @@ export class StudioLaunchpadView extends Disposable {
 	select(id: Tab, projectUri?: string): void {
 		if (id !== 'library') { this.library.closeBotModal(); }
 		this.active = id;
+		if (id === 'home') { this.brand.setAttribute('aria-current', 'page'); this.home.element.scrollTop = 0; }
+		else { this.brand.removeAttribute('aria-current'); }
 		if (this.compact.matches) { this.setCollapsed(true); }
 		for (const b of this.tabs.querySelectorAll('button')) {
 			if (b.dataset.tab === id) { b.setAttribute('aria-current', 'page'); } else { b.removeAttribute('aria-current'); }
 		}
 		this.element.dataset.page = id;
 		this.back.hidden = id === 'workbench' || !this.workbench;
-		this.pageName.textContent = id === 'workbench' ? this.t('Workbench', '工作台') : this.tabs.querySelector<HTMLButtonElement>(`[data-tab="${id}"]`)?.title ?? '';
+		this.pageName.textContent = id === 'home' ? this.brand.title : id === 'workbench' ? this.t('Workbench', '工作台') : this.tabs.querySelector<HTMLButtonElement>(`[data-tab="${id}"]`)?.title ?? '';
 		for (const page of Array.from(this.panels.children) as HTMLElement[]) { page.hidden = page.id !== `lp-page-${id}`; }
 		if (this.state) { this.update(this.state); }
 		if (id === 'library') { this.library.show(projectUri); }
@@ -441,6 +466,10 @@ export class StudioLaunchpadView extends Disposable {
 			if (this.remotePending) { this.remoteRefresh.schedule(0); } else { this.remoteRefresh.cancel(); }
 		}
 		this.library.transfers.setScope(state.account?.signedIn ? state.account.scopeKey : undefined);
+		if (this.active === 'home') {
+			const ready = !state.libraryLoading && !state.libraryPreview;
+			this.home.update(!!this.assistant(), !ready || !!state.workbenchPending, ready);
+		}
 		if (state.libraryLoading || state.libraryPreview) { this.setProjectDropActive(false); }
 		this.accountName.textContent = state.toolbar?.avatar?.name || state.account?.name || this.t('Settings', '设置');
 		if (previous?.account?.scopeKey !== state.account?.scopeKey || previous?.account?.workspaceOwner !== state.account?.workspaceOwner || previous?.account?.signedIn !== state.account?.signedIn) { this.closePicker(); }

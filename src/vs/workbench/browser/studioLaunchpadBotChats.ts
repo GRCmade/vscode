@@ -165,7 +165,12 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.addButton.classList.add('lp-chat-add');
 		this.addButton.setAttribute('aria-haspopup', 'listbox');
 		this.addButton.setAttribute('aria-expanded', 'false');
-		tools.append(element('h2', '', t('Workbench', '工作台')), this.addButton);
+		const heading = element('h2');
+		const workbench = button(t('Workbench', '工作台'), '', this.activate);
+		workbench.id = 'lp-tab-workbench';
+		workbench.setAttribute('aria-controls', 'lp-page-workbench');
+		heading.append(workbench);
+		tools.append(heading, this.addButton);
 		const search = element('div', 'lp-search-field');
 		this.search.type = 'search'; this.search.placeholder = t('Search projects and history', '搜索项目和历史记录');
 		this.search.setAttribute('aria-label', this.search.placeholder);

@@ -45,6 +45,7 @@ export interface LibraryActions {
 	openInNewWindow?(p: LaunchpadProject): void;
 	openPreview?(p: LaunchpadProject, scopeKey?: string): Promise<void>;
 	runProject?(p: LaunchpadProject, entryId?: string): void;
+	inWorkbench?(p: LaunchpadProject): boolean;
 	workbenchActions?(p: LaunchpadProject, entry?: Pick<ProjectDetailsEntry, 'entryId' | 'type'>): { id: string; label: string; glyph: string; open(origin: HTMLElement): void }[];
 	canMountBotManagement?(kind: Exclude<ProjectBotAction, 'credentials'>, project: LaunchpadProject): boolean;
 	mountBotManagement?(kind: Exclude<ProjectBotAction, 'credentials'>, project: LaunchpadProject, entryId: string | undefined, modal: LibraryBotModal): void;
@@ -341,7 +342,7 @@ export class LaunchpadLibrary extends Disposable {
 		const preview = this.preview || p.previewOnly;
 		const scopeKey = this.appearance?.key;
 		const revision = this.actionRevision;
-		const icons: Record<string, string> = { details: 'info', open: 'folder-opened', openInNewWindow: 'open-in-window', workbench: 'layout', pin: 'pin', unpin: 'pinned', reveal: 'folder', copyPath: 'copy', forget: 'close' };
+		const icons: Record<string, string> = { details: 'info', open: 'folder-opened', openInNewWindow: 'open-in-window', workbench: 'layout', removeWorkbench: 'close', pin: 'pin', unpin: 'pinned', reveal: 'folder', copyPath: 'copy', forget: 'close' };
 		const action = (id: string, label: string, run: () => void) => toAction({ id: `studio.library.${id}`, label, class: icons[id] ? 'codicon codicon-' + icons[id] : undefined, run: () => {
 			if (revision === this.actionRevision && this.loading.hidden && this.projects.has(p.uri)) { run(); }
 		} });
@@ -474,7 +475,7 @@ export class LaunchpadLibrary extends Disposable {
 		return {
 			group,
 			controls,
-			update: (items: readonly LibraryDetailAction[] = [], beforeMore?: HTMLButtonElement) => {
+			update: (items: readonly LibraryDetailAction[] = []) => {
 				const signature = JSON.stringify(items);
 				if (rendered === signature) { return; }
 				rendered = signature;
@@ -496,10 +497,7 @@ export class LaunchpadLibrary extends Disposable {
 					return action;
 				});
 				for (const action of dynamicButtons) { action.remove(); }
-				for (const action of buttons) {
-					if (beforeMore && action.dataset.detailAction === 'create-folder-bot') { beforeMore.before(action); }
-					else { controls.append(action); }
-				}
+				controls.append(...buttons);
 				group.hidden = !alwaysVisible && !controls.childElementCount;
 				dynamicButtons = buttons;
 				if (focused) { buttons.find(action => action.dataset.key === focused)?.focus({ preventScroll: true }); }
@@ -932,7 +930,15 @@ export class LaunchpadLibrary extends Disposable {
 			const fallback = !selected.entries?.length && defaultType
 				? { name: selected.name, type: defaultType, primary: defaultType !== 'folder' } : undefined;
 			const fallbackAction = fallback && entryAction(fallback);
-			const detail = projectDetails(selected, t, { actions: [primary, more], secondaryActions, usage: usage?.element,
+			const workbench = (this.actions.workbenchActions?.(selected) ?? []).map(item => {
+				const remove = item.id === 'removeWorkbench';
+				const action = button(remove ? '' : item.label, item.glyph, () => item.open(action), 'studio-project-action ' + (remove ? 'lp-outline lp-tool' : 'lp-primary'));
+				if (remove) { action.title = action.ariaLabel = item.label; }
+				action.dataset.key = item.id + ':' + selected.uri;
+				return action;
+			});
+			if (workbench.length) { primary.classList.replace('lp-primary', 'lp-outline'); }
+			const detail = projectDetails(selected, t, { actions: [...workbench.slice(0, 1), primary, ...workbench.slice(1), more], secondaryActions, usage: usage?.element,
 				runtimeDependencies: this.projectRuntimeDependencies(selected), versionAction: this.projectStoreUpdate(selected),
 				openEntry: canRun ? runProject : undefined, defaultEntry: fallbackAction ? fallback : undefined,
 				entryAction: entry => entry === fallback ? fallbackAction : entryAction(entry) });
@@ -942,7 +948,7 @@ export class LaunchpadLibrary extends Disposable {
 			// Local actions resolve independently of IM. Update each group only when its actions change.
 			const local = this.detailActions(selected, 'local'), account = this.detailActions(selected, 'account');
 			this.updateDetailActions = () => {
-				bot.update(management ? [] : local?.items, more);
+				bot.update(management ? [] : local?.items.filter(item => item.id !== 'create-folder-bot' || isPlainFolder(selected)));
 				if (hint) { hint.hidden = !local?.items.some(item => item.id === 'create-folder-bot'); }
 				management?.update(local?.items);
 				im.update(account?.items);
@@ -988,12 +994,19 @@ export class LaunchpadLibrary extends Disposable {
 			const { controls, projects } = this.groupFilters(group, this.selectedGroup);
 			gallery(group.title, 'group', projects, controls); restoreFocus(); return;
 		}
+		if (this.filter === 'all' && !query && !this.preview) {
+			const joined = [...rows, ...builtins].filter(project => this.actions.inWorkbench?.(project));
+			if (joined.length) { gallery(t('Workbench projects', '工作台项目'), 'recent', joined); }
+		}
 		if (showBuiltins) { gallery(t('Built-in projects', '内置项目'), 'builtins', builtins); }
 		if (rows.length) {
-			if (this.filter === 'all' && !query) { gallery(t('Recently opened', '最近打开'), 'recent', rows.slice(0, 6)); }
 			gallery(category?.label ?? t('All projects', '所有项目'), category ? 'product' : 'all', rows);
 		}
 		restoreFocus();
+	}
+
+	refreshWorkbench(): void {
+		if (!this.preview && this.loading.hidden) { this.render(); }
 	}
 
 	setVisible(visible: boolean): void {

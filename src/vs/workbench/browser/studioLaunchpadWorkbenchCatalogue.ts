@@ -10,7 +10,7 @@ import { isPlainFolder, type LaunchpadProject } from './studioLaunchpadCards.js'
 
 export type EntryKind = WorkbenchKind | 'folder';
 export const entryKinds = ['bot', 'workflow', 'kanban', 'folder'] as const;
-export interface WorkbenchEntry { type: EntryKind; entryId?: string; name: string }
+export interface WorkbenchEntry { type: EntryKind; entryId?: string; name: string; primary?: boolean }
 export interface Chat {
 	id: string; title: string; im: boolean; protected?: boolean; updatedAt: number; pinnedAt: number;
 	status?: 'running' | 'waiting' | 'background' | 'failed' | 'success' | 'aborted' | 'timed_out' | 'interrupted'; executingUri?: string;

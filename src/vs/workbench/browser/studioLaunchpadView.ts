@@ -9,7 +9,7 @@ import { mainWindow } from '../../base/browser/window.js';
 import type { URI } from '../../base/common/uri.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
 import { Disposable } from '../../base/common/lifecycle.js';
-import type { ICommandService } from '../../platform/commands/common/commands.js';
+import { CommandsRegistry, type ICommandService } from '../../platform/commands/common/commands.js';
 import type { INotificationService } from '../../platform/notification/common/notification.js';
 import { StorageScope, StorageTarget } from '../../platform/storage/common/storage.js';
 import type { IQuickInputService } from '../../platform/quickinput/common/quickInput.js';
@@ -89,6 +89,7 @@ export class StudioLaunchpadView extends Disposable {
 	private remoteProjects: LaunchpadProject[] = [];
 	private remotePending = false;
 	private remoteRevision = 0;
+	private readonly membershipRefresh = this._register(new RunOnceScheduler(() => this.library.refreshWorkbench(), 0));
 	private readonly remoteRefresh = this._register(new RunOnceScheduler(() => { void this.refreshRemoteProjects(); }, 100));
 
 	constructor(language: string, private readonly actions: LaunchpadActions, quickInput: IQuickInputService,
@@ -141,7 +142,17 @@ export class StudioLaunchpadView extends Disposable {
 			this.workbench = this._register(new LaunchpadEntryWorkbench(t, commands, this.picker, this.search, actions.contextMenu, actions.botChats, notifications, () => {
 				if (this.active !== 'workbench') { this.select('workbench'); }
 				else if (this.compact.matches) { this.setCollapsed(true); }
-			}, uri => this.select('library', uri), actions.reveal, actions.copyPath));
+			}, uri => this.select('library', uri), actions.reveal, actions.copyPath, () => this.membershipRefresh.schedule(),
+			async project => {
+				const folder = project.managed && project.parentUri ? { ...project, kind: 'folder' as const, uri: project.parentUri, managed: undefined } : project;
+				await actions.runDetailAction?.(folder, 'create-folder-bot');
+			}));
+			this._register(CommandsRegistry.registerCommand('studio.internalAddToWorkbench', (_accessor, owner: string | null, uri: string, reveal?: boolean) => {
+				if (!this.state || this.state.libraryLoading || this.state.libraryPreview || (this.state.account?.workspaceOwner ?? null) !== owner ||
+					typeof uri !== 'string' || !uri.startsWith('file:')) { return false; }
+				this.addProjects([uri], !!reveal && !this.element.hidden);
+				return true;
+			}));
 			this.active = 'workbench';
 		}
 		for (const [id, name, glyph] of [
@@ -161,31 +172,39 @@ export class StudioLaunchpadView extends Disposable {
 		});
 		this.library = this._register(new LaunchpadLibrary(t, {
 			...actions,
+			inWorkbench: project => workbenchEntries(project).some(entry => this.workbench?.isJoined(project, entry)),
 			workbenchActions: (project, target) => {
 				const workbench = this.workbench;
 				if (!workbench || !actions.botChats?.localUri(project)) { return []; }
 				const entries = workbenchEntries(project).filter(entry => !target || entry.type === target.type && entry.entryId === target.entryId);
 				if (!entries.length) { return []; }
 				const owner = this.state?.account?.workspaceOwner;
-				const show = (entry: typeof entries[number]) => {
-					if (owner !== this.state?.account?.workspaceOwner || this.state?.libraryPreview || this.state?.libraryLoading) { return; }
-					this.select('workbench');
-					workbench.joinAndReveal(project, entry);
-				};
-				return [{
-					id: 'workbench', glyph: 'layout',
-					get label() { return entries.length === 1 ? workbench.actionLabel(project, entries[0]) : t('Open in Workbench…', '在工作台打开…'); },
+				const action = (remove: boolean, options: typeof entries) => ({
+					id: remove ? 'removeWorkbench' : 'workbench', glyph: remove ? 'close' : 'layout',
+					get label() {
+						if (remove) { return t('Remove from Workbench', '从工作台移除'); }
+						return target ? workbench.actionLabel(project, options[0]) : t('Open in Workbench', '在工作台中打开');
+					},
 					open: (origin: HTMLElement) => {
-						if (entries.length === 1) { show(entries[0]); return; }
+						const run = (entry: typeof entries[number]) => {
+							if (owner !== this.state?.account?.workspaceOwner || this.state?.libraryPreview || this.state?.libraryLoading) { return; }
+							if (remove) { void workbench.remove(project, entry.type, entry.entryId); return; }
+							this.select('workbench');
+							workbench.joinAndReveal(project, entry);
+						};
+						if (options.length === 1) { run(options[0]); return; }
 						this.search.show(false, {
-							origin, placeholder: t('Choose a project entry', '选择项目入口'), empty: t('No available entries', '暂无可用入口'),
-							options: () => entries.map(entry => ({
-								id: entry.entryId, label: entries.some(other => other !== entry && other.name === entry.name) ? `${entry.name} (${entry.entryId})` : entry.name,
-								description: workbench.actionLabel(project, entry), glyph: workbench.entryGlyph(entry.type), run: () => show(entry),
+							origin, placeholder: remove ? t('Choose an entry to remove', '选择要移除的入口') : t('Choose a project entry', '选择项目入口'),
+							empty: t('No available entries', '暂无可用入口'),
+							options: () => options.map(entry => ({
+								id: entry.entryId, label: options.some(other => other !== entry && other.name === entry.name) ? `${entry.name} (${entry.entryId})` : entry.name,
+								description: workbench.actionLabel(project, entry), glyph: workbench.entryGlyph(entry.type), run: () => run(entry),
 							})),
 						});
 					},
-				}];
+				});
+				const joined = entries.filter(entry => workbench.isJoined(project, entry));
+				return [action(false, entries), ...(!target && joined.length ? [action(true, joined)] : [])];
 			},
 			openStore: () => { this.select('store'); (this.collapsed ? this.toggle : storeTab)?.focus({ preventScroll: true }); },
 			readStoreUpdate: project => this.state?.platform ? commands.executeCommand<string>('studio.internalGetStoreProjectUpdate', { uri: project.uri }) : Promise.resolve(undefined),
@@ -228,7 +247,7 @@ export class StudioLaunchpadView extends Disposable {
 		this.sidebar.append(utilities, this.tabs);
 		if (this.workbench) {
 			location.append(icon('chevron-right'), this.workbench.currentName);
-			commandsBar.append(this.workbench.workspace);
+			commandsBar.append(this.workbench.folderBot, this.workbench.workspace);
 			this.sidebar.append(this.workbench.rail);
 		}
 		commandsBar.append(open);
@@ -360,7 +379,13 @@ export class StudioLaunchpadView extends Disposable {
 	refreshSocial(): void { this.profile?.refresh(); }
 	refreshDirectory(): void { this.profile?.refreshDirectory(); }
 	showSocial(section: 'activity' | 'people' | 'favorites'): void { if (this.profile) { this.select('profile'); this.profile.select(section); } }
-	showImportedProjects(singleUri?: string): void { this.library.resetFilters(); this.select('library', singleUri); }
+	showImportedProjects(): void { this.library.resetFilters(); this.select('library'); }
+
+	addProjects(uris: readonly string[], reveal = true, replaceFolder?: string): void {
+		if (!this.workbench || !uris.length) { return; }
+		if (reveal) { this.library.resetFilters(); this.select('workbench'); }
+		this.workbench.addProjects(uris, reveal, replaceFolder);
+	}
 
 	private remoteOwner(): string | undefined {
 		return this.state?.platform && this.state.account?.signedIn ? this.state.account.workspaceOwner : undefined;

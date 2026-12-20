@@ -16,6 +16,7 @@ import { LaunchpadFolderFrame } from './studioLaunchpadFolderFrame.js';
 import { BotChatActions, BotChatFrame, entryWorkbenches, type BotChatRequest, type WorkbenchKind } from './studioLaunchpadBotChatFrame.js';
 import type { BotChatPreview } from './studioLaunchpadBotChatTools.js';
 import { edition, LaunchpadProject, projectMark, typeLabel } from './studioLaunchpadCards.js';
+import { studioBotIcon } from '../common/studioProjectIcons.js';
 import { WorkbenchHover, tipLine } from './studioWorkbenchHover.js';
 import { LaunchpadLibrary } from './studioLaunchpadLibrary.js';
 import { compareLibraryRows, displayVersion, libraryGroups, libraryVariants, type LibraryGroup, type LibraryVariant } from './studioLaunchpadVariants.js';
@@ -109,6 +110,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private readonly projects = new Map<string, LaunchpadProject>();
 	private readonly filterButton: HTMLButtonElement;
 	readonly workspace: HTMLButtonElement;
+	readonly folderBot: HTMLButtonElement;
+	private folderBotsAvailable = false;
 	readonly currentName = element('span', 'lp-current-project');
 	private readonly addButton: HTMLButtonElement;
 	private owner: string | null = null;
@@ -132,10 +135,14 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private readonly hover = this._register(new RunOnceScheduler(() => this.prewarm(this.pointed), 160));
 	private pointed?: { key: string; uri: string };
 	private pending?: { kind: EntryKind; uri: string; entryId?: string };
+	private readonly imports = new Map<string, { added: number; reveal: boolean; replaceFolder?: string }>();
+	private readonly retryImports = this._register(new RunOnceScheduler(() => this.applyImports(), 0));
+	private replaceFolder?: { bot: string; folder: string };
 
 	constructor(private readonly t: LaunchpadLabel, private readonly commands: ICommandService, private readonly picker: LaunchpadPicker, private readonly commandCenter: LaunchpadSearch, private readonly contextMenu: IContextMenuService,
 		private readonly actions: BotChatActions, private readonly notifications: INotificationService, private readonly activate: () => void, private readonly library: (uri?: string) => void, private readonly reveal: ((p: LaunchpadProject) => void) | undefined,
-		private readonly copyPath: (p: LaunchpadProject) => void) {
+		private readonly copyPath: (p: LaunchpadProject) => void, private readonly membershipChanged: () => void,
+		private readonly createFolderBot: (project: LaunchpadProject) => Promise<void>) {
 		super();
 		this.addLabel = t('Add to Workbench', '加入工作台');
 		this._register(CommandsRegistry.registerCommand('studio.internalRefreshArchivedChats', () => this.refreshActivity()));
@@ -149,6 +156,11 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		});
 		this.workspace.classList.add('lp-chat-workspace');
 		this.workspace.hidden = true;
+		const label = t('Open folder with Bot', '用 Bot 打开文件夹');
+		this.folderBot = button('', studioBotIcon, () => this.chooseFolderBot(), 'lp-open-folder-bot');
+		this.folderBot.append(element('span', '', label));
+		this.folderBot.ariaLabel = label;
+		this.folderBot.hidden = true;
 		this.addButton = this.tool(this.addLabel, 'add', () => this.showAdd());
 		this.addButton.classList.add('lp-chat-add');
 		this.addButton.setAttribute('aria-haspopup', 'listbox');
@@ -194,11 +206,18 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	update(state: LaunchpadState, visible: boolean, active = visible): void {
 		const owner = state.account?.workspaceOwner ?? null;
 		const suspended = !!(state.libraryPreview || state.libraryLoading);
+		this.folderBotsAvailable = state.platform && !suspended;
+		this.updateFolderBot();
 		if (this.addButton.getAttribute('aria-expanded') === 'true' && (!visible || owner !== this.owner || suspended)) { this.commandCenter.close(); }
 		const scopeChanged = state.workbenchScope !== this.scope;
 		const completeChanged = this.incomplete !== !!state.workbenchPending;
 		this.incomplete = !!state.workbenchPending;
 		if (!this.sources.size || owner !== this.owner || this.suspended !== suspended || scopeChanged && (suspended || !!this.scope)) {
+			if (owner !== this.owner || scopeChanged && this.scope !== undefined) {
+				this.imports.clear();
+				this.retryImports.cancel();
+				this.replaceFolder = undefined;
+			}
 			this.persist.cancel();
 			this.fallback.cancel();
 			this.failedStandby.clear();
@@ -223,7 +242,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const wasActive = this.contentVisible;
 		this.contentVisible = active && this.visible;
 		if (wasActive && !this.contentVisible) {
-			this.navigation++; this.pending = undefined; this.fallback.cancel(); this.releaseHeld();
+			this.cancelReveal(); this.navigation++; this.pending = undefined; this.fallback.cancel(); this.releaseHeld();
 		}
 		if (this.selected && wasActive !== this.contentVisible) { this.frames.get(this.selected)?.setVisible(this.contentVisible); }
 		if (!wasActive && this.contentVisible && !this.selected) { this.load.schedule(); }
@@ -240,6 +259,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			const uri = this.actions.localUri(project);
 			if (uri && workbenchEntries(project).length && (project.builtin || !this.projects.has(uri))) { this.projects.set(uri, project); }
 		}
+		if (this.imports.size) { this.applyImports(); }
 		this.linked = new Set(state.libraryCategory?.projectUris);
 		const key = JSON.stringify([[...this.projects], [...this.linked]]);
 		if (this.fingerprint !== key || !before || completeChanged || scopeChanged || (!wasActive && this.contentVisible)) {
@@ -248,6 +268,58 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			// Let a direct Library action choose its entry before considering a default.
 			this.load.schedule();
 		}
+	}
+
+	/** Only explicit opens and committed imports can add projects. History refreshes never undo a removal. */
+	addProjects(uris: readonly string[], reveal: boolean, replaceFolder?: string): void {
+		if (!uris.length) { return; }
+		if (reveal) { this.cancelReveal(); this.pending = undefined; }
+		for (const uri of new Set(uris)) {
+			this.imports.set(uri, { added: Date.now(), reveal: reveal && uri === uris[0], replaceFolder });
+		}
+		this.applyImports();
+	}
+
+	private cancelReveal(): void {
+		for (const request of this.imports.values()) { request.reveal = false; }
+		this.replaceFolder = undefined;
+	}
+
+	private applyImports(): void {
+		if (!this.visible) { return; }
+		const changed = new Set<WorkbenchCatalogue>();
+		const now = Date.now();
+		let retry = Infinity;
+		for (const [uri, request] of this.imports) {
+			const project = this.projects.get(uri);
+			const age = now - request.added;
+			// A native history event can precede both the manifest and the account's managed Bot catalogue.
+			if (!project || !project.artwork && !project.managed && !project.entries?.length && !project.projectType) {
+				if (age < 60000) { retry = Math.min(retry, 60000 - age); continue; }
+				this.imports.delete(uri);
+				if (request.reveal) { this.notifications.warn(this.t('Could not find this project in the library.', '未能在仓库中找到这个项目。')); }
+				continue;
+			}
+			this.imports.delete(uri);
+			const entries = workbenchEntries(project);
+			const entry = entries.find(e => e.primary) ?? entries[0];
+			if (!entry) { continue; }
+			const source = this.sources.get(entry.type)!;
+			if (!source.isJoined(uri, project, entry.entryId)) {
+				source.setJoined(uri, project, entry.entryId, true);
+				changed.add(source);
+			}
+			if (request.reveal && this.contentVisible) {
+				this.pending = { kind: entry.type, uri, entryId: entry.entryId };
+				if (request.replaceFolder && project.managed) { this.replaceFolder = { bot: uri, folder: request.replaceFolder }; }
+				this.search.value = ''; this.filter = 'all'; this.filterButton.removeAttribute('aria-pressed');
+			}
+		}
+		if (retry < Infinity) { this.retryImports.schedule(retry); }
+		else { this.retryImports.cancel(); }
+		for (const source of changed) { this.updateTargets(source); }
+		if (changed.size) { this.membershipChanged(); }
+		if (changed.size || this.pending) { this.load.schedule(); }
 	}
 
 	private readonly load = this._register(new RunOnceScheduler(() => {
@@ -262,7 +334,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			.map(entry => ({ uri, projectId: project.projectId, entryId: entry.entryId }))));
 	}
 
-	private isJoined(project: LaunchpadProject, entry: WorkbenchEntry): boolean {
+	isJoined(project: LaunchpadProject, entry: WorkbenchEntry): boolean {
 		const uri = this.actions.localUri(project);
 		return !!uri && !!this.sources.get(entry.type)?.isJoined(uri, project, entry.entryId);
 	}
@@ -281,10 +353,12 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		if (!this.visible || !uri || !current || current.projectId !== project.projectId ||
 			!workbenchEntries(current).some(e => e.type === kind && e.entryId === entryId)) { return; }
 		const source = this.sources.get(kind)!;
+		this.cancelReveal();
 		this.pending = { kind, uri, entryId };
 		this.search.value = ''; this.filter = 'all'; this.filterButton.removeAttribute('aria-pressed');
 		if (!source.isJoined(uri, current, entryId)) {
 			source.setJoined(uri, current, entryId, true);
+			this.membershipChanged();
 			this.updateTargets(source);
 		}
 		if (source.loaded && !source.failed) { this.reconcile(); }
@@ -418,7 +492,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				if (group && !group.unavailable) { this.selectEntry(group, target.uri); return; }
 				if (target.kind !== 'folder') { this.notifications.warn(workbenchLabels(target.kind, this.t).check); }
 			}
-		} else if (!this.selected && this.contentVisible) {
+		} else if (!this.selected && this.contentVisible && ![...this.imports.values()].some(request => request.reveal)) {
 			if (this.restore(groups)) { return; }
 			if (this.restoring && !this.fallback.isScheduled()) { this.fallback.schedule(); }
 			if (!this.loaded || this.incomplete && this.restoring && (this.intent || this.actions.storage.get(this.selectionKey, StorageScope.PROFILE))) {
@@ -551,6 +625,35 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		return this.selected?.key === copy.group.key && this.selected.uri === copy.hostUri;
 	}
 
+	async remove(expected: LaunchpadProject, kind: EntryKind, entryId?: string): Promise<void> {
+		const uri = this.actions.localUri(expected);
+		const source = this.sources.get(kind);
+		if (!source || !uri) { return; }
+		const project = this.projects.get(uri);
+		if (!this.visible || !project || project.projectId !== expected.projectId || !source.isJoined(uri, project, entryId)) { return; }
+		const group = source.groups.find(g => g.uris.includes(uri) && (!entryId || g.entryId === entryId));
+		const target = group && this.cached(group, uri);
+		const frame = target && this.frames.get(target);
+		if (frame) {
+			const inUse = () => !frame.connected || frame.dirty || group?.unavailable || group?.sessions.some(s => active(s) && (!s.executingUri || s.executingUri === uri));
+			const saved = !inUse() && await frame.flush();
+			// The flush receipt can be the first notification that a run started.
+			if (inUse()) {
+				this.notifications.warn(kind === 'folder' ? this.t('Save your edits before removing this folder.', '请先保存修改再移除此文件夹。') : workbenchLabels(kind, this.t).busy); return;
+			}
+			if (!saved) { this.notifications.warn(this.t('The draft is not saved yet. Try again.', '草稿尚未保存，请稍后重试。')); return; }
+		}
+		if (!this.visible || this.sources.get(kind) !== source || this.projects.get(uri)?.projectId !== project.projectId || !source.isJoined(uri, project, entryId)) { return; }
+		source.setJoined(uri, project, entryId, false);
+		if (this.pending?.uri === uri && this.pending.kind === kind && this.pending.entryId === entryId) { this.pending = undefined; }
+		this.membershipChanged();
+		this.updateTargets(source);
+		if (target) { this.frames.deleteAndDispose(target); }
+		if (target && this.selected === target) { this.selected = undefined; this.navigation++; }
+		this.reconcile();
+		this.refresh(source);
+	}
+
 	private bindProjectActions(line: HTMLElement, row: HTMLButtonElement, kind: EntryKind, uri: string, entryId?: string, copy?: EntryCopy): void {
 		const source = this.sources.get(kind)!;
 		const owner = this.owner;
@@ -599,27 +702,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const menu = (point?: { x: number; y: number }) => {
 			this.tips.hide();
 			const remove = toAction({ id: `studio.${kind === 'bot' ? 'botChat' : kind}.remove${kind === 'folder' ? 'Folder' : entryWorkbenches[kind].name}`, label: this.t('Remove from Workbench', '从工作台移除'), class: 'codicon codicon-close', run: async () => {
-				const project = this.projects.get(uri);
-				if (!this.visible || owner !== this.owner || !project || !row.isConnected) { return; }
-				const group = source.groups.find(g => g.uris.includes(uri) && (!entryId || g.entryId === entryId));
-				const target = group && this.cached(group, uri);
-				const frame = target && this.frames.get(target);
-				if (frame) {
-					const inUse = () => !frame.connected || frame.dirty || group?.unavailable || group?.sessions.some(s => active(s) && (!s.executingUri || s.executingUri === uri));
-					const saved = !inUse() && await frame.flush();
-					// The flush receipt can be the first notification that a run started.
-					if (inUse()) {
-						this.notifications.warn(kind === 'folder' ? this.t('Save your edits before removing this folder.', '请先保存修改再移除此文件夹。') : workbenchLabels(kind, this.t).busy); return;
-					}
-					if (!saved) { this.notifications.warn(this.t('The draft is not saved yet. Try again.', '草稿尚未保存，请稍后重试。')); return; }
-				}
-				if (!this.visible || owner !== this.owner || !row.isConnected || !source.isJoined(uri, project, entryId)) { return; }
-				source.setJoined(uri, project, entryId, false);
-				this.updateTargets(source);
-				if (target) { this.frames.deleteAndDispose(target); }
-				if (target && this.selected === target) { this.selected = undefined; this.navigation++; }
-				this.reconcile();
-				this.refresh(source);
+				if (row.isConnected && owner === this.owner) { await this.remove(project, kind, entryId); }
 			} });
 			const actions: IAction[] = [
 				toAction({ id: 'studio.workbench.togglePin', label, class: 'codicon codicon-' + (pinned ? 'pinned' : 'pin'), run: toggle }),
@@ -729,10 +812,52 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		header.append(toggle, title); branch.append(header, children); return branch;
 	}
 
+	private updateFolderBot(): void {
+		const project = this.selected && this.projects.get(this.selected.uri);
+		this.folderBot.hidden = !this.folderBotsAvailable || !project || (this.selected?.kind !== 'folder' && !(project.managed && project.parentUri));
+		if (this.folderBot.hidden) { return; }
+		this.folderBot.title = project?.managed
+			? this.t('Continue with another instance or choose a different Bot for this folder.', '切换已有分身，或为这个文件夹选择其他 Bot 并新建分身。')
+			: this.t('Recommended for folders. Ask a Bot to organize files, summarize documents or review code.', '推荐用 Bot 打开普通文件夹，帮你整理文件、总结文档或审查代码。');
+		this.folderBot.setAttribute('aria-description', this.folderBot.title);
+	}
+
+	private chooseFolderBot(): void {
+		const selected = this.selected;
+		const project = selected && this.projects.get(selected.uri);
+		if (!project || this.folderBot.hidden || this.folderBot.disabled) { return; }
+		const parent = project.managed ? project.parentUri : project.uri;
+		if (!parent) { return; }
+		const existing = [...this.projects].filter(([, p]) => p.managed && p.parentUri === parent);
+		const create = async () => {
+			if (this.selected !== selected || this.folderBot.disabled) { return; }
+			this.folderBot.disabled = true;
+			try { await this.createFolderBot(project); }
+			catch (error) { this.notifications.error(error); }
+			finally { this.folderBot.disabled = false; }
+		};
+		if (!existing.length) { void create(); return; }
+		const t = this.t;
+		this.commandCenter.show(false, {
+			origin: this.folderBot, placeholder: t('Choose a Bot for this folder', '为这个文件夹选择 Bot'), empty: t('No matching Bots', '没有匹配的 Bot'),
+			options: () => [
+				{ label: t('New instance or another Bot…', '新建分身或选择其他 Bot…'), glyph: 'add', run: () => void create() },
+				...existing.map(([uri, p]) => ({ id: uri, label: p.name, glyph: studioBotIcon,
+					description: uri === selected?.uri ? t('Current instance', '当前分身') : t('Continue chatting', '继续对话'),
+					run: () => {
+						if (selected === this.selected && this.projects.has(uri)) {
+							this.addProjects([uri], true, project.managed ? undefined : selected?.uri);
+						}
+					},
+				})),
+			],
+		});
+	}
+
 	private render(): void {
 		this.tips.hide();
 		if (this.preview.length && this.restoring && !this.selected && (this.incomplete || !this.loaded || this.suspended)) {
-			this.workspace.hidden = this.currentName.hidden = true;
+			this.folderBot.hidden = this.workspace.hidden = this.currentName.hidden = true;
 			this.renderPreview();
 			return;
 		}
@@ -750,6 +875,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const copies = this.copies();
 		const selection = copies.find(p => this.isSelected(p));
 		this.workspace.hidden = !selection;
+		this.updateFolderBot();
 		const name = selection?.name ?? '';
 		if (this.currentName.textContent !== name) { this.currentName.textContent = this.currentName.title = name; }
 		this.currentName.hidden = !name;
@@ -1117,6 +1243,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private async open(group: Group, requested: string, chat?: Chat, action?: ChatAction): Promise<void> {
 		const uri = chat?.executingUri ?? requested;
 		if (!this.visible || this._store.isDisposed || group.unavailable || !this.projects.has(uri) || !group.uris.includes(uri)) { return; }
+		if (this.replaceFolder?.bot !== uri) { this.cancelReveal(); }
 		this.activate();
 		this.fallback.cancel();
 		this.preview = [];
@@ -1149,6 +1276,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		if (frame?.connected) {
 			this.releaseHeld();
 			frame.setVisible(true);
+			this.finishFolderOpen(uri);
 			this.placeholder.hidden = true;
 			if (!action && (!chat || chat.id === target.id)) { this.remember(target, group); return; }
 			const saved = await frame.flush();
@@ -1195,12 +1323,20 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			else if (changed || !target.saved) { this.remember(target, group); }
 			if (this.selected === target) {
 				this.releaseHeld();
+				this.finishFolderOpen(uri);
 				this.placeholder.hidden = true;
 				if (changed) { this.render(); }
 			}
 			if (this.visible && !this.prepare.isScheduled() && (changed || target.standby || this.selected === target)) { this.prepare.schedule(); }
 			if (!target.standby && hasHistory(group.kind) && this.visible) { this.reload.schedule(); }
 		}, reason => this.failed(target, reason), !!target.standby));
+	}
+
+	private finishFolderOpen(uri: string): void {
+		if (this.replaceFolder?.bot !== uri) { return; }
+		const folder = this.projects.get(this.replaceFolder.folder);
+		this.replaceFolder = undefined;
+		if (folder && workbenchEntries(folder).some(e => e.type === 'folder')) { void this.remove(folder, 'folder'); }
 	}
 
 	private failed(target: Selection, reason: string): void {

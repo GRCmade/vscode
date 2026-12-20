@@ -596,7 +596,7 @@ export class StudioWebLaunchpad extends Disposable {
 				.map(uri => uri.with({ scheme: Schemas.file, authority: '' }).toString());
 			if (!await this.commands.executeCommand<boolean>('studio.internalEditWorkspaceHistory', owner, 'import', local)) { return; }
 		} else { await this.workspaces.addRecentlyOpened(uris.map(folderUri => ({ folderUri }))); }
-		if (current()) { this.view.showImportedProjects(uris.length === 1 ? uris[0].toString() : undefined); }
+		if (current()) { this.view.addProjects(uris.flatMap(uri => this.localUri(uri)?.toString() ?? [])); }
 	}
 
 	private async pickAndOpen(kind: 'folder' | 'workspace'): Promise<void> {
@@ -604,7 +604,8 @@ export class StudioWebLaunchpad extends Disposable {
 		if (!current()) { return; }
 		const uri = await this.pickProject(kind);
 		if (uri && current()) {
-			await this.host.openWindow([kind === 'folder' ? { folderUri: uri } : { workspaceUri: uri }], { forceNewWindow: true });
+			if (kind === 'folder') { await this.importFolders([uri]); }
+			else { await this.host.openWindow([{ workspaceUri: uri }], { forceNewWindow: true }); }
 		}
 	}
 
@@ -695,7 +696,10 @@ export class StudioWebLaunchpad extends Disposable {
 			if (!result?.workspace || !current()) { return; }
 			const workspace = this.hostUri(URI.parse(result.workspace));
 			if (workspace && !workspace.query && !workspace.fragment && workspace.path.endsWith('.code-workspace')) {
-				if (conversationId) { await this.host.openWindow([{ workspaceUri: workspace }], { forceNewWindow: true, studioProjectEntry: { conversationId } }); }
+				if (action !== 'open-folder-bot') {
+					this.projectRefresh.schedule(0);
+					this.view.addProjects([result.workspace], true, action === 'create-folder-bot' ? uri.toString() : undefined);
+				} else if (conversationId) { await this.host.openWindow([{ workspaceUri: workspace }], { forceNewWindow: true, studioProjectEntry: { conversationId } }); }
 				else { await this.host.openWorkspaceInNewTab({ workspaceUri: workspace }, current); }
 			}
 		} catch (error) { if (current()) { this.notifications.error(error); } }

@@ -182,7 +182,7 @@ export class StudioLaunchpad extends Disposable {
 		const storeFrame = new StudioLaunchpadStoreFrame((en, zh) => this.language.startsWith('zh') ? zh : en,
 			() => run(commands.executeCommand('studio.openStoreInBrowser')), webviews, webviewViews);
 		this.view = this._register(new StudioLaunchpadView(this.language, {
-			open: () => run(dialogs.pickFolderAndOpen({ forceNewWindow: true })),
+			open: () => run(this.openFolderInWorkbench()),
 			workspace: () => run(dialogs.pickWorkspaceAndOpen({ forceNewWindow: true })),
 			create: () => run(commands.executeCommand('studio.createProject')),
 			botChats: { storage, instantiation, webviews, views: webviewViews, keys: contextKeys, localUri: p => p.uri.startsWith('file:') ? p.uri : undefined,
@@ -235,8 +235,13 @@ export class StudioLaunchpad extends Disposable {
 				if (!this.start.state?.platform) { return; }
 				try {
 					if (['create-folder-bot', 'edit-folder-bot-profile', 'copy-folder-bot', 'export-folder-bot-template', 'import-folder-bot-template'].includes(id)) {
-						const local = await commands.executeCommand<{ workspace?: string } | undefined>('studio.runFolderBotAction', project.uri, id);
-						if (local?.workspace) { await this.openManagedWorkspace(local.workspace); }
+						const owner = this.account?.workspaceOwner;
+						if (!this.projectScopeReady()) { return; }
+						const local = await commands.executeCommand<{ workspace?: string } | undefined>('studio.runFolderBotAction', project.uri, id, owner ?? null);
+						if (local?.workspace && !this._store.isDisposed && this.projectScopeReady() && owner === this.account?.workspaceOwner) {
+							this.scheduleLibraryCategory();
+							this.view.addProjects([local.workspace], true, id === 'create-folder-bot' ? project.uri : undefined);
+						}
 						return;
 					}
 					const result = await commands.executeCommand<{ chatUser?: string }>('studio.runLibraryProjectAction', project.uri, id);
@@ -623,6 +628,14 @@ export class StudioLaunchpad extends Disposable {
 		}
 	}
 
+	private async openFolderInWorkbench(): Promise<void> {
+		if (!this.projectScopeReady()) { return; }
+		const owner = this.account?.workspaceOwner;
+		const [folder] = await this.dialogs.showOpenDialog({ title: this.language.startsWith('zh') ? '打开文件夹' : 'Open folder',
+			canSelectFolders: true, canSelectFiles: false, canSelectMany: false, availableFileSystems: [Schemas.file] }) ?? [];
+		if (folder && !this._store.isDisposed && owner === this.account?.workspaceOwner) { await this.importFolders([folder]); }
+	}
+
 	private async pickProjectsToImport(): Promise<URI[] | undefined> {
 		if (!this.projectScopeReady()) { return; }
 		const owner = this.account?.workspaceOwner;
@@ -651,7 +664,7 @@ export class StudioLaunchpad extends Disposable {
 			if (this._store.isDisposed || owner !== this.account?.workspaceOwner) { return; }
 			for (const { folderUri } of folders) { this.missing.delete(folderUri.toString()); }
 			this.paint();
-			this.view.showImportedProjects(folders.length === 1 ? folders[0].folderUri.toString() : undefined);
+			this.view.addProjects(folders.map(({ folderUri }) => folderUri.toString()));
 		} else {
 			const zh = this.language.startsWith('zh');
 			await this.view.message({ type: 'warning', message: zh ? '没有可导入的项目文件夹' : 'No project folders could be imported',

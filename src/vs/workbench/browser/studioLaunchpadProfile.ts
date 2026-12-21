@@ -162,7 +162,7 @@ export class LaunchpadProfile extends Disposable {
 		this.peopleTools.append(this.search, this.addContact);
 		this.filter.addEventListener('input', () => { if (this.pending?.query !== this.query) { this.pending = undefined; } this.failure = undefined; this.renderRows(); this.debounce.schedule(); });
 		this.content.id = 'lp-profile-section'; this.content.setAttribute('role', 'tabpanel'); this.content.tabIndex = 0;
-		this.nav.setAttribute('role', 'tablist'); this.nav.setAttribute('aria-label', t('My Studio sections', '我的分区'));
+		this.nav.setAttribute('role', 'tablist'); this.nav.setAttribute('aria-label', t('Collaboration sections', '协作分区'));
 		for (const [id, title, short, glyph] of [
 			['activity', t('Recent chats', '最近会话'), t('Chats', '会话'), 'comment-discussion'],
 			['people', t('Contacts & friends', '通讯录与好友'), t('Friends', '好友'), 'organization'],

@@ -174,7 +174,7 @@ export class StudioLaunchpadView extends Disposable {
 		}
 		for (const [id, name, glyph] of [
 			['store', t('Store', '商店'), 'extensions'], ['library', t('Library', '仓库'), 'library'],
-			['community', t('Community', '社区'), 'organization'], ['profile', t('My Studio', '我的'), 'account'],
+			['community', t('Community', '社区'), 'organization'], ['profile', t('Collaboration', '协作'), 'comment-discussion'],
 		] as const) {
 			if (id === 'profile' && !actions.profile) { continue; }
 			const b = button(name, '', () => this.select(id)); b.id = `lp-tab-${id}`; b.dataset.tab = id; b.setAttribute('aria-controls', `lp-page-${id}`); this.tabs.append(b);
@@ -259,9 +259,7 @@ export class StudioLaunchpadView extends Disposable {
 			if (!page) { continue; }
 			page.id = `lp-page-${id}`; page.setAttribute('role', 'region'); page.setAttribute('aria-labelledby', `lp-tab-${id}`); this.panels.append(page);
 		}
-		const foot = element('footer', 'lp-sidebar-footer'); const openLabel = t('Open project…', '打开项目…');
-		const open = button('', 'folder-opened', () => this.openOptions(open), 'lp-status-open');
-		open.append(element('span', '', openLabel)); open.title = openLabel; open.setAttribute('aria-label', openLabel);
+		const foot = element('footer', 'lp-sidebar-footer');
 		this.latestNotice = button('', 'bell', () => {
 			const notice = this.state?.inbox?.latestNotice;
 			if (notice?.conversation) { actions.profile?.inbox(notice.conversation, notice.title); }
@@ -277,7 +275,6 @@ export class StudioLaunchpadView extends Disposable {
 			commandsBar.append(this.workbench.folderBot, this.workbench.workspace);
 			this.sidebar.append(this.workbench.rail);
 		}
-		commandsBar.append(open);
 		chrome.append(commandsBar);
 		this.sidebar.append(foot); this.drop.append(icon('folder-opened'), t('Drop folders to import projects', '松开以导入项目文件夹')); this.drop.hidden = true;
 		this.element.append(chrome, this.shade, this.sidebar, this.panels, this.drop, this.picker.dialog);

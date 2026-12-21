@@ -63,7 +63,6 @@
 .studio-launchpad:not([data-page=workbench]) :is(.lp-current-project,.lp-location .codicon:has(+ .lp-current-project),.lp-chat-workspace,.lp-open-folder-bot) { display: none; }
 .studio-launchpad:not([data-page=workbench]) .lp-location .lp-current-page { color: var(--lp-strong); font-weight: 550; }
 .studio-launchpad .lp-back-home { margin-inline-start: -6px; flex: none; }
-.studio-launchpad .lp-window-actions .lp-status-open { font-size: 12px; color: var(--lp-text); border-radius: 7px; white-space: nowrap; }
 .studio-launchpad .lp-window-actions .lp-open-folder-bot {
 	height: 28px; gap: 6px; padding: 0 9px; border-radius: 6px; white-space: nowrap; font-size: 12px;
 	color: var(--lp-accent); background: color-mix(in srgb,var(--lp-accent) 9%,transparent);
@@ -81,7 +80,7 @@
 	.studio-launchpad .lp-current-page { flex-shrink: 1; }
 }
 @media (max-width: 560px) {
-	.lp-window-actions .lp-status-open > span:last-child,.lp-location .lp-back-home > span:not(.codicon) { display: none; }
+	.lp-location .lp-back-home > span:not(.codicon) { display: none; }
 	.studio-launchpad .lp-back-home { font-size: 0; gap: 0; margin: 0; padding: 3px; }
 	.lp-location .lp-back-home + .codicon,.lp-window-actions .lp-release { display: none; }
 	.studio-launchpad[data-page=workbench] .lp-location:has(.lp-current-project:not([hidden])) :is(.lp-current-page,.codicon) { display: none; }

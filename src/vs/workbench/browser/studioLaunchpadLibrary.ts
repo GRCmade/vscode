@@ -613,7 +613,7 @@ export class LaunchpadLibrary extends Disposable {
 		caption.append(label);
 		if (child) {
 			const glyph = p.remote ? 'remote' : p.distribution === 'release' ? 'package' : p.distribution === 'download' ? 'cloud-download' : p.distribution === 'source' ? 'code' : undefined;
-			row.append(p.managed ? icon(studioBotIcon) : glyph ? icon(glyph) : projectMark(p));
+			row.append(glyph && !p.managed ? icon(glyph) : projectMark(p));
 			if (!p.managed) { label.classList.add('lp-edition'); }
 			if (location) { caption.append(element('small', 'lp-variant-location lp-ellipsis', location)); }
 			if (p.managed) { caption.append(element('small', 'lp-purpose lp-ellipsis', t('Instance', '分身'))); }

@@ -38,7 +38,11 @@ interface Selection {
 	revealRecent?: boolean;
 	saved?: boolean; standby?: boolean; pending?: BotChatRequest; pinPending?: boolean;
 }
-interface EntryCopy extends LaunchpadProject { group: Group; hostUri: string }
+interface EntryCopy extends LaunchpadProject {
+	group: Group;
+	hostUri: string;
+	folderHistory?: ReturnType<typeof projectHistory<Chat>>;
+}
 type ChatAction = 'rename' | 'pin' | 'export' | 'new';
 const active = (chat: Chat) => chat.status === 'running' || chat.status === 'waiting' || chat.status === 'background';
 const maxIdleFrames = 3;
@@ -46,10 +50,10 @@ const recentChatCount = 5;
 const recentHistoryCount = 10;
 const hasHistory = (kind: EntryKind) => kind === 'bot' || kind === 'workflow';
 
-function projectHistory<T extends { pinnedAt?: number }>(sessions: readonly T[], expanded: boolean, recent: ReadonlySet<T>) {
+function projectHistory<T extends { pinnedAt?: number }>(sessions: readonly T[], expanded: boolean, recent?: ReadonlySet<T>) {
 	const visible: T[] = [];
 	for (const chat of sessions) {
-		if (chat.pinnedAt || recent.has(chat)) { continue; }
+		if (chat.pinnedAt || recent?.has(chat)) { continue; }
 		if (!expanded && visible.length === recentChatCount) { return { visible, hasMore: true }; }
 		visible.push(chat);
 	}
@@ -176,9 +180,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private readonly hover = this._register(new RunOnceScheduler(() => this.prewarm(this.pointed), 160));
 	private pointed?: { key: string; uri: string };
 	private pending?: { kind: EntryKind; uri: string; entryId?: string; newTask?: boolean };
-	private readonly imports = new Map<string, { added: number; reveal: boolean; replaceFolder?: string }>();
+	private readonly imports = new Map<string, { added: number; reveal: boolean }>();
 	private readonly retryImports = this._register(new RunOnceScheduler(() => this.applyImports(), 0));
-	private replaceFolder?: { bot: string; folder: string };
 
 	constructor(private readonly t: LaunchpadLabel, private readonly commands: ICommandService, private readonly picker: LaunchpadPicker, private readonly commandCenter: LaunchpadSearch, private readonly contextMenu: IContextMenuService,
 		private readonly actions: BotChatActions, private readonly notifications: INotificationService, private readonly activate: () => void, private readonly library: (uri?: string) => void, private readonly reveal: ((p: LaunchpadProject) => void) | undefined,
@@ -259,7 +262,6 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			if (owner !== this.owner || scopeChanged && this.scope !== undefined) {
 				this.imports.clear();
 				this.retryImports.cancel();
-				this.replaceFolder = undefined;
 			}
 			this.persist.cancel();
 			this.offerChoices.cancel();
@@ -329,11 +331,11 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	}
 
 	/** Only explicit opens and committed imports can add projects. History refreshes never undo a removal. */
-	addProjects(uris: readonly string[], reveal: boolean, replaceFolder?: string): void {
+	addProjects(uris: readonly string[], reveal: boolean): void {
 		if (!uris.length) { return; }
 		if (reveal) { this.cancelReveal(); this.pending = undefined; }
 		for (const uri of new Set(uris)) {
-			this.imports.set(uri, { added: Date.now(), reveal: reveal && uri === uris[0], replaceFolder });
+			this.imports.set(uri, { added: Date.now(), reveal: reveal && uri === uris[0] });
 		}
 		this.applyImports();
 		if (reveal && this.contentVisible) {
@@ -345,7 +347,18 @@ export class LaunchpadEntryWorkbench extends Disposable {
 
 	private cancelReveal(): void {
 		for (const request of this.imports.values()) { request.reveal = false; }
-		this.replaceFolder = undefined;
+	}
+
+	private joinParentFolder(project: LaunchpadProject): WorkbenchCatalogue | undefined {
+		const uri = project.managed && project.parentUri;
+		const folder = uri && this.projects.get(uri);
+		if (!uri || !folder || !workbenchEntries(folder).some(entry => entry.type === 'folder')) { return; }
+		// Choosing an instance already answers the folder's first-open prompt.
+		this.actions.storage.remove(this.folderPromptKey(folder), StorageScope.PROFILE);
+		const source = this.sources.get('folder')!;
+		if (source.isJoined(uri, folder)) { return; }
+		source.setJoined(uri, folder, undefined, true);
+		return source;
 	}
 
 	private applyImports(): void {
@@ -371,6 +384,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			const entry = entries.find(e => e.primary) ?? entries[0];
 			if (!entry) { continue; }
 			const source = this.sources.get(entry.type)!;
+			const parent = this.joinParentFolder(project);
+			if (parent) { changed.add(parent); }
 			if (!source.isJoined(uri, project, entry.entryId)) {
 				source.setJoined(uri, project, entry.entryId, true);
 				if (entry.type === 'folder' && this.folderBotsAvailable) {
@@ -381,7 +396,6 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			}
 			if (request.reveal && this.contentVisible) {
 				this.pending = { kind: entry.type, uri, entryId: entry.entryId };
-				if (request.replaceFolder && project.managed) { this.replaceFolder = { bot: uri, folder: request.replaceFolder }; }
 			}
 		}
 		if (retry < Infinity) { this.retryImports.schedule(retry); }
@@ -429,11 +443,14 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const source = this.sources.get(kind)!;
 		this.cancelReveal();
 		this.pending = { kind, uri, entryId, newTask };
-		if (!source.isJoined(uri, current, entryId)) {
+		const parent = this.joinParentFolder(current);
+		if (parent) { this.updateTargets(parent); }
+		const added = !source.isJoined(uri, current, entryId);
+		if (added) {
 			source.setJoined(uri, current, entryId, true);
-			this.membershipChanged();
 			this.updateTargets(source);
 		}
+		if (parent || added) { this.membershipChanged(); }
 		if (source.loaded && !source.failed) { this.reconcile(); }
 		else {
 			if (!this.load.isScheduled()) { this.refresh(source); }
@@ -996,8 +1013,9 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private showCurrentMenu(): void {
 		const target = this.selected;
 		if (!target || this.currentName.disabled || !this.projects.has(target.uri)) { return; }
-		const group = this.groups.find(g => g.key === target.key && g.uris.includes(target.uri));
-		if (group) { this.projectMenu(this.currentName, group.kind, target.uri, group.entryId || undefined).menu(); }
+		// The runtime can supply a default entry ID that is absent from the joined project.
+		const copy = this.copies().find(item => this.isSelected(item));
+		if (copy) { this.projectMenu(this.currentName, copy.group.kind, copy.hostUri, copy.entries?.[0]?.entryId).menu(); }
 	}
 
 	private bindMenuKeys(row: HTMLButtonElement, menu: (point?: { x: number; y: number }) => void): void {
@@ -1136,7 +1154,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const line = element('div', 'lp-index-line');
 		const key = this.entryKey(copy.group, copy.hostUri);
 		const expanded = this.expandedProjects.has(key);
-		const collapsible = hasHistory(copy.group.kind) && copy.group.sessions.some(chat => !chat.pinnedAt && !this.recentRecords.has(chat));
+		const collapsible = hasHistory(copy.group.kind) && copy.group.sessions.some(chat => !chat.pinnedAt && (parent || !this.recentRecords.has(chat)));
 		const row = LaunchpadLibrary.indexRow(copy, this.t, layout, () => {
 			if (!collapsible || copy.group.unavailable) { this.selectEntry(copy.group, copy.hostUri); return; }
 			if (expanded) { this.expandedProjects.delete(key); } else { this.expandedProjects.add(key); }
@@ -1157,7 +1175,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		if (hasHistory(copy.group.kind) && expanded && (collapsible || !copy.group.sessions.length || copy.group.unavailable)) {
 			const history = element('div', 'lp-chat-history'); history.setAttribute('role', 'group'); history.ariaLabel = workflow ? this.t('Runs', '运行记录') : this.t('Conversations', '对话');
 			const all = this.expandedHistory.has(key);
-			const { visible, hasMore } = projectHistory(copy.group.sessions, all, this.recentRecords);
+			const { visible, hasMore } = copy.folderHistory ?? projectHistory(copy.group.sessions, all, this.recentRecords);
 			if (copy.group.unavailable) { history.append(button(this.t('Retry', '重试'), 'refresh', () => this.refresh(this.sources.get(copy.group.kind)!))); }
 			else if (!visible.length) { history.append(element('small', 'lp-chat-none', workflow ? this.t('No runs yet', '暂无运行记录') : this.t('No conversations yet', '暂无对话'))); }
 			for (const chat of visible) { history.append(this.row(copy, chat)); }
@@ -1173,11 +1191,19 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		return line;
 	}
 
+	private branchKey(group: LibraryGroup<EntryCopy>): string {
+		return `copies:${group.roots[0].group.kind}:${group.title}`;
+	}
+
+	private branchExpanded(group: LibraryGroup<EntryCopy>): boolean {
+		return this.expansion.get(this.branchKey(group)) ?? group.projects.some(p => this.isSelected(p));
+	}
+
 	private branch(group: LibraryGroup<EntryCopy>): HTMLElement {
 		const members = group.projects.slice(), expansion = this.expansion;
 		const first = group.roots[0];
 		const variants = libraryVariants(group.projects, this.t);
-		const key = `copies:${first.group.kind}:${group.title}`;
+		const key = this.branchKey(group);
 		const branch = element('div', 'lp-index-branch'), header = element('div', 'lp-index-header');
 		const children = element('div', 'lp-index-children');
 		const title = button('', '', () => toggle.click(), 'lp-variants-toggle');
@@ -1185,7 +1211,12 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		title.title = group.title; title.ariaLabel = group.title; title.dataset.chatFocus = key;
 		const selected = members.some(p => this.isSelected(p));
 		const highlight = selected && !members.some(p => this.isSelected(p) && p.group.sessions.some(chat => chat.id === this.selected?.id));
-		const toggle = button('', '', () => { const expanded = !!children.hidden; expansion.set(key, expanded); update(expanded); }, 'lp-index-toggle');
+		const toggle = button('', '', () => {
+			const expanded = !!children.hidden;
+			expansion.set(key, expanded);
+			if (first.group.kind === 'folder') { this.render(); }
+			else { update(expanded); }
+		}, 'lp-index-toggle');
 		const update = (expanded: boolean) => {
 			children.hidden = !expanded;
 			toggle.replaceChildren(icon(expanded ? 'chevron-down' : 'chevron-right'));
@@ -1196,7 +1227,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			title.querySelector('.lp-index-status')?.remove(); title.removeAttribute('aria-description');
 			if (!expanded) { this.status(title, members); }
 		};
-		update(expansion.get(key) ?? selected);
+		update(this.branchExpanded(group));
 		const identity = (p: EntryCopy) => p.managed ? p.name : `${edition(p, this.t)}:${displayVersion(p.version) ?? ''}`;
 		for (const copy of members.sort(compareLibraryRows)) {
 			const variant = variants.get(copy.uri);
@@ -1262,7 +1293,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 					description: uri === selected?.uri ? t('Current instance', '当前分身') : t('Continue chatting', '继续对话'),
 					run: () => {
 						if (selected === this.selected && this.projects.has(uri)) {
-							this.addProjects([uri], true, project.managed ? undefined : selected?.uri);
+							this.addProjects([uri], true);
 						}
 					},
 				})),
@@ -1308,24 +1339,46 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.updateCurrentName(selection?.name);
 		this.element.dataset.kind = selection?.group.kind ?? '';
 		const section = (key: string, title: string, entries: HTMLElement[]) => {
-			if (entries.length) { nodes.append(LaunchpadLibrary.section(key, title, entries, this.expansion, false, 'lp-workbench-')); }
+			if (!entries.length) { return; }
+			const node = LaunchpadLibrary.section(key, title, entries, this.expansion, false, 'lp-workbench-');
+			if (key === 'projects' && hasFolderBots) {
+				const toggle = node.querySelector<HTMLButtonElement>('.lp-section-toggle')!;
+				toggle.dataset.chatFocus = 'projects-section';
+				toggle.addEventListener('click', () => this.render());
+			}
+			nodes.append(node);
 		};
+		const mine = copies.filter(copy => !copy.pinnedAt);
+		const groups = libraryGroups(mine, copy => JSON.stringify([copy.group.kind, copy.name]));
+		// A folder and its expanded Bot form one browsing context. Reserve only the visible chats.
+		const inFolder = new Set<Chat>();
+		let hasFolderBots = false;
+		for (const group of groups) {
+			if (group.roots[0].group.kind !== 'folder' || group.projects.length < 2) { continue; }
+			hasFolderBots = true;
+			if (this.expansion.get('projects') === false || !this.branchExpanded(group)) { continue; }
+			for (const copy of group.projects) {
+				if (!copy.managed || copy.group.unavailable) { continue; }
+				const key = this.entryKey(copy.group, copy.hostUri);
+				if (!this.expandedProjects.has(key)) { continue; }
+				copy.folderHistory = projectHistory(copy.group.sessions, this.expandedHistory.has(key));
+				for (const chat of copy.folderHistory.visible) { inFolder.add(chat); }
+			}
+		}
 		const shortcuts = this.historyCopies(copies);
-		// Choose recents across all projects before slicing the individual project histories.
-		const recent = [...shortcuts].filter(([chat]) => !chat.pinnedAt).sort(([a], [b]) => b.updatedAt - a.updatedAt);
+		const recent = [...shortcuts].filter(([chat]) => !chat.pinnedAt && !inFolder.has(chat)).sort(([a], [b]) => b.updatedAt - a.updatedAt);
 		const showRecent = this.expansion.get('recent') !== false;
 		const visibleRecent = showRecent ? (this.expandedRecents ? recent : recent.slice(0, recentHistoryCount)) : [];
 		for (const [chat] of visibleRecent) { this.recentRecords.add(chat); }
 		section('pinned-chats', t('Pinned history', '已固定记录'), [...shortcuts].filter(([chat]) => chat.pinnedAt > 0)
 			.sort(([a], [b]) => b.pinnedAt - a.pinnedAt || b.updatedAt - a.updatedAt)
 			.map(([chat, copy]) => this.row(copy, chat, true)));
-		const mine = copies.filter(copy => !copy.pinnedAt);
 		const variants = libraryVariants(copies, t);
 		const pinned = copies.filter(copy => copy.pinnedAt).map(copy => ({
 			time: copy.pinnedAt!, line: this.indexLine(copy, 'shortcut', variants.get(copy.uri), undefined, variants.get(copy.uri)?.location),
 		}));
 		const entries: HTMLElement[] = [];
-		for (const group of libraryGroups(mine, copy => JSON.stringify([copy.group.kind, copy.name]))) {
+		for (const group of groups) {
 			entries.push(group.projects.length === 1 ? this.indexLine(group.projects[0], 'root') : this.branch(group));
 		}
 		for (const source of this.sources.values()) {
@@ -1360,7 +1413,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		// The selected page can announce a new ID before the history provider lists it.
 		if (this.selected?.revealRecent && selection?.group.sessions.some(chat => chat.id === this.selected?.id)) {
 			this.selected.revealRecent = false;
-			this.tree.querySelector<HTMLElement>('.lp-index-recent .lp-chat-link[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
+			this.tree.querySelector<HTMLElement>('.lp-chat-link[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
 		}
 	}
 
@@ -1665,7 +1718,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private async open(group: Group, requested: string, chat?: Chat, action?: ChatAction, shortcut = false): Promise<void> {
 		const uri = chat?.executingUri ?? requested;
 		if (!this.visible || this._store.isDisposed || group.unavailable || !this.projects.has(uri) || !group.uris.includes(uri)) { return; }
-		if (this.replaceFolder?.bot !== uri) { this.cancelReveal(); }
+		this.cancelReveal();
 		this.showProjectArea();
 		if (!this.preview.length || this.loaded && !this.incomplete) {
 			this.fallback.cancel();
@@ -1696,7 +1749,6 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		if (group.kind === 'folder') { void this.offerFolderBot(target); }
 		if (frame?.connected) {
 			frame.setVisible(true);
-			this.finishFolderOpen(uri);
 			this.placeholder.hidden = true;
 			if (!action && (!chat || chat.id === target.id)) { this.remember(target, group); return; }
 			const saved = await frame.flush();
@@ -1743,7 +1795,6 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				if (changed || !target.saved) { this.remember(target, group); }
 			}
 			if (this.selected === target) {
-				this.finishFolderOpen(uri);
 				this.placeholder.hidden = true;
 				if (changed) {
 					target.revealRecent = firstRecord && !pending && this.contentVisible && this.expansion.get('recent') !== false;
@@ -1755,13 +1806,6 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			if ((!target.standby || target.pinPending) && hasHistory(group.kind) && this.visible) { this.reload.schedule(); }
 			target.pinPending = false;
 		}, reason => this.failed(target, reason), !!target.standby));
-	}
-
-	private finishFolderOpen(uri: string): void {
-		if (this.replaceFolder?.bot !== uri) { return; }
-		const folder = this.projects.get(this.replaceFolder.folder);
-		this.replaceFolder = undefined;
-		if (folder && workbenchEntries(folder).some(e => e.type === 'folder')) { void this.remove(folder, 'folder'); }
 	}
 
 	private failed(target: Selection, reason: string): void {

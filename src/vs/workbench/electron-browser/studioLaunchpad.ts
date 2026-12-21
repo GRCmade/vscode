@@ -241,7 +241,7 @@ export class StudioLaunchpad extends Disposable {
 						const local = await commands.executeCommand<{ workspace?: string } | undefined>('studio.runFolderBotAction', project.uri, id, owner ?? null);
 						if (local?.workspace && !this._store.isDisposed && this.projectScopeReady() && owner === this.account?.workspaceOwner) {
 							this.scheduleLibraryCategory();
-							this.view.addProjects([local.workspace], true, id === 'create-folder-bot' ? project.uri : undefined);
+							this.view.addProjects([local.workspace]);
 						}
 						return;
 					}

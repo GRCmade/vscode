@@ -446,10 +446,10 @@ export class StudioLaunchpadView extends Disposable {
 	showSocial(section: 'activity' | 'people' | 'favorites'): void { if (this.profile) { this.select('profile'); this.profile.select(section); } }
 	showImportedProjects(): void { this.library.resetFilters(); this.select('library'); }
 
-	addProjects(uris: readonly string[], reveal = true, replaceFolder?: string): void {
+	addProjects(uris: readonly string[], reveal = true): void {
 		if (!this.workbench || !uris.length) { return; }
 		if (reveal) { this.library.resetFilters(); this.select('workbench'); }
-		this.workbench.addProjects(uris, reveal, replaceFolder);
+		this.workbench.addProjects(uris, reveal);
 	}
 
 	private remoteOwner(): string | undefined {

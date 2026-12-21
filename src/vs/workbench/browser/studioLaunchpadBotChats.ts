@@ -22,7 +22,7 @@ import { STEAMHARNESS_ICON_DATA_URI } from '../common/studioBranding.js';
 import { studioBotIcon } from '../common/studioProjectIcons.js';
 import { WorkbenchHover, tipLine } from './studioWorkbenchHover.js';
 import { StudioLoading } from './studioLoading.js';
-import { WorkbenchHome, type WorkbenchHomeItem } from './studioLaunchpadHome.js';
+import { newTaskLabel, WorkbenchHome, type WorkbenchHomeItem } from './studioLaunchpadHome.js';
 import { LaunchpadLibrary } from './studioLaunchpadLibrary.js';
 import { compareLibraryRows, displayVersion, libraryGroups, libraryVariants, type LibraryGroup, type LibraryVariant } from './studioLaunchpadVariants.js';
 import { projectPurpose } from './studioProjectDetailsView.js';
@@ -32,7 +32,10 @@ import type { LaunchpadState } from './studioLaunchpadView.js';
 
 import { readWorkbenchSnapshot, writeWorkbenchSnapshot, type PreviewEntry, type WorkbenchLocation } from './studioWorkbenchSnapshot.js';
 
-interface Selection { kind: EntryKind; key: string; uri: string; id?: string; visit: number; saved?: boolean; standby?: boolean; pending?: BotChatRequest }
+interface Selection {
+	kind: EntryKind; key: string; uri: string; id?: string; visit: number;
+	saved?: boolean; standby?: boolean; pending?: BotChatRequest; pinPending?: boolean;
+}
 interface EntryCopy extends LaunchpadProject { group: Group; hostUri: string }
 type ChatAction = 'rename' | 'pin' | 'export' | 'new';
 const active = (chat: Chat) => chat.status === 'running' || chat.status === 'waiting' || chat.status === 'background';
@@ -767,21 +770,27 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const copies = this.copies().filter(copy => !copy.group.unavailable);
 		const current = (copy: EntryCopy) => this.visible && this.sources === membership
 			? this.sources.get(copy.group.kind)?.groups.find(g => g.key === copy.group.key && !g.unavailable && g.uris.includes(copy.hostUri)) : undefined;
-		const bots = copies.filter(copy => copy.group.kind === 'bot');
-		if (!query && bots.length) {
+		if (!query) {
 			const start = (copy: EntryCopy) => {
 				const group = current(copy);
 				if (group) { void this.open(group, copy.hostUri, undefined, 'new'); }
 			};
-			const bot = bots.find(copy => this.isSelected(copy)) ?? (bots.length === 1 ? bots[0] : undefined);
-			actions.push({ id: 'new-chat', label: t('New conversation', '新对话'), description: bot?.name, glyph: 'new-session', run: () => {
-				if (bot) { start(bot); return; }
-				this.commandCenter.show(false, {
-					origin: this.addButton, placeholder: t('Choose a Bot', '选择 Bot'), empty: t('No available Bots', '暂无可用的 Bot'),
-					options: () => bots.map(copy => ({ id: this.entryKey(copy.group, copy.hostUri), label: copy.name, description: copy.path,
-						glyph: studioBotIcon, avatarUrl: copy.avatarUrl, run: () => start(copy) })),
-				});
-			} });
+			for (const kind of ['bot', 'workflow'] as const) {
+				const entries = copies.filter(copy => copy.group.kind === kind);
+				if (!entries.length) { continue; }
+				const selected = entries.find(copy => this.isSelected(copy)) ?? (entries.length === 1 ? entries[0] : undefined);
+				const workflow = kind === 'workflow';
+				actions.push({ id: workflow ? 'new-run' : 'new-chat', label: newTaskLabel(kind, t)!, description: selected?.name, glyph: 'new-session', run: () => {
+					if (selected) { start(selected); return; }
+					this.commandCenter.show(false, {
+						origin: this.addButton,
+						placeholder: workflow ? t('Choose a workflow', '选择工作流') : t('Choose a Bot', '选择 Bot'),
+						empty: workflow ? t('No available workflows', '暂无可用的工作流') : t('No available Bots', '暂无可用的 Bot'),
+						options: () => entries.map(copy => ({ id: this.entryKey(copy.group, copy.hostUri), label: copy.name, description: copy.path,
+							glyph: workflow ? this.entryGlyph(kind) : studioBotIcon, avatarUrl: copy.avatarUrl, run: () => start(copy) })),
+					});
+				} });
+			}
 		}
 		const needle = query.toLocaleLowerCase();
 		const excerpts = new Map(hits.map(hit => [JSON.stringify([hit.key, hit.id]), hit.excerpt]));
@@ -1011,8 +1020,9 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const tools = element('div', 'lp-row-tools');
 		more.setAttribute('aria-haspopup', 'menu');
 		tools.append(more);
-		if (kind === 'bot' && copy && !copy.group.unavailable) {
-			tools.append(this.tool(this.t('New conversation', '新对话'), 'new-session', () => void this.open(copy.group, uri, undefined, 'new')));
+		const start = newTaskLabel(kind, this.t);
+		if (start && copy && !copy.group.unavailable) {
+			tools.append(this.tool(start, 'new-session', () => void this.open(copy.group, uri, undefined, 'new')));
 		}
 		line.append(row, tools);
 		const project = this.projects.get(uri)!;
@@ -1356,7 +1366,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			if (this.sources !== membership || !row.isConnected) { return; }
 			const target = this.cached(group, copy.hostUri);
 			const frame = target && this.frames.get(target);
-			if (id === 'pin' && frame instanceof BotChatFrame && frame.connected) {
+			if (id === 'pin' && target && frame instanceof BotChatFrame && frame.connected) {
+				target.pinPending = true;
 				frame.post({ action: 'pin', id: chat.id, pinned: !chat.pinnedAt });
 				return;
 			}
@@ -1517,7 +1528,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private selectEntry(group: Group, uri: string, newTask = false): void {
 		this.pending = undefined;
 		if (group.unavailable) { this.refresh(this.sources.get(group.kind)!); return; }
-		if (newTask && group.kind === 'bot') { void this.open(group, uri, undefined, 'new'); return; }
+		if (newTask && hasHistory(group.kind)) { void this.open(group, uri, undefined, 'new'); return; }
 		const previous = this.cached(group, uri);
 		const chat = previous ? undefined : latestChat([group], uri)?.chat;
 		void this.open(group, uri, chat, !previous && !chat && group.kind === 'bot' && group.archivedCount ? 'new' : undefined);
@@ -1527,7 +1538,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		// An initial selection can finish in a parked page. Menu commands belong to one foreground visit.
 		if (request.action !== 'open' && (!this.visible || this.selected !== target || this.navigation !== target.visit)) { return; }
 		const group = this.groups.find(g => g.key === target.key && !g.unavailable && g.uris.includes(target.uri));
-		if (request.action === 'new' && group?.kind === 'bot') {
+		if (request.action === 'new' && group && hasHistory(group.kind)) {
 			const frame = this.frames.get(target);
 			if (frame instanceof BotChatFrame) { frame.post(request); }
 			return;
@@ -1621,14 +1632,19 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			target.id = id;
 			const pending = target.pending; target.pending = undefined;
 			if (pending) { this.dispatchHistory(target, pending); }
-			else if (changed || !target.saved) { this.remember(target, group); }
+			// A fresh Workflow is already on the form and may emit no second selection receipt.
+			if (!pending || group.kind === 'workflow' && pending.action === 'new' && !id) {
+				if (changed || !target.saved) { this.remember(target, group); }
+			}
 			if (this.selected === target) {
 				this.finishFolderOpen(uri);
 				this.placeholder.hidden = true;
 				if (changed) { this.render(); }
 			}
 			if (this.visible && !this.prepare.isScheduled() && (changed || target.standby || this.selected === target)) { this.prepare.schedule(); }
-			if (!target.standby && hasHistory(group.kind) && this.visible) { this.reload.schedule(); }
+			// Pinning from the rail can update an already warm page without activating it.
+			if ((!target.standby || target.pinPending) && hasHistory(group.kind) && this.visible) { this.reload.schedule(); }
+			target.pinPending = false;
 		}, reason => this.failed(target, reason), !!target.standby));
 	}
 

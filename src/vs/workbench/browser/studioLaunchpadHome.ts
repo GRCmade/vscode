@@ -67,6 +67,12 @@ export class LaunchpadHome {
 	}
 }
 
+export function newTaskLabel(kind: string | undefined, t: StudioLabel): string | undefined {
+	if (kind === 'bot') { return t('New conversation', '新对话'); }
+	if (kind === 'workflow') { return t('New run', '新建运行'); }
+	return undefined;
+}
+
 export interface WorkbenchHomeItem {
 	key: string;
 	project: LaunchpadProject;
@@ -141,11 +147,11 @@ export class WorkbenchHome {
 				name.append(pin);
 			}
 			caption.append(name, element('small', 'lp-ellipsis', detail));
-			const startChat = newTask && project.projectType === 'bot' && !item.blocked;
-			const action = item.blocked ? t('Open workspace', '打开工作区') : startChat ? t('New conversation', '新对话') : t('Open', '打开');
+			const start = newTask && !item.blocked ? newTaskLabel(project.projectType, t) : undefined;
+			const action = item.blocked ? t('Open workspace', '打开工作区') : start ?? t('Open', '打开');
 			row.title = [project.name, detail, project.path, action].filter(Boolean).join('\n');
 			row.setAttribute('aria-label', [project.name, detail, action].join(' · '));
-			row.append(projectMark(project), caption, icon(item.blocked ? 'lock' : startChat ? 'new-session' : 'chevron-right'));
+			row.append(projectMark(project), caption, icon(item.blocked ? 'lock' : start ? 'new-session' : 'chevron-right'));
 			rows.append(row);
 		}
 		if (!items.length) {

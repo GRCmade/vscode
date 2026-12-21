@@ -151,7 +151,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	readonly workspace: HTMLButtonElement;
 	readonly folderBot: HTMLButtonElement;
 	private folderBotsAvailable = false;
-	readonly currentName = element('span', 'lp-current-project');
+	readonly currentName = button('', '', () => this.showCurrentMenu(), 'lp-current-project');
+	private readonly currentLabel = element('span');
 	private readonly home: WorkbenchHome;
 	readonly homeButton: HTMLButtonElement;
 	private readonly addButton: HTMLButtonElement;
@@ -189,6 +190,11 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this._register(CommandsRegistry.registerCommand('studio.internalRefreshArchivedChats', () => this.refreshActivity()));
 		const rail = this.rail;
 		const tools = element('div', 'lp-rail-heading lp-chat-actions');
+		this.currentName.hidden = true;
+		this.currentName.append(this.currentLabel, icon('chevron-down'));
+		this.currentName.setAttribute('aria-haspopup', 'menu');
+		this.currentName.setAttribute('aria-expanded', 'false');
+		this.bindMenuKeys(this.currentName, () => this.showCurrentMenu());
 		this.workspace = this.tool(t('Open workspace', '打开工作区'), 'open-in-window', () => {
 			const target = this.selected;
 			const project = target && this.projects.get(target.uri);
@@ -497,9 +503,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private renderPreview(): void {
 		const t = this.t;
 		const target = this.home.element.hidden ? this.previewTarget : undefined;
-		const name = target?.name ?? '';
-		if (this.currentName.textContent !== name) { this.currentName.textContent = this.currentName.title = name; }
-		this.currentName.hidden = !name;
+		this.updateCurrentName(this.home.element.hidden ? target?.name : undefined, true);
 		const updateSelection = () => {
 			const selected = target ? this.preview.indexOf(target) : -1;
 			const id = (this.intent ?? this.selected ?? target)?.id;
@@ -982,7 +986,37 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.refresh(source);
 	}
 
+	private updateCurrentName(name = '', preview = false): void {
+		if (this.currentLabel.textContent !== name) { this.currentLabel.textContent = this.currentName.title = name; }
+		this.currentName.hidden = !name;
+		this.currentName.disabled = preview;
+		this.currentName.ariaLabel = preview ? name : `${name} · ${this.t('Project actions', '项目操作')}`;
+	}
+
+	private showCurrentMenu(): void {
+		const target = this.selected;
+		if (!target || this.currentName.disabled || !this.projects.has(target.uri)) { return; }
+		const group = this.groups.find(g => g.key === target.key && g.uris.includes(target.uri));
+		if (group) { this.projectMenu(this.currentName, group.kind, target.uri, group.entryId || undefined).menu(); }
+	}
+
+	private bindMenuKeys(row: HTMLButtonElement, menu: (point?: { x: number; y: number }) => void): void {
+		row.setAttribute('aria-keyshortcuts', 'Shift+F10');
+		row.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); menu(e.button === 2 ? { x: e.clientX, y: e.clientY } : undefined); });
+		row.addEventListener('keydown', e => {
+			if (e.key === 'ContextMenu' || e.shiftKey && e.key === 'F10' || row === this.currentName && e.key === 'ArrowDown') {
+				e.preventDefault(); e.stopPropagation(); menu();
+			}
+		});
+	}
+
 	private bindProjectMenu(row: HTMLButtonElement, kind: EntryKind, uri: string, entryId?: string, more?: HTMLButtonElement) {
+		const actions = this.projectMenu(row, kind, uri, entryId, more);
+		this.bindMenuKeys(row, actions.menu);
+		return actions;
+	}
+
+	private projectMenu(row: HTMLButtonElement, kind: EntryKind, uri: string, entryId?: string, more?: HTMLButtonElement) {
 		const source = this.sources.get(kind)!;
 		const owner = this.owner;
 		const project = this.projects.get(uri)!;
@@ -990,16 +1024,21 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const label = pinned ? this.t('Unpin project', '取消固定项目') : this.t('Pin project', '固定项目');
 		const focusKey = JSON.stringify(['project', kind, uri, entryId]);
 		if (more) { row.dataset.chatFocus = focusKey; }
-		row.setAttribute('aria-keyshortcuts', 'Shift+F10');
+		const inTitlebar = row === this.currentName;
+		const visit = this.navigation;
+		const active = () => inTitlebar ? this.contentVisible && !row.disabled && !row.hidden && visit === this.navigation
+			: !!more || this.contentVisible && !this.home.element.hidden;
 		const current = () => this.visible && owner === this.owner && row.isConnected && this.sources.get(kind) === source &&
-			(!!more || this.contentVisible && !this.home.element.hidden) && source.isJoined(uri, project, entryId);
+			active() && source.isJoined(uri, project, entryId);
 		const toggle = () => {
 			if (!current() || pinned !== !!source.pinnedAt(uri, project, entryId)) { return; }
 			source.setPinned(uri, project, entryId, !pinned);
 			const section = pinned ? 'projects' : 'pinned';
 			this.expansion.set(section, true);
 			this.render();
-			if (row.dataset.project) {
+			if (inTitlebar) {
+				row.focus({ preventScroll: true });
+			} else if (row.dataset.project) {
 				this.home.focusProject(row.dataset.project);
 			} else {
 				const next = this.tree.querySelector<HTMLElement>(`[data-chat-focus="${CSS.escape(focusKey)}"]`);
@@ -1033,10 +1072,18 @@ export class LaunchpadEntryWorkbench extends Disposable {
 					run: async () => { if (current()) { await this.archive({ group, hostUri: uri, name: this.entryName(project, kind, entryId) }); } } }));
 			}
 			actions.push(new Separator(), remove);
-			this.contextMenu.showContextMenu({ getAnchor: () => point ?? more ?? row, getMenuClassName: () => 'studio-workbench-menu', getActions: () => actions, autoSelectItem: !point });
+			if (inTitlebar) { row.setAttribute('aria-expanded', 'true'); }
+			this.contextMenu.showContextMenu({
+				getAnchor: () => {
+					if (!inTitlebar) { return point ?? more ?? row; }
+					const { x, y, width, height } = row.getBoundingClientRect();
+					return { x, y, width, height: height + 5 };
+				},
+				getMenuClassName: () => 'studio-workbench-menu', getActions: () => actions,
+				autoSelectItem: !point && (!inTitlebar || row.matches(':focus-visible')),
+				onHide: () => { if (inTitlebar) { row.setAttribute('aria-expanded', 'false'); } },
+			});
 		};
-		row.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); menu(e.button === 2 ? { x: e.clientX, y: e.clientY } : undefined); });
-		row.addEventListener('keydown', e => { if (e.key === 'ContextMenu' || e.shiftKey && e.key === 'F10') { e.preventDefault(); e.stopPropagation(); menu(); } });
 		return { menu, details, pinned, label, toggle, focusKey };
 	}
 
@@ -1258,9 +1305,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const selection = copies.find(p => this.isSelected(p));
 		this.workspace.hidden = !selection;
 		this.updateFolderBot();
-		const name = selection?.name ?? '';
-		if (this.currentName.textContent !== name) { this.currentName.textContent = this.currentName.title = name; }
-		this.currentName.hidden = !name;
+		this.updateCurrentName(selection?.name);
 		this.element.dataset.kind = selection?.group.kind ?? '';
 		const section = (key: string, title: string, entries: HTMLElement[]) => {
 			if (entries.length) { nodes.append(LaunchpadLibrary.section(key, title, entries, this.expansion, false, 'lp-workbench-')); }

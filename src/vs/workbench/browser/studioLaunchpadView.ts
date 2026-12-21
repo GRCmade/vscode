@@ -70,7 +70,8 @@ export class StudioLaunchpadView extends Disposable {
 	private readonly accountName = element('span', 'lp-account-name');
 	private readonly sidebar = element('aside', 'lp-sidebar');
 	private readonly toggle: HTMLButtonElement;
-	private readonly pageName = element('span', 'lp-current-page');
+	private readonly pageButton: HTMLButtonElement;
+	private readonly pageName = element('span');
 	private readonly back: HTMLButtonElement;
 	private readonly compact = mainWindow.matchMedia('(max-width: 820px)');
 	private readonly shade = element('div', 'lp-drawer-shade');
@@ -119,10 +120,16 @@ export class StudioLaunchpadView extends Disposable {
 		this.toggle.setAttribute('aria-controls', this.sidebar.id);
 		const controls = element('div', 'lp-window-controls');
 		controls.append(this.toggle);
-		const location = element('div', 'lp-location');
-		this.back = button(t('Workbench', '工作台'), 'arrow-left', () => this.select('workbench'), 'lp-back-home');
+		const location = element('nav', 'lp-location');
+		location.ariaLabel = t('Current location', '当前位置');
+		this.back = button('', 'arrow-left', () => this.select('workbench'), 'lp-back-home');
 		this.back.title = this.back.ariaLabel = t('Back to Workbench', '返回工作台');
-		location.append(this.back, icon('chevron-right'), this.pageName);
+		this.pageButton = button('', 'layout', () => {
+			if (this.active === 'workbench') { this.workbench?.showHome(); }
+			else { this.select(this.active); }
+		}, 'lp-current-page');
+		this.pageButton.append(this.pageName);
+		location.append(this.back, this.pageButton);
 		chrome.append(controls, location);
 		const searchLabel = t('Search projects, history and commands', '搜索项目、历史记录和命令');
 		this.commandCenter = button('', 'search', () => this.search.show(false), 'lp-command-center');
@@ -368,8 +375,10 @@ export class StudioLaunchpadView extends Disposable {
 			if (b.dataset.tab === id) { b.setAttribute('aria-current', 'page'); } else { b.removeAttribute('aria-current'); }
 		}
 		this.element.dataset.page = id;
-		this.back.hidden = id === 'workbench' || !this.workbench;
+		this.back.hidden = id === 'home' || id === 'workbench' || !this.workbench;
 		this.pageName.textContent = id === 'home' ? this.brand.title : id === 'workbench' ? this.t('Workbench', '工作台') : this.tabs.querySelector<HTMLButtonElement>(`[data-tab="${id}"]`)?.title ?? '';
+		this.pageButton.title = this.pageButton.ariaLabel = this.pageName.textContent;
+		this.pageButton.setAttribute('aria-controls', `lp-page-${id}`);
 		for (const page of Array.from(this.panels.children) as HTMLElement[]) { page.hidden = page.id !== `lp-page-${id}`; }
 		if (this.state) { this.update(this.state); }
 		if (id === 'library') { this.library.show(projectUri); }

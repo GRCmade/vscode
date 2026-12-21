@@ -58,17 +58,20 @@
 }
 .lp-window-controls,.lp-location,.lp-window-actions { display: flex; align-items: center; min-width: 0; gap: 6px; }
 .lp-window-controls { padding-inline-start: 10px; gap: 4px; }
-.lp-location { gap: 5px; padding-inline: 10px 8px; font-size: 13px; color: var(--lp-muted); }
-.lp-location::before { content: ''; height: 16px; width: 1px; margin-inline-end: 9px; background: var(--lp-line); flex: none; }
-.lp-location > .codicon { font-size: 12px; opacity: .75; }
-.lp-location :is(.lp-current-project,.lp-current-page) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lp-current-page { flex: none; max-width: 100%; }
-.lp-current-project,.lp-current-page { color: var(--lp-strong); font-weight: 550; }
-.lp-location:has(.lp-current-project:not([hidden])) .lp-current-page { color: var(--lp-muted); font-weight: 400; }
-.lp-back-home[hidden] + .codicon,.lp-location .codicon:has(+ .lp-current-project[hidden]),
-.studio-launchpad:not([data-page=workbench]) :is(.lp-current-project,.lp-location .codicon:has(+ .lp-current-project),.lp-chat-workspace,.lp-open-folder-bot) { display: none; }
-.studio-launchpad:not([data-page=workbench]) .lp-location .lp-current-page { color: var(--lp-strong); font-weight: 550; }
-.studio-launchpad .lp-back-home { margin-inline-start: -6px; flex: none; }
+.lp-location { gap: 3px; padding-inline: 10px 8px; font-size: 13px; color: var(--lp-muted); }
+.lp-location::before { content: ''; height: 16px; width: 1px; margin-inline-end: 5px; background: var(--lp-line); flex: none; }
+.lp-location > .codicon { font-size: 12px; opacity: .75; flex: none; }
+.lp-location button { min-width: 0; height: 28px; border-radius: 6px; color: var(--lp-strong); font-weight: 550; }
+.lp-location button > span:not(.codicon) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp-location .lp-current-page > .codicon,.lp-location > .codicon:has(+ .lp-current-project[hidden]),
+.studio-launchpad:not([data-page=workbench]) :is(.lp-current-project,.lp-location > .codicon,.lp-chat-workspace,.lp-open-folder-bot) { display: none; }
+.lp-location .lp-back-home { flex: none; width: 28px; }
+.studio-launchpad[data-page=workbench] .lp-location:has(.lp-current-project:not([hidden])) .lp-current-page { flex: none; color: var(--lp-muted); font-weight: 400; }
+.lp-location .lp-current-project { padding-inline: 10px 8px; gap: 7px; border-radius: 14px; background: var(--lp-hover); }
+.lp-location .lp-current-project > .codicon { flex: none; font-size: 12px; }
+.lp-location .lp-current-project:is(:hover,[aria-expanded=true]):not(:disabled) { background: var(--lp-active,var(--vscode-list-activeSelectionBackground)); }
+.lp-location .lp-current-project:disabled { opacity: 1; background: transparent; }
+.lp-location .lp-current-project:disabled > .codicon { display: none; }
 .studio-launchpad .lp-window-actions .lp-open-folder-bot {
 	height: 28px; gap: 6px; padding: 0 9px; border-radius: 6px; white-space: nowrap; font-size: 12px;
 	color: var(--lp-accent); background: color-mix(in srgb,var(--lp-accent) 9%,transparent);
@@ -84,13 +87,11 @@
 	.lp-titlebar { grid-template-columns: 48px minmax(0,1fr) auto; }
 	.lp-location { padding-inline: 5px; gap: 4px; }
 	.lp-location::before { display: none; }
-	.studio-launchpad .lp-current-page { flex-shrink: 1; }
 }
 @media (max-width: 560px) {
-	.lp-location .lp-back-home > span:not(.codicon) { display: none; }
-	.studio-launchpad .lp-back-home { font-size: 0; gap: 0; margin: 0; padding: 3px; }
-	.lp-location .lp-back-home + .codicon,.lp-window-actions .lp-release { display: none; }
-	.studio-launchpad[data-page=workbench] .lp-location:has(.lp-current-project:not([hidden])) :is(.lp-current-page,.codicon) { display: none; }
+	.lp-window-actions .lp-release { display: none; }
+	.studio-launchpad[data-page=workbench] .lp-location:has(.lp-current-project:not([hidden])) .lp-current-page > .codicon { display: inline-block; }
+	.studio-launchpad[data-page=workbench] .lp-location:has(.lp-current-project:not([hidden])) :is(.lp-current-page > span:not(.codicon),.lp-location > .codicon) { display: none; }
 }
 .lp-titlebar button { pointer-events: auto; -webkit-app-region: no-drag; }
 .lp-titlebar .lp-release-version { display: none; }

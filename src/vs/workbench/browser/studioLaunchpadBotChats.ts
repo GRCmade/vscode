@@ -30,7 +30,7 @@ import { readWorkbenchSnapshot, writeWorkbenchSnapshot, type PreviewEntry, type 
 
 interface Selection { kind: EntryKind; key: string; uri: string; id?: string; visit: number; saved?: boolean; standby?: boolean; pending?: BotChatRequest }
 interface EntryCopy extends LaunchpadProject { group: Group; hostUri: string }
-type ChatAction = 'rename' | 'pin' | 'export' | 'delete' | 'new';
+type ChatAction = 'rename' | 'pin' | 'export' | 'new';
 const active = (chat: Chat) => chat.status === 'running' || chat.status === 'waiting' || chat.status === 'background';
 const maxIdleFrames = 3;
 const recentChatCount = 5;
@@ -419,7 +419,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			else {
 				for (const time of this.tree.querySelectorAll<HTMLTimeElement>('time[data-timestamp]')) { this.updateTime(time); }
 			}
-		}, [...this.frames.keys()].flatMap(target => target.kind === 'bot' && !target.standby && target.id ? [target.id] : []));
+		}, [...this.frames.keys()].flatMap(target => target.kind === source.kind && !target.standby && target.id ? [target.id] : []));
 	}
 
 	private get selectionKey(): string { return 'studio.launchpad.selection:' + JSON.stringify(this.owner); }
@@ -902,8 +902,9 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				toAction({ id: 'studio.workbench.reveal', label: this.reveal ? this.t('Show in file manager', '在文件管理器中显示') : this.t('Copy path', '复制路径'),
 					class: 'codicon codicon-folder-opened', run: () => (this.reveal ?? this.copyPath)(project) }),
 			];
-			if (kind === 'bot' && copy) {
-				actions.push(new Separator(), toAction({ id: 'studio.workbench.archive', label: this.t('Archive chats', '存档对话'), class: 'codicon codicon-archive',
+			if (hasHistory(kind) && copy) {
+				actions.push(new Separator(), toAction({ id: 'studio.workbench.archive', class: 'codicon codicon-archive',
+					label: kind === 'workflow' ? this.t('Archive runs', '存档运行记录') : this.t('Archive chats', '存档对话'),
 					enabled: copy.group.sessions.some(chat => this.archivable(chat) && !chat.pinnedAt), run: () => this.archive(copy) }));
 			}
 			actions.push(new Separator(), remove);
@@ -1130,32 +1131,38 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private async archive(copy: EntryCopy, chat?: Chat): Promise<void> {
 		const membership = this.sources, t = this.t;
 		const group = this.groups.find(item => item.key === copy.group.key && item.uris.includes(copy.hostUri));
-		if (!this.visible || !group || group.kind !== 'bot' || group.unavailable) { return; }
+		if (!this.visible || !group || !hasHistory(group.kind) || group.unavailable || !group.historyKey) { return; }
+		const workflow = group.kind === 'workflow';
 		const ids = group.sessions.filter(item => this.archivable(item) && (chat ? item.id === chat.id : !item.pinnedAt)).map(item => item.id);
 		if (!ids.length) { return; }
 		if (!chat) {
-			const confirm = await this.picker.message({ message: t(`Archive ${ids.length} chats in ${copy.name}?`, `将「${copy.name}」中的 ${ids.length} 条对话存档？`),
+			const confirm = await this.picker.message({ message: workflow
+				? t(`Archive ${ids.length} runs in ${copy.name}?`, `将「${copy.name}」中的 ${ids.length} 条运行记录存档？`)
+				: t(`Archive ${ids.length} chats in ${copy.name}?`, `将「${copy.name}」中的 ${ids.length} 条对话存档？`),
 				buttons: [t('Archive', '存档'), t('Cancel', '取消')], cancelId: 1, defaultId: 1 });
 			if (confirm.response !== 0 || membership !== this.sources) { return; }
 		}
 		try {
 			for (const [target, frame] of this.frames) {
-				if (target.key === group.key && target.id && ids.includes(target.id) && (frame.dirty || !await frame.flush())) {
-					this.notifications.warn(t('Save the draft before archiving.', '请先保存草稿再存档。')); return;
+				if (target.key === group.key && target.id && ids.includes(target.id) && (frame.dirty || !await frame.flush() || frame.dirty)) {
+					this.notifications.warn(workflow ? t('Wait for the workflow to finish before archiving.', '请等待工作流结束后再存档。') : t('Save the draft before archiving.', '请先保存草稿再存档。')); return;
 				}
 			}
 			if (membership !== this.sources || !this.visible) { return; }
-			const archived = await this.commands.executeCommand<string[]>('studio.internalArchiveBotChats', this.owner, group.historyKey, ids);
-			if (!Array.isArray(archived) || !archived.length) { this.notifications.warn(t('The conversation changed. Try again.', '对话已更新，请重试。')); return; }
+			const archived = await this.commands.executeCommand<string[]>(workflow ? 'studio.internalArchiveWorkflowRuns' : 'studio.internalArchiveBotChats', this.owner, group.historyKey, ids);
 			if (membership !== this.sources) { return; }
+			if (!Array.isArray(archived) || !archived.length) {
+				this.notifications.warn(workflow ? t('The run changed. Try again.', '运行记录已更新，请重试。') : t('The conversation changed. Try again.', '对话已更新，请重试。'));
+				return;
+			}
 			for (const [target, frame] of this.frames) {
 				if (target.key !== group.key || !target.id || !archived.includes(target.id)) { continue; }
-				if (target === this.selected && this.contentVisible) {
-					const next = group.sessions.find(item => !archived.includes(item.id) && (!item.executingUri || item.executingUri === target.uri));
+				const next = group.sessions.find(item => !archived.includes(item.id) && (!item.executingUri || item.executingUri === target.uri));
+				if (target === this.selected && this.contentVisible && (next || !workflow)) {
 					await this.open(group, target.uri, next, next ? undefined : 'new');
 				} else if (!frame.dirty) {
 					this.frames.deleteAndDispose(target);
-					if (target === this.selected) { this.selected = undefined; }
+					if (target === this.selected) { this.selected = undefined; this.navigation++; }
 				}
 			}
 			this.refreshActivity();
@@ -1218,23 +1225,22 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			}
 			void this.open(group, copy.hostUri, chat, id);
 		};
+		const archiveLabel = workflow ? t('Archive run', '存档运行记录') : t('Archive conversation', '存档对话');
 		const menu = (origin: HTMLElement, point?: { x: number; y: number }) => {
 			this.tips.hide();
 			const membership = this.sources, visit = this.navigation;
-			const canDelete = (item: Chat) => !workflow || !active(item);
-			const action = (id: ChatAction, label: string) => toAction({ id: `studio.${workflow ? 'workflowRun' : 'botChat'}.${id}`, label, class: 'codicon codicon-' + ({ rename: 'edit', pin: chat.pinnedAt ? 'pinned' : 'pin', export: 'export', delete: 'trash', new: 'new-session' }[id]), enabled: id !== 'delete' || canDelete(chat), run: () => {
+			const action = (id: ChatAction, label: string) => toAction({ id: `studio.${workflow ? 'workflowRun' : 'botChat'}.${id}`, label, class: 'codicon codicon-' + ({ rename: 'edit', pin: chat.pinnedAt ? 'pinned' : 'pin', export: 'export', new: 'new-session' }[id]), run: () => {
 				const current = this.groups.find(g => g.key === group.key && !g.unavailable && g.uris.includes(copy.hostUri));
 				const target = current?.sessions.find(item => item.id === chat.id);
 				if (!this.visible || visit !== this.navigation || this.sources !== membership || !current || !target || target.im && id !== 'export') { return; }
-				if (id === 'delete' && !canDelete(target)) { return; }
 				if (id === 'pin' && !!target.pinnedAt !== !!chat.pinnedAt) { return; }
 				return this.open(current, copy.hostUri, target, id);
 			} });
 			const download = action('export', workflow ? t('Export run', '导出运行记录') : t('Export conversation', '导出对话'));
 			const items = chat.im ? [download] : [action('rename', t('Rename', '重命名')),
 				action('pin', chat.pinnedAt ? t('Unpin', '取消置顶') : t('Pin to top', '置顶')), download,
-				new Separator(), workflow ? action('delete', t('Delete run', '删除运行记录')) : toAction({
-					id: 'studio.botChat.archive', label: t('Archive conversation', '存档对话'), class: 'codicon codicon-archive',
+				new Separator(), toAction({
+					id: workflow ? 'studio.workflowRun.archive' : 'studio.botChat.archive', label: archiveLabel, class: 'codicon codicon-archive',
 					enabled: this.archivable(chat), run: () => { if (this.sources === membership && visit === this.navigation) { return this.archive(copy, chat); } return undefined; }
 				})];
 			this.contextMenu.showContextMenu({ getAnchor: () => point ?? origin, getMenuClassName: () => 'studio-workbench-menu', getActions: () => items, autoSelectItem: !point });
@@ -1246,16 +1252,14 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		row.addEventListener('keydown', e => {
 			if (e.key === 'ContextMenu' || e.shiftKey && e.key === 'F10') { e.preventDefault(); e.stopPropagation(); menu(open); }
 		});
-		if (workflow) {
-			const more = this.tool(t('Run actions', '运行记录操作'), 'ellipsis', () => menu(more));
-			more.setAttribute('aria-haspopup', 'menu');
-			row.append(more);
-		} else if (!chat.im) {
+		if (!chat.im) {
 			const controls = element('div', 'lp-row-tools');
 			const pin = this.tool(chat.pinnedAt ? t('Unpin', '取消置顶') : t('Pin to top', '置顶'), chat.pinnedAt ? 'pinned' : 'pin', () => invoke('pin'));
-			const archive = this.tool(t('Archive conversation', '存档对话'), 'archive', () => void this.archive(copy, chat));
+			const archive = this.tool(archiveLabel, 'archive', () => void this.archive(copy, chat));
 			archive.disabled = !this.archivable(chat);
-			if (archive.disabled) { archive.title = t('Finish pending work and clear drafts before archiving.', '请先完成待处理任务并清空草稿。'); }
+			if (archive.disabled) {
+				archive.title = workflow ? t('Only finished runs can be archived.', '只能存档已结束的运行记录。') : t('Finish pending work and clear drafts before archiving.', '请先完成待处理任务并清空草稿。');
+			}
 			controls.append(pin, archive); row.append(controls);
 		}
 		return row;
@@ -1400,7 +1404,6 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		if (request.action === 'open' && chat.id === target.id) { return; }
 		if (chat.im && request.action !== 'open' && request.action !== 'export') { return; }
 		if (request.action === 'pin' && !!chat.pinnedAt === request.pinned) { return; }
-		if (request.action === 'delete' && target.kind === 'workflow' && active(chat)) { return; }
 		const frame = this.frames.get(target);
 		if (frame instanceof BotChatFrame) { frame.post(request); }
 	}

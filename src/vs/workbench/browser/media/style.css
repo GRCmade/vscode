@@ -279,19 +279,22 @@ body {
 .monaco-workbench a:focus-visible,
 .monaco-workbench [tabindex="0"]:focus,
 .monaco-workbench [tabindex="-1"]:focus,
-.monaco-workbench .synthetic-focus,
+.monaco-workbench .synthetic-focus:not(:where(.monaco-inputbox, .scm-editor)),
 .monaco-workbench select:focus,
 .monaco-workbench input[type="button"]:focus,
-.monaco-workbench input[type="text"]:focus,
 .monaco-workbench button:focus,
-.monaco-workbench textarea:focus,
-.monaco-workbench input[type="search"]:focus,
 .monaco-workbench input[type="checkbox"]:focus {
 	outline-width: 1px;
 	outline-style: solid;
 	outline-offset: -1px;
 	outline-color: var(--vscode-focusBorder);
 	opacity: 1;
+}
+
+/* Text inputs keep their normal field border while typing, including inside quick input and dialogs. */
+.monaco-workbench :is(input:read-write, textarea, [contenteditable="true"], [contenteditable="plaintext-only"]):focus,
+.monaco-workbench .monaco-inputbox.synthetic-focus {
+	outline: none;
 }
 
 .monaco-workbench.hc-black .synthetic-focus input,

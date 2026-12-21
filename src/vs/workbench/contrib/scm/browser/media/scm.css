@@ -595,12 +595,6 @@
 	outline: 1px solid var(--vscode-panelInput-border);
 }
 
-.scm-view .scm-editor.synthetic-focus,
-.monaco-workbench .part.panel .scm-view .scm-editor.synthetic-focus {
-	outline: 1px solid var(--vscode-focusBorder);
-	outline-offset: -1px;
-}
-
 .scm-view .scm-editor.validation-info {
 	outline: 1px solid var(--vscode-inputValidation-infoBorder) !important;
 	outline-offset: -1px;

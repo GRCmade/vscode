@@ -50,7 +50,7 @@
 .studio-folder .sf-toolbar > .sf-folderOptions { display: none; }
 .studio-folder button:disabled { opacity: .38; cursor: default; }
 .studio-folder button:hover:not(:disabled) { background: var(--vscode-toolbar-hoverBackground); }
-.studio-folder button:focus-visible, .studio-folder .sf-search:focus-within { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.studio-folder button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 .studio-folder .sf-views { padding: 2px; border-radius: 6px; background: var(--vscode-toolbar-hoverBackground); gap: 0; margin-left: 5px; }
 .studio-folder .sf-views button { height: 25px; }
 .studio-folder .sf-views button[aria-pressed=true] { background: var(--vscode-editor-background); box-shadow: 0 1px 3px #0002; color: var(--vscode-textLink-foreground); }

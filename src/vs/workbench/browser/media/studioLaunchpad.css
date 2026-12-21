@@ -42,7 +42,7 @@
 .studio-launchpad :is(button,label) > .codicon { color: var(--lp-icon); }
 .studio-launchpad .lp-primary .codicon { color: var(--lp-button-fg); }
 .monaco-workbench .studio-launchpad[tabindex]:focus,.monaco-workbench .studio-launchpad :focus:not(:focus-visible),.monaco-workbench .studio-launchpad.lp-pointer :is(button,input,[tabindex]):focus { outline: none; }
-.monaco-workbench .studio-launchpad :is(button,input,[tabindex]):focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
+.monaco-workbench .studio-launchpad :is(button,input,[tabindex]):not(:where(input:read-write,textarea,[contenteditable])):focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
 .lp-utilities,.lp-filters,.lp-feature-controls,.lp-pager { display: flex; align-items: center; gap: 8px; }
 .lp-titlebar {
 	grid-column: 1 / -1; display: grid; align-items: stretch; min-width: 0;
@@ -290,6 +290,8 @@
 .lp-search-field { display: flex; align-items: center; gap: 6px; padding-inline: 7px; border: 1px solid var(--lp-edge); background: var(--vscode-input-background,var(--lp-panel)); border-radius: 4px; }
 .lp-query { min-width: 0; width: 100%; height: 30px; font: inherit; padding-inline: 6px; background: var(--vscode-input-background,var(--lp-panel)); border: 1px solid var(--lp-edge); color: var(--vscode-input-foreground,var(--lp-text)); border-radius: 4px; }
 .lp-search-field .lp-query { border: 0; }
+.studio-launchpad :is(.lp-query,.lp-import-value):focus { outline: none; }
+.lp-search-field:has(.lp-query:focus) > .codicon { color: var(--lp-strong); }
 .studio-launchpad .lp-filters [aria-pressed=true] { color: var(--lp-strong); background: var(--vscode-list-inactiveSelectionBackground,var(--lp-hover)); }
 .studio-launchpad .lp-primary { background: var(--vscode-button-background); color: var(--lp-button-fg); padding: 6px 12px; }
 .studio-launchpad .lp-primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackground,var(--vscode-button-background)); }

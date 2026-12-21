@@ -6,7 +6,7 @@
 import { IStorageService, StorageScope, StorageTarget } from '../../platform/storage/common/storage.js';
 import { entryKinds, type EntryKind, type Group } from './studioLaunchpadWorkbenchCatalogue.js';
 
-export interface WorkbenchLocation { kind: EntryKind; uri: string; projectId: string; entryId: string; id?: string }
+export interface WorkbenchLocation { kind: EntryKind; uri: string; projectId: string; entryId: string; id?: string; shortcut?: boolean }
 export interface PreviewEntry extends WorkbenchLocation {
 	name: string;
 	selected?: boolean;
@@ -35,6 +35,7 @@ export function readWorkbenchSnapshot(storage: IStorageService, scope: string): 
 		return snapshot.rows.filter((row: PreviewEntry) => row && entryKinds.includes(row.kind)
 			&& [row.uri, row.name, row.projectId, row.entryId].every(value => typeof value === 'string')
 			&& (row.selected === undefined || typeof row.selected === 'boolean')
+			&& (row.shortcut === undefined || typeof row.shortcut === 'boolean')
 			&& (row.managed === undefined || row.managed === true)
 			&& (row.id === undefined || typeof row.id === 'string')
 			&& (row.workbenchPinnedAt === undefined || Number.isFinite(row.workbenchPinnedAt))
@@ -46,7 +47,7 @@ export function readWorkbenchSnapshot(storage: IStorageService, scope: string): 
 
 export function writeWorkbenchSnapshot(storage: IStorageService, scope: string, copies: readonly {
 	group: Group; hostUri: string; name: string; pinnedAt?: number; avatarUrl?: string; managed?: true;
-}[], current?: { uri: string; key: string; id?: string }): void {
+}[], current?: { uri: string; key: string; id?: string; shortcut?: boolean }): void {
 	const rows: PreviewEntry[] = [];
 	const positions = new Map<PreviewEntry, number>();
 	const seen = new Set<Group>();
@@ -66,9 +67,10 @@ export function writeWorkbenchSnapshot(storage: IStorageService, scope: string, 
 			if (history.length >= maxRecords) { history.pop(); }
 			history.push({ id: item.id, title: item.title.slice(0, 160), updatedAt: item.updatedAt, pinnedAt: item.pinnedAt || undefined });
 		}
-				seen.add(group);
+		seen.add(group);
 		const row = { kind: group.kind, uri: hostUri, projectId: group.projectId, entryId: group.entryId,
-			name: copy.name.slice(0, 160), workbenchPinnedAt: copy.pinnedAt, selected: active(copy), managed: copy.managed, id: active(copy) ? current?.id : undefined, history };
+			name: copy.name.slice(0, 160), workbenchPinnedAt: copy.pinnedAt, selected: active(copy), managed: copy.managed,
+			id: active(copy) ? current?.id : undefined, shortcut: active(copy) ? current?.shortcut : undefined, history };
 		size += JSON.stringify(row).length + 1;
 		if (size > limit - 512) { break; }
 		positions.set(row, position);

@@ -152,11 +152,13 @@ export class StudioLaunchpadView extends Disposable {
 		utilities.append(brand, this.bell, this.commandCenter);
 		this.tabs.setAttribute('aria-label', t('Launchpad navigation', '启动台导航'));
 		let storeTab: HTMLButtonElement | undefined;
+		const importProjects = (fromLibrary?: () => void) => this.picker.importProject(!!this.state?.platform, actions.pickFolders, actions.addFolders,
+			(value, remote) => remote ? void this.importRemoteProject(value) : actions.importLink(value), fromLibrary);
 		if (actions.botChats) {
 			this.workbench = this._register(new LaunchpadEntryWorkbench(t, commands, this.picker, this.search, actions.contextMenu, actions.botChats, notifications, () => {
 				if (this.active !== 'workbench') { this.select('workbench'); }
 				else if (this.compact.matches) { this.setCollapsed(true); }
-			}, uri => this.select('library', uri), actions.reveal, actions.copyPath, () => this.membershipRefresh.schedule(),
+			}, uri => this.select('library', uri), actions.reveal, actions.copyPath, () => this.membershipRefresh.schedule(), importProjects,
 			async project => {
 				const folder = project.managed && project.parentUri ? { ...project, kind: 'folder' as const, uri: project.parentUri, managed: undefined } : project;
 				await actions.runDetailAction?.(folder, 'create-folder-bot');
@@ -180,17 +182,22 @@ export class StudioLaunchpadView extends Disposable {
 			b.replaceChildren(icon(glyph), element('span', 'lp-tab-caption', name));
 			if (id === 'store') { storeTab = b; }
 		}
-		this.tabs.addEventListener('keydown', e => {
-			const buttons = Array.from(this.tabs.querySelectorAll('button')), i = buttons.indexOf(document.activeElement as HTMLButtonElement);
+		const navigation = Array.from(this.tabs.querySelectorAll('button'));
+		if (this.workbench) { navigation.push(this.workbench.homeButton); }
+		this.sidebar.addEventListener('keydown', e => {
+			const i = navigation.indexOf(document.activeElement as HTMLButtonElement);
 			if (i < 0 || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) { return; }
-			e.preventDefault(); const next = buttons[e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : (i + (e.key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length]; next.focus(); this.select(next.dataset.tab as Tab);
+			e.preventDefault();
+			const next = navigation[e.key === 'Home' ? 0 : e.key === 'End' ? navigation.length - 1 : (i + (e.key === 'ArrowUp' ? -1 : 1) + navigation.length) % navigation.length];
+			next.focus();
+			next.click();
 		});
 		this.home = new LaunchpadHome(t, () => {
 			const target = this.assistant();
 			if (!target || !this.workbench) { return; }
 			this.select('workbench');
 			this.workbench.joinAndReveal(target.project, target.entry);
-		}, actions.open, () => this.select('store'), () => this.select(this.workbench ? 'workbench' : 'library'));
+		}, actions.open, () => this.select('store'), () => this.workbench ? this.workbench.showHome() : this.select('library'));
 		this.library = this._register(new LaunchpadLibrary(t, {
 			...actions,
 			inWorkbench: project => workbenchEntries(project).some(entry => this.workbench?.isJoined(project, entry)),
@@ -234,8 +241,7 @@ export class StudioLaunchpadView extends Disposable {
 			openLabel: project => project.remote ? t('Open remote project', '打开远程项目') : actions.openLabel?.(project) ?? openProjectLabel(project, t),
 			canRemove: project => project.remote ? !!this.remoteOwner() : actions.canRemove?.(project) ?? true,
 			remove: project => project.remote ? this.runRemoteAction('studio.internalRemoveRemoteLibraryProject', project, true) : actions.remove(project),
-			importProjects: () => this.picker.importProject(!!this.state?.platform, actions.pickFolders, actions.addFolders,
-				(value, remote) => remote ? void this.importRemoteProject(value) : actions.importLink(value)),
+			importProjects: () => importProjects(),
 		}));
 		this._register(addDisposableListener(this.element.ownerDocument, 'visibilitychange', () => this.updateLibraryVisibility()));
 		this._register(addDisposableListener(mainWindow, 'focus', () => { if (this.remoteOwner()) { this.remoteRefresh.schedule(); } }));

@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-.lp-home {
+.lp-home, .lp-workbench-home {
 	display: flex;
 	flex-direction: column;
 	container-type: inline-size;
@@ -62,4 +62,23 @@
 	.lp-home-icon { height: 34px; border-radius: 8px; }
 	.lp-home-icon .codicon { font-size: 19px; }
 	.lp-home-content > section > button { grid-column: 2; justify-self: start; }
+}
+
+.lp-workbench-home .lp-home-content { margin-block: clamp(12px, 7vh, 84px) auto; }
+.lp-workbench-home .lp-home-content > header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; text-align: start; }
+.lp-workbench-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.lp-workbench-home .lp-home-content h2 { font-size: 13px; color: var(--lp-muted); font-weight: 500; margin-bottom: 8px; }
+.lp-workbench-projects { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; margin-inline: -10px; }
+.lp-workbench-projects > p { color: var(--lp-muted); padding: 28px 10px; text-align: center; border-block: 1px solid var(--lp-line); }
+.studio-launchpad .lp-workbench-project { gap: 14px; min-width: 0; border-radius: 8px; padding: 11px 10px; }
+.lp-workbench-project > :first-child { width: 36px; height: 36px; border-radius: 8px; object-fit: contain; flex: none; }
+.lp-workbench-project > .codicon:first-child { display: grid; place-items: center; font-size: 22px; color: var(--lp-accent); background: var(--lp-hover); }
+.lp-workbench-project-name { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 550; min-width: 0; }
+.lp-workbench-project-name .codicon { font-size: 13px; color: var(--lp-muted); }
+.lp-workbench-project .lp-chat-option-caption { grid-template-columns: minmax(0,1fr); }
+.lp-workbench-project small { font-size: 12px; }
+@container (max-width: 540px) {
+	.lp-workbench-home .lp-home-content { margin-block-start: 0; }
+	.lp-workbench-home .lp-home-content > header { flex-direction: column; align-items: start; margin-bottom: 24px; }
+	.studio-launchpad .lp-workbench-project { gap: 10px; }
 }

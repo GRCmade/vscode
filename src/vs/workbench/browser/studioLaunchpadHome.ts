@@ -6,6 +6,7 @@
 import './media/studioLaunchpadHome.css';
 import { STEAMHARNESS_ICON_DATA_URI } from '../common/studioBranding.js';
 import { studioBotIcon } from '../common/studioProjectIcons.js';
+import { projectMark, type LaunchpadProject } from './studioLaunchpadCards.js';
 import { button, element, icon, picture, type StudioLabel } from './studioUiElements.js';
 
 export class LaunchpadHome {
@@ -60,5 +61,88 @@ export class LaunchpadHome {
 		if (this.ask.textContent !== label) { this.ask.textContent = label; }
 		this.ask.disabled = !available;
 		this.folder.disabled = !canImport;
+	}
+}
+
+export interface WorkbenchHomeItem {
+	key: string;
+	project: LaunchpadProject;
+	detail: string;
+	pinnedAt?: number;
+	blocked: boolean;
+	open(): void;
+}
+
+export class WorkbenchHome {
+	readonly element = element('div', 'lp-workbench-home lp-scroll');
+	private readonly title = element('h1');
+	private readonly heading = element('h2');
+	private readonly list = element('div', 'lp-workbench-projects');
+	private readonly add: HTMLButtonElement;
+	private readonly importButton: HTMLButtonElement;
+	private rendered?: { items: WorkbenchHomeItem[]; newTask: boolean; ready: boolean };
+
+	constructor(private readonly t: StudioLabel, importProjects: () => void, add: (origin: HTMLButtonElement) => void) {
+		const content = element('div', 'lp-home-content');
+		const header = element('header');
+		const actions = element('div', 'lp-workbench-actions');
+		this.add = button(t('Add from Library', '从仓库添加'), 'library', () => add(this.add), 'lp-outline');
+		this.add.setAttribute('aria-haspopup', 'listbox');
+		this.importButton = button(t('Import to Workbench', '导入到工作台'), 'folder-opened', importProjects, 'lp-primary');
+		this.importButton.setAttribute('aria-haspopup', 'dialog');
+		actions.append(this.add, this.importButton);
+		header.append(this.title, actions);
+		content.append(header, this.heading, this.list);
+		this.element.append(content);
+		this.element.hidden = true;
+	}
+
+	hide(): void {
+		this.element.hidden = true;
+		this.rendered = undefined;
+		this.list.replaceChildren();
+	}
+
+	update(items: WorkbenchHomeItem[], newTask: boolean, ready: boolean): void {
+		// History updates do not change project rows. Keep focus and loaded avatars in place.
+		const previous = this.rendered;
+		if (previous && previous.ready === ready && previous.newTask === newTask && previous.items.length === items.length && items.every((item, i) => {
+			const old = previous.items[i];
+			return item.key === old.key && item.detail === old.detail && item.pinnedAt === old.pinnedAt && item.blocked === old.blocked &&
+				item.project.name === old.project.name && item.project.avatarUrl === old.project.avatarUrl && item.project.path === old.project.path;
+		})) { return; }
+		this.rendered = { items, newTask, ready };
+		const t = this.t;
+		this.title.textContent = newTask ? t('New task', '新建任务') : t('Workbench', '工作台');
+		this.add.disabled = this.importButton.disabled = !ready;
+		this.heading.textContent = newTask ? t('Choose a project', '选择项目') : t('Workbench projects', '工作台项目');
+		const focused = this.list.ownerDocument.activeElement;
+		const key = focused instanceof HTMLElement && this.list.contains(focused) ? focused.dataset.project : undefined;
+		const rows = document.createDocumentFragment();
+		for (const item of items) {
+			const { project, detail } = item;
+			const row = button('', '', item.open, 'lp-workbench-project');
+			row.dataset.project = item.key;
+			const caption = element('span', 'lp-chat-option-caption');
+			const name = element('span', 'lp-workbench-project-name');
+			name.append(element('span', 'lp-ellipsis', project.name));
+			if (item.pinnedAt) {
+				const pin = icon('pinned');
+				pin.title = t('Pinned', '已固定');
+				name.append(pin);
+			}
+			caption.append(name, element('small', 'lp-ellipsis', detail));
+			const startChat = newTask && project.projectType === 'bot' && !item.blocked;
+			const action = item.blocked ? t('Open workspace', '打开工作区') : startChat ? t('New conversation', '新对话') : t('Open', '打开');
+			row.title = [project.name, detail, project.path, action].filter(Boolean).join('\n');
+			row.setAttribute('aria-label', [project.name, detail, action].join(' · '));
+			row.append(projectMark(project), caption, icon(item.blocked ? 'lock' : startChat ? 'new-session' : 'chevron-right'));
+			rows.append(row);
+		}
+		if (!items.length) {
+			rows.append(element('p', '', ready ? t('No projects in your workbench yet.', '还没有工作台项目') : t('Restoring workbench…', '正在恢复工作台…')));
+		}
+		this.list.replaceChildren(rows);
+		if (key) { this.list.querySelector<HTMLElement>(`[data-project="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); }
 	}
 }

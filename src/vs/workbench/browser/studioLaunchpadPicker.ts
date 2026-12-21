@@ -51,10 +51,10 @@ export class LaunchpadPicker {
 		}
 	}
 
-	importProject(online: boolean, pick: () => Promise<URI[] | undefined>, submit: (folders: URI[]) => void, link: (value: string, remote: boolean) => void): void {
+	importProject(online: boolean, pick: () => Promise<URI[] | undefined>, submit: (folders: URI[]) => void, link: (value: string, remote: boolean) => void, fromLibrary?: () => void): void {
 		const t = this.t;
 		const origin = this.dialog.ownerDocument.activeElement;
-		this.show(t('Import project', '导入项目'), origin instanceof HTMLButtonElement ? origin : undefined);
+		this.show(fromLibrary ? t('Import to Workbench', '导入到工作台') : t('Import project', '导入项目'), origin instanceof HTMLButtonElement ? origin : undefined);
 		const sources = element('div', 'lp-import-sources');
 		const body = element('div', 'lp-import-body');
 		const error = element('p', 'lp-import-error');
@@ -123,6 +123,10 @@ export class LaunchpadPicker {
 				sources.append(button(name, '', () => { values[mode] = input.value; mode = index; render(); }));
 			});
 			this.dialog.append(sources);
+		}
+		if (fromLibrary) {
+			const library = button(t('Add from Library', '从仓库添加'), 'library', () => { this.close(); fromLibrary(); }, 'lp-import-library');
+			actions.append(library);
 		}
 		actions.append(cancel, confirm);
 		this.dialog.append(body, error, actions);

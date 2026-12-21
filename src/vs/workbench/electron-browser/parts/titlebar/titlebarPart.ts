@@ -34,6 +34,7 @@ import { IsWindowAlwaysOnTopContext } from '../../../common/contextkeys.js';
 import { SIDE_BAR_FOREGROUND } from '../../../common/theme.js';
 
 import { studioModeState, studioWindowChrome } from '../../../browser/parts/studioMode.js';
+import { STUDIO_LAUNCHPAD_BAR_HEIGHT } from '../../../common/studioBranding.js';
 
 export class NativeTitlebarPart extends BrowserTitlebarPart {
 
@@ -44,7 +45,7 @@ export class NativeTitlebarPart extends BrowserTitlebarPart {
 	//#region IView
 
 	override get minimumHeight(): number {
-		if (this.isStudioLaunchpad) { return 44; }
+		if (this.isStudioLaunchpad) { return STUDIO_LAUNCHPAD_BAR_HEIGHT; }
 		if (!isMacintosh || this.hasStudioModeSwitcher) {
 			return super.minimumHeight;
 		}
@@ -295,9 +296,11 @@ export class NativeTitlebarPart extends BrowserTitlebarPart {
 			return;
 		}
 		const steam = this.windowsSteamControlsDock && studioModeState.steam;
-		// Let the tool strip or embedded project header show through the native buttons.
-		const bgColor = steam ? '#00000000' : this.element.style.backgroundColor;
-		const fgColor = steam ? this.getColor(SIDE_BAR_FOREGROUND) || this.getColor(foreground) || this.element.style.color : this.element.style.color;
+		// The launchpad paints its own surface across the entire title bar, including the native buttons.
+		const launchpad = isWindows && this.isStudioLaunchpad;
+		const bgColor = steam || launchpad ? '#00000000' : this.element.style.backgroundColor;
+		const fgColor = launchpad ? this.getColor(foreground) || this.element.style.color
+			: steam ? this.getColor(SIDE_BAR_FOREGROUND) || this.getColor(foreground) || this.element.style.color : this.element.style.color;
 		if (this.cachedWindowControlStyles?.bgColor !== bgColor || this.cachedWindowControlStyles.fgColor !== fgColor) {
 			this.cachedWindowControlStyles = { bgColor, fgColor };
 			this.nativeHostService.updateWindowControls({

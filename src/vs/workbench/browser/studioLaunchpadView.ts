@@ -149,7 +149,7 @@ export class StudioLaunchpadView extends Disposable {
 		this.settingsButton = button('', '', actions.settings, 'lp-account');
 		this.settingsButton.title = this.settingsButton.ariaLabel = t('Account and settings', '账号与设置');
 		const utilities = element('div', 'lp-utilities');
-		utilities.append(brand, this.bell, this.commandCenter);
+		utilities.append(this.commandCenter, this.bell);
 		this.tabs.setAttribute('aria-label', t('Launchpad navigation', '启动台导航'));
 		let storeTab: HTMLButtonElement | undefined;
 		const importProjects = (fromLibrary?: () => void) => this.picker.importProject(!!this.state?.platform, actions.pickFolders, actions.addFolders,
@@ -269,7 +269,7 @@ export class StudioLaunchpadView extends Disposable {
 		const commandsBar = element('div', 'lp-window-actions');
 		if (release) { commandsBar.append(this._register(new StudioLaunchpadUpdate(t, release)).element); }
 		foot.append(this.latestNotice, this.settingsButton);
-		this.sidebar.append(utilities, this.tabs);
+		this.sidebar.append(this.tabs);
 		if (this.workbench) {
 			location.append(icon('chevron-right'), this.workbench.currentName);
 			commandsBar.append(this.workbench.folderBot, this.workbench.workspace);
@@ -278,7 +278,7 @@ export class StudioLaunchpadView extends Disposable {
 		chrome.append(commandsBar);
 		this.sidebar.append(foot); this.drop.append(icon('folder-opened'), t('Drop folders to import projects', '松开以导入项目文件夹')); this.drop.hidden = true;
 		this.element.append(chrome, this.shade, this.sidebar, this.panels, this.drop, this.picker.dialog);
-		this.setupSidebar();
+		this.setupSidebar(controls, commandsBar, utilities);
 		this.select(this.active);
 		if (this.active === 'home') { actions.botChats?.storage.store(homeSeenKey, true, StorageScope.PROFILE, StorageTarget.MACHINE); }
 	}
@@ -292,7 +292,7 @@ export class StudioLaunchpadView extends Disposable {
 		return entry && { project, entry };
 	}
 
-	private setupSidebar(): void {
+	private setupSidebar(controls: HTMLElement, commandsBar: HTMLElement, utilities: HTMLElement): void {
 		const storage = this.actions.botChats?.storage;
 		const resize = element('div', 'lp-sidebar-resize');
 		resize.tabIndex = 0;
@@ -320,7 +320,17 @@ export class StudioLaunchpadView extends Disposable {
 		resize.onkeydown = e => {
 			if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setWidth(width + (e.key === 'ArrowRight' ? 1 : -1) * 12, true); }
 		};
-		const reset = () => this.setCollapsed(this.compact.matches || !!storage?.getBoolean('studio.launchpad.collapsed', StorageScope.PROFILE));
+		const reset = () => {
+			// Reuse the same buttons and search anchor in the compact drawer.
+			if (this.compact.matches) {
+				utilities.prepend(this.brand);
+				this.sidebar.prepend(utilities);
+			} else {
+				controls.append(this.brand);
+				commandsBar.append(utilities);
+			}
+			this.setCollapsed(this.compact.matches || !!storage?.getBoolean('studio.launchpad.collapsed', StorageScope.PROFILE));
+		};
 		this._register(addDisposableListener(this.compact, 'change', reset));
 		this.shade.onclick = () => this.setCollapsed(true);
 		this.element.addEventListener('keydown', e => {

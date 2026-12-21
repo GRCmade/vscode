@@ -53,6 +53,7 @@ import type { StudioNotificationInbox } from '../browser/studioNotificationInbox
 import { IWebviewViewService } from '../contrib/webviewView/browser/webviewViewService.js';
 import { IWorkbenchLayoutService, Parts } from '../services/layout/browser/layoutService.js';
 import { removeStudioLaunchpadSplash } from './studioLaunchpadSplash.js';
+import { STUDIO_LAUNCHPAD_BAR_HEIGHT } from '../common/studioBranding.js';
 import { type LibraryPreviewScope, type LibrarySnapshot, StudioLibrarySnapshot, validPreviewScope } from './studioLibrarySnapshot.js';
 import { StudioLaunchpadUnreadPreview } from './studioLaunchpadUnreadPreview.js';
 import { LaunchpadInbox, LaunchpadProject, LaunchpadState, type LaunchpadToolbar, StudioLaunchpadView } from '../browser/studioLaunchpadView.js';
@@ -323,7 +324,7 @@ export class StudioLaunchpad extends Disposable {
 		const resize = () => {
 			const titlebar = layout.getContainer(mainWindow, Parts.TITLEBAR_PART);
 			const root = layout.mainContainer;
-			const height = titlebar?.offsetHeight || 44;
+			const height = titlebar?.offsetHeight || STUDIO_LAUNCHPAD_BAR_HEIGHT;
 			if (height !== lastBarHeight) {
 				lastBarHeight = height;
 				root.style.setProperty('--studio-launchpad-bar', `${height}px`);
@@ -332,7 +333,7 @@ export class StudioLaunchpad extends Disposable {
 			const width = (side: string) => titlebar?.querySelector<HTMLElement>(`.titlebar-${side} .window-controls-container`)?.getBoundingClientRect().width ?? 0;
 			const right = width('right');
 			const macInset = root.classList.contains('mac') && !root.classList.contains('fullscreen') && titlebar?.offsetHeight && !right ? 76 : 0;
-			root.style.setProperty('--lp-controls-left', `${width('left') || macInset}px`);
+			root.style.setProperty('--lp-controls-left', `${Math.max(width('left'), macInset)}px`);
 			root.style.setProperty('--lp-controls-right', `${right}px`);
 			root.classList.toggle('lp-no-native-bar', !titlebar?.offsetHeight);
 		};

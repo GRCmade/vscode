@@ -901,6 +901,9 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
 			if (this.isStudioLaunchpad) {
 				// Keep the console separate even when macOS groups project windows into native tabs.
 				delete options.tabbingIdentifier;
+				if (isWindows && typeof options.titleBarOverlay === 'object') {
+					options.titleBarOverlay.color = '#00000000';
+				}
 				options.show = false;
 				options.paintWhenInitiallyHidden = true;
 				this.studioLaunchpadStartup = {

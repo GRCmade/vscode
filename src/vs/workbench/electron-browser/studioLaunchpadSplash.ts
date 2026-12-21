@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { STEAMHARNESS_ICON_DATA_URI } from '../common/studioBranding.js';
+import { STEAMHARNESS_ICON_DATA_URI, STUDIO_LAUNCHPAD_BAR_HEIGHT } from '../common/studioBranding.js';
 
 const splashId = 'studio-launchpad-splash';
 
@@ -11,6 +11,7 @@ const splashId = 'studio-launchpad-splash';
 const splashStyles = `
 	body:has(> #${splashId}) .monaco-workbench.studio-launchpad-window { visibility: hidden; }
 	#${splashId} {
+		--studio-splash-chrome: color-mix(in srgb, var(--studio-splash-background) 97%, currentColor);
 		position: fixed;
 		inset: 0;
 		z-index: 2;
@@ -18,7 +19,7 @@ const splashStyles = `
 		display: grid;
 		place-items: safe center;
 		box-sizing: border-box;
-		padding: var(--studio-splash-top,44px) 0 0 var(--studio-splash-side,296px);
+		padding: var(--studio-splash-top,${STUDIO_LAUNCHPAD_BAR_HEIGHT}px) 0 0 var(--studio-splash-side,296px);
 		overflow: auto;
 		scrollbar-color: transparent transparent;
 		background: var(--studio-splash-background);
@@ -30,7 +31,8 @@ const splashStyles = `
 	#${splashId} .studio-splash-drag {
 		position: absolute;
 		inset: 0 0 auto;
-		height: 28px;
+		height: var(--studio-splash-top,${STUDIO_LAUNCHPAD_BAR_HEIGHT}px);
+		background: var(--studio-splash-chrome);
 		-webkit-app-region: drag;
 	}
 	#${splashId}::before {
@@ -38,7 +40,7 @@ const splashStyles = `
 		position: absolute;
 		inset: 0 auto 0 0;
 		width: var(--studio-splash-side,296px);
-		background: color-mix(in srgb, var(--studio-splash-background) 95%, currentColor);
+		background: var(--studio-splash-chrome);
 		pointer-events: none;
 	}
 	@media (max-width: 820px) { #${splashId} { --studio-splash-side: 0px !important; } }
@@ -118,7 +120,7 @@ export function showStudioLaunchpadSplash(targetDocument: Document, options: {
 	try {
 		const storage = targetDocument.defaultView?.sessionStorage;
 		const side = Number(storage?.getItem('studio.launchpad.splashSide') ?? 296);
-		const top = Number(storage?.getItem('studio.launchpad.splashTop') ?? 44);
+		const top = Number(storage?.getItem('studio.launchpad.splashTop') ?? STUDIO_LAUNCHPAD_BAR_HEIGHT);
 		if (side === 0 || side >= 252 && side <= 420) { splash.style.setProperty('--studio-splash-side', side + 'px'); }
 		if (top >= 20 && top <= 100) { splash.style.setProperty('--studio-splash-top', top + 'px'); }
 	} catch { /* Storage may be unavailable during early bootstrap. */ }

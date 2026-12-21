@@ -341,6 +341,10 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			const source = this.sources.get(entry.type)!;
 			if (!source.isJoined(uri, project, entry.entryId)) {
 				source.setJoined(uri, project, entry.entryId, true);
+				if (entry.type === 'folder' && this.folderBotsAvailable) {
+					// Batch imports can be opened individually, even after restarting Studio.
+					this.actions.storage.store(this.folderPromptKey(project), true, StorageScope.PROFILE, StorageTarget.MACHINE);
+				}
 				changed.add(source);
 			}
 			if (request.reveal && this.contentVisible) {
@@ -836,6 +840,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		}
 		if (!this.visible || this.sources.get(kind) !== source || this.projects.get(uri)?.projectId !== project.projectId || !source.isJoined(uri, project, entryId)) { return; }
 		source.setJoined(uri, project, entryId, false);
+		if (kind === 'folder') { this.actions.storage.remove(this.folderPromptKey(project), StorageScope.PROFILE); }
 		if (this.pending?.uri === uri && this.pending.kind === kind && this.pending.entryId === entryId) { this.pending = undefined; }
 		this.membershipChanged();
 		this.updateTargets(source);
@@ -1014,6 +1019,27 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			? this.t('Continue with another instance or choose a different Bot for this folder.', '切换已有分身，或为这个文件夹选择其他 Bot 并新建分身。')
 			: this.t('Recommended for folders. Ask a Bot to organize files, summarize documents or review code.', '推荐用 Bot 打开普通文件夹，帮你整理文件、总结文档或审查代码。');
 		this.folderBot.setAttribute('aria-description', this.folderBot.title);
+	}
+
+	private folderPromptKey(project: LaunchpadProject): string {
+		return 'studio.launchpad.folders.prompt:' + JSON.stringify([this.owner, project.uri]);
+	}
+
+	private async offerFolderBot(target: Selection): Promise<void> {
+		const project = this.projects.get(target.uri);
+		if (!project || !this.contentVisible || this.folderBot.hidden || this.folderBot.disabled || this.picker.dialog.open || this.commandCenter.isOpen) { return; }
+		const key = this.folderPromptKey(project);
+		if (!this.actions.storage.getBoolean(key, StorageScope.PROFILE)) { return; }
+		this.actions.storage.remove(key, StorageScope.PROFILE);
+		const visit = this.navigation;
+		const { response } = await this.picker.message({
+			message: this.t(`Open “${project.name}” with a Bot?`, `要用 Bot 打开「${project.name}」吗？`),
+			detail: this.t('Choose a Bot to help you organize files or summarize documents. You can also choose one later.', '选择一个 Bot，帮你整理文件或总结文档。也可以先浏览，稍后再选。'),
+			buttons: [this.t('Open with Bot', '用 Bot 打开'), this.t('Browse folder', '直接浏览')], cancelId: 1,
+		});
+		if (response === 0 && !this._store.isDisposed && this.contentVisible && this.selected === target && this.navigation === visit) {
+			this.chooseFolderBot();
+		}
 	}
 
 	private chooseFolderBot(): void {
@@ -1442,6 +1468,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.selected = target;
 		target.visit = visit; target.saved = false;
 		this.revealSelection();
+		if (group.kind === 'folder') { void this.offerFolderBot(target); }
 		if (frame?.connected) {
 			this.releaseHeld();
 			frame.setVisible(true);

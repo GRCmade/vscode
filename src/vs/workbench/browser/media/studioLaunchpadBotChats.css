@@ -3,6 +3,8 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 .lp-row-tools { display: flex; gap: 2px; align-items: center; opacity: 0; pointer-events: none; }
+.lp-chat-tree .lp-index-header { grid-template-columns: minmax(0,1fr) 20px; }
+.lp-chat-tree .lp-index-children { margin-inline-start: 15px; }
 .lp-chat-tree .lp-index-line > :is(.lp-index-row,.lp-chat-blocked) { grid-area: 1 / 1; }
 .lp-chat-tree .lp-index-line > .lp-row-tools { grid-area: 1 / 1; position: relative; justify-self: end; align-self: center; margin-inline-end: 3px; }
 .studio-launchpad .lp-row-tools > .lp-tool { width: 25px; height: 25px; border-radius: 50%; }
@@ -58,7 +60,7 @@
 .lp-chat-row { position: relative; display: flex; align-items: center; border-radius: 5px; min-width: 0; min-height: 32px; }
 .lp-chat-row:hover { background: var(--lp-hover); }
 .lp-chat-row:has([aria-current=true]) { background: var(--vscode-list-inactiveSelectionBackground,var(--lp-hover)); color: var(--vscode-list-inactiveSelectionForeground,var(--lp-strong)); }
-.studio-launchpad .lp-chat-row > button:not(.lp-tool) { justify-content: start; min-width: 0; flex: 1; gap: 7px; padding: 6px 6px; background: transparent; height: auto; text-align: start; }
+.studio-launchpad .lp-chat-row > button:not(.lp-tool) { justify-content: start; min-width: 0; flex: 1; gap: 7px; padding: 6px var(--lp-row-inset); background: transparent; height: auto; text-align: start; }
 .studio-launchpad .lp-chat-row > .lp-tool { position: absolute; inset-inline-end: 2px; width: 24px; height: 24px; opacity: 0; pointer-events: none; }
 .lp-chat-row:hover > .lp-tool,.lp-chat-row > .lp-tool:focus-visible { opacity: 1; pointer-events: auto; }
 .lp-chat-row:hover > .lp-chat-link:has(+ .lp-tool) > :is(time,.codicon:last-child),
@@ -71,7 +73,7 @@
 .lp-chat-row :is(time,small,.codicon) { flex: none; }
 .studio-launchpad .lp-chat-more { margin: 0; justify-self: start; padding: 5px 6px; font-size: 13px; color: var(--lp-muted); }
 .studio-launchpad .lp-chat-history .lp-chat-more { margin-inline-start: 0; }
-.lp-chat-blocked { color: var(--lp-muted); white-space: normal; overflow-wrap: anywhere; }
+.studio-launchpad .lp-chat-blocked { justify-content: start; padding-inline-start: var(--lp-row-inset); color: var(--lp-muted); white-space: normal; overflow-wrap: anywhere; }
 .studio-launchpad .lp-chat-row button :is(.lp-chat-running,.lp-chat-background) { color: var(--vscode-charts-green); }
 .studio-launchpad .lp-chat-row button .lp-chat-waiting { color: var(--vscode-editorWarning-foreground); }
 .studio-launchpad .lp-chat-row button .lp-chat-failed { color: var(--vscode-errorForeground); }

@@ -934,7 +934,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			const parent = copy.managed ? group.roots.find(p => p.uri === copy.parentUri) : undefined;
 			children.append(this.indexLine(copy, 'child', variant, parent, ambiguous ? variant?.location ?? copy.path : undefined));
 		}
-		header.append(toggle, title); branch.append(header, children); return branch;
+		header.append(title, toggle); branch.append(header, children); return branch;
 	}
 
 	private updateFolderBot(): void {

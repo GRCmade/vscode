@@ -108,7 +108,7 @@
 .lp-sidebar .lp-chat-actions h2 { font-size: 13px; color: var(--lp-muted); font-weight: 500; margin-inline-end: auto; }
 .lp-sidebar .lp-chat-actions h2 button { padding: 3px 6px; margin-inline-start: -6px; border-radius: 5px; }
 .lp-library-actions .lp-search-field { border-radius: 10px; min-width: 0; }
-.lp-sidebar .lp-chat-tree { flex: 1; }
+.lp-sidebar .lp-chat-tree { --lp-row-inset: 6px; flex: 1; }
 .lp-sidebar .lp-chat-row,.studio-launchpad .lp-sidebar :is(.lp-index-row,.lp-section-toggle) { border-radius: 8px; }
 .lp-sidebar .lp-chat-row:has([aria-current=true]),.studio-launchpad .lp-sidebar .lp-index-row[aria-current=page] { background: var(--lp-active,var(--vscode-list-inactiveSelectionBackground)); }
 .lp-index-recent .lp-chat-link > img { width: 18px; height: 18px; border-radius: 4px; }
@@ -133,6 +133,8 @@
 .lp-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .lp-panels,.lp-dialog,.lp-project-drop { pointer-events: auto; }
 .lp-panels { grid-row: 2; grid-column: 2; position: relative; min-height: 0; min-width: 0; background: var(--lp-bg); overflow: hidden; }
+/* Keep the project transition below the open sidebar drawer. */
+.lp-panels[inert] { isolation: isolate; }
 .lp-panels > * { height: 100%; min-width: 0; }
 .lp-builtin-catalog, .lp-store-frame, .lp-store-frame-anchor { height: 100%; }
 .lp-store-frame { position: relative; }
@@ -179,14 +181,14 @@
 .studio-launchpad .lp-section-toggle { width: 100%; height: 28px; justify-content: start; gap: 4px; padding-inline: 2px 7px; }
 .lp-section-toggle small { margin-inline-start: auto; font-size: 11px; font-weight: 400; }
 .studio-launchpad :is(.lp-index-row,.lp-variants-toggle) { justify-content: start; width: 100%; min-width: 0; height: 29px; padding: 0 var(--lp-row-inset); gap: 7px; }
-.studio-launchpad .lp-index-list > .lp-index-line > .lp-index-row { padding-inline-start: 22px; }
+.studio-launchpad .lp-library .lp-index-list > .lp-index-line > .lp-index-row { padding-inline-start: 22px; }
 .lp-index .lp-remote-preview { display: flex; align-items: center; cursor: progress; }
 .lp-index-row img,.lp-variants-toggle img { width: 18px; height: 18px; border-radius: 3px; }
 .studio-launchpad :is(.lp-index-row,.lp-variants-toggle)[aria-current=page] { color: var(--lp-strong); background: var(--vscode-list-inactiveSelectionBackground,var(--lp-hover)); }
 .lp-index-branch { display: flex; flex-direction: column; gap: 2px; }
 .lp-index-header { display: grid; grid-template-columns: 20px minmax(0,1fr); align-items: center; }
 .studio-launchpad .lp-index-toggle { height: 29px; padding: 0; }
-.studio-launchpad .lp-variants-toggle { padding-inline-start: 2px; }
+.studio-launchpad .lp-library .lp-variants-toggle { padding-inline-start: 2px; }
 .lp-index-line { position: relative; display: grid; grid-template-columns: minmax(0,1fr); }
 .studio-launchpad .lp-index-line > button.lp-index-pin {
 	position: absolute; inset-inline-end: 2px; top: 50%; transform: translateY(-50%);

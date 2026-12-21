@@ -3,7 +3,9 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import './media/studioHistoryRow.css';
 import './media/studioLaunchpadBotChats.css';
+import { bindHistoryMenu, createHistoryRow, historyBusy, historyLimitFor, historyPager, historyPageSize, renderHistoryResult } from './studioHistoryRow.js';
 import { type IAction, Separator, toAction } from '../../base/common/actions.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
 import { Disposable, DisposableMap } from '../../base/common/lifecycle.js';
@@ -43,9 +45,8 @@ interface EntryCopy extends LaunchpadProject {
 	hostUri: string;
 }
 type ChatAction = 'rename' | 'pin' | 'export' | 'new';
-const active = (chat: Chat) => chat.status === 'running' || chat.status === 'waiting' || chat.status === 'background';
+const active = (chat: Chat) => historyBusy(chat.status);
 const maxIdleFrames = 3;
-const historyPageSize = 5;
 const recentHistoryCount = 10;
 const hasHistory = (kind: EntryKind) => kind === 'bot' || kind === 'workflow';
 
@@ -550,15 +551,15 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				if (!records.length) { return line; }
 				const history = element('div', 'lp-chat-history');
 				history.append(...this.historyRows(historyKey(item, item.uri), records, chat => {
-					const entry = element('div', 'lp-chat-row');
 					const link = button('', '', () => this.previewAction(item, chat.id), 'lp-chat-link lp-preview-record');
 					link.dataset.previewIndex = row.dataset.previewIndex;
 					link.dataset.previewId = chat.id;
 					const title = element('span', 'lp-chat-text');
 					title.append(element('span', '', chat.title || item.name));
 					link.append(title);
-					this.appendHistoryResult(link, chat.result);
-					entry.append(link);
+					renderHistoryResult(link, chat.result, t);
+					const entry = createHistoryRow(link, title);
+					entry.classList.add('lp-chat-row');
 					return entry;
 				}));
 				line.append(history);
@@ -566,7 +567,6 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			return line;
 		};
 		const shortcut = ({ item, chat }: typeof history[number]) => {
-			const row = element('div', 'lp-chat-row');
 			const open = button('', '', () => this.previewAction(item, chat.id, true), 'lp-chat-link lp-preview-row');
 			open.dataset.previewIndex = String(positions.get(item));
 			open.dataset.previewId = chat.id;
@@ -574,8 +574,9 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			const text = element('span', 'lp-chat-text');
 			text.append(element('span', '', chat.title || item.name), element('small', '', item.name));
 			open.append(projectMark(project(item)), text);
-			this.appendHistoryResult(open, chat.result);
-			row.append(open);
+			renderHistoryResult(open, chat.result, t);
+			const row = createHistoryRow(open, text);
+			row.classList.add('lp-chat-row');
 			return row;
 		};
 		section('pinned-chats', t('Pinned history', '已固定记录'), history.filter(i => i.chat.pinnedAt).sort((a, b) => b.chat.pinnedAt! - a.chat.pinnedAt!).map(shortcut));
@@ -1134,28 +1135,22 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const rows = records.slice(0, limit).map(renderRow);
 		if (records.length <= initial) { return rows; }
 
-		const controls = element('div', 'lp-chat-paging');
 		const focusKey = 'history-page:' + key;
-		const change = (more: boolean) => {
-			if (more) { this.historyLimits.set(key, limit + historyPageSize); }
-			else { this.historyLimits.delete(key); }
+		const controls = historyPager(initial, limit, records.length, this.t, count => {
+			if (count === initial) { this.historyLimits.delete(key); }
+			else { this.historyLimits.set(key, count); }
 			this.previewRendered = false;
 			this.render();
 			const next = this.tree.querySelector<HTMLElement>(`[data-chat-focus="${CSS.escape(focusKey)}"]`);
 			next?.focus({ preventScroll: true });
 			next?.scrollIntoView({ block: 'nearest' });
-		};
-		const addControl = (label: string, more: boolean) => {
-			const action = button(label, '', () => change(more), more ? 'lp-chat-more' : 'lp-chat-less');
-			action.dataset.chatFocus = controls.childElementCount ? 'history-less:' + key : focusKey;
-			action.setAttribute('aria-expanded', String(limit > initial));
-			controls.append(action);
-		};
-		if (limit < records.length) {
-			addControl(key === 'recent' ? this.t('Show more', '显示更多') : this.t('Show more', '查看更多'), true);
+		}, key === 'recent' ? this.t('Show more', '显示更多') : undefined);
+		if (controls) {
+			controls.querySelectorAll('button').forEach((action, index) => {
+				action.dataset.chatFocus = index ? 'history-less:' + key : focusKey;
+			});
+			rows.push(controls);
 		}
-		if (limit > initial) { addControl(this.t('Show less', '收起'), false); }
-		rows.push(controls);
 		return rows;
 	}
 
@@ -1359,19 +1354,6 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		}
 	}
 
-	private appendHistoryResult(link: HTMLButtonElement, status: Chat['status']): void {
-		let label: string;
-		switch (status) {
-			case 'waiting': label = this.t('Waiting for input', '待处理'); break;
-			case 'failed': label = this.t('Failed', '失败'); break;
-			case 'aborted': label = this.t('Stopped', '已停止'); break;
-			case 'timed_out': label = this.t('Timed out', '已超时'); break;
-			case 'interrupted': label = this.t('Interrupted', '已中断'); break;
-			default: return;
-		}
-		link.append(element('span', `lp-chat-result lp-chat-${status}`, label));
-		if (link.title) { link.ariaLabel = `${link.title} · ${label}`; }
-	}
 
 	private archivable(chat: Chat): boolean { return !chat.im && !chat.protected && !active(chat); }
 
@@ -1420,7 +1402,6 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const group = copy.group;
 		const workflow = group.kind === 'workflow';
 		const t = this.t;
-		const row = element('div', 'lp-chat-row');
 		const clicked = this.selected?.clickedCopy;
 		const selectedUri = clicked?.id === chat.id ? clicked.uri : this.selected?.uri;
 		// An unpinned record can appear in both lists. Only the opened row owns the selection.
@@ -1441,8 +1422,10 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		}
 		open.append(text);
 		if (chat.im && !shortcut) { open.append(element('small', '', t('IM · Read-only', 'IM · 只读'))); }
-		this.appendHistoryResult(open, chat.status);
-		row.append(open);
+		renderHistoryResult(open, chat.status, t);
+		const controls = chat.im ? undefined : element('div', 'lp-row-tools');
+		const row = createHistoryRow(open, text, controls);
+		row.classList.add('lp-chat-row');
 		this.tips.bind(open, card => {
 			card.append(tipLine(workflow ? 'history' : 'comment-discussion', title), tipLine('folder', copy.name));
 		});
@@ -1478,22 +1461,18 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				})];
 			this.contextMenu.showContextMenu({ getAnchor: () => point ?? origin, getMenuClassName: () => 'studio-workbench-menu', getActions: () => items, autoSelectItem: !point });
 		};
-		row.addEventListener('contextmenu', e => {
-			e.preventDefault(); e.stopPropagation(); open.focus({ preventScroll: true });
-			menu(open, e.button === 2 ? { x: e.clientX, y: e.clientY } : undefined);
+		bindHistoryMenu(row, event => {
+			open.focus({ preventScroll: true });
+			menu(open, event?.button === 2 ? { x: event.clientX, y: event.clientY } : undefined);
 		});
-		row.addEventListener('keydown', e => {
-			if (e.key === 'ContextMenu' || e.shiftKey && e.key === 'F10') { e.preventDefault(); e.stopPropagation(); menu(open); }
-		});
-		if (!chat.im) {
-			const controls = element('div', 'lp-row-tools');
+		if (controls) {
 			const pin = this.tool(chat.pinnedAt ? t('Unpin', '取消置顶') : t('Pin to top', '置顶'), chat.pinnedAt ? 'pinned' : 'pin', () => invoke('pin'));
 			const archive = this.tool(archiveLabel, 'archive', () => void this.archive(copy, chat));
 			archive.disabled = !this.archivable(chat);
 			if (archive.disabled) {
 				archive.title = workflow ? t('Only finished runs can be archived.', '只能存档已结束的运行记录。') : t('Finish pending work and clear drafts before archiving.', '请先完成待处理任务并清空草稿。');
 			}
-			controls.append(pin, archive); row.append(controls);
+			controls.append(pin, archive);
 		}
 		return row;
 	}
@@ -1671,9 +1650,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			if (chat && !chat.pinnedAt) {
 				const key = historyKey(group, requested);
 				const index = group.sessions.filter(item => !item.pinnedAt).indexOf(chat);
-				if (index >= (this.historyLimits.get(key) ?? historyPageSize)) {
-					this.historyLimits.set(key, Math.ceil((index + 1) / historyPageSize) * historyPageSize);
-				}
+				const limit = this.historyLimits.get(key) ?? historyPageSize;
+				if (index >= limit) { this.historyLimits.set(key, historyLimitFor(index, limit)); }
 			}
 		}
 		if (this.selected && this.selected !== target) { this.park(this.selected); }

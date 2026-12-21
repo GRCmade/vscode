@@ -1001,7 +1001,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		});
 		const menu = (point?: { x: number; y: number }) => {
 			this.tips.hide();
-			const remove = toAction({ id: `studio.${kind === 'bot' ? 'botChat' : kind}.remove${kind === 'folder' ? 'Folder' : entryWorkbenches[kind].name}`, label: this.t('Remove from Workbench', '从工作台移除'), class: 'codicon codicon-close', run: async () => {
+			const remove = toAction({ id: kind === 'workflow' ? 'studio.projectRuns.remove' : `studio.${kind === 'bot' ? 'botChat' : kind}.remove${kind === 'folder' ? 'Folder' : entryWorkbenches[kind].name}`, label: this.t('Remove from Workbench', '从工作台移除'), class: 'codicon codicon-close', run: async () => {
 				if (row.isConnected && owner === this.owner) { await this.remove(project, kind, entryId); }
 			} });
 			const actions: IAction[] = [
@@ -1280,7 +1280,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				}
 			}
 			if (membership !== this.sources || !this.visible) { return; }
-			const archived = await this.commands.executeCommand<string[]>(workflow ? 'studio.internalArchiveWorkflowRuns' : 'studio.internalArchiveBotChats', this.owner, group.historyKey, ids);
+			const archived = await this.commands.executeCommand<string[]>(workflow ? 'studio.internalArchiveProjectRuns' : 'studio.internalArchiveBotChats', this.owner, group.historyKey, ids);
 			if (membership !== this.sources) { return; }
 			if (!Array.isArray(archived) || !archived.length) {
 				this.notifications.warn(workflow ? t('The run changed. Try again.', '运行记录已更新，请重试。') : t('The conversation changed. Try again.', '对话已更新，请重试。'));

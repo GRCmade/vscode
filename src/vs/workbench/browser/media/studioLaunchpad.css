@@ -107,7 +107,7 @@
 .lp-sidebar .lp-chat-actions { padding-inline-start: 8px; gap: 3px; }
 .lp-sidebar .lp-chat-actions h2 { font-size: 13px; color: var(--lp-muted); font-weight: 500; margin-inline-end: auto; }
 .lp-sidebar .lp-chat-actions h2 button { padding: 3px 6px; margin-inline-start: -6px; border-radius: 5px; }
-.lp-sidebar .lp-search-field,.lp-library-actions .lp-search-field { border-radius: 10px; min-width: 0; }
+.lp-library-actions .lp-search-field { border-radius: 10px; min-width: 0; }
 .lp-sidebar .lp-chat-tree { flex: 1; }
 .lp-sidebar .lp-chat-row,.studio-launchpad .lp-sidebar :is(.lp-index-row,.lp-section-toggle) { border-radius: 8px; }
 .lp-sidebar .lp-chat-row:has([aria-current=true]),.studio-launchpad .lp-sidebar .lp-index-row[aria-current=page] { background: var(--lp-active,var(--vscode-list-inactiveSelectionBackground)); }

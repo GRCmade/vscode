@@ -2,7 +2,6 @@
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
-.lp-chat-rail .lp-query { text-overflow: ellipsis; }
 .lp-row-tools { display: flex; gap: 2px; align-items: center; opacity: 0; pointer-events: none; }
 .lp-chat-tree .lp-index-line > :is(.lp-index-row,.lp-chat-blocked) { grid-area: 1 / 1; }
 .lp-chat-tree .lp-index-line > .lp-row-tools { grid-area: 1 / 1; position: relative; justify-self: end; align-self: center; margin-inline-end: 3px; }
@@ -142,7 +141,6 @@
 .studio-launchpad .lp-chat-actions h2 { margin-inline-end: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio-launchpad .lp-chat-add { flex: none; width: 24px; height: 24px; padding: 0; }
 .lp-chat-choices { display: flex; flex-direction: column; gap: 10px; width: min(440px, 100%); min-height: 0; max-height: min(80%, 460px); text-align: start; }
-.lp-chat-choices .lp-search-field { flex: none; }
 .lp-chat-options { min-height: 0; }
 .lp-chat-options .lp-chat-none { margin: 12px auto; color: var(--lp-muted); }
 .lp-chat-option-heading { padding: 8px 8px 3px; font-weight: 600; }

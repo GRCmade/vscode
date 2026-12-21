@@ -124,18 +124,26 @@ export class StudioLaunchpadView extends Disposable {
 		this.back.title = this.back.ariaLabel = t('Back to Workbench', '返回工作台');
 		location.append(this.back, icon('chevron-right'), this.pageName);
 		chrome.append(controls, location);
-		const searchLabel = t('Search projects or commands', '搜索项目或命令');
+		const searchLabel = t('Search projects, history and commands', '搜索项目、历史记录和命令');
 		this.commandCenter = button('', 'search', () => this.search.show(false), 'lp-command-center');
 		this.commandCenter.classList.add('lp-tool');
 		this.commandCenter.title = searchLabel;
 		this.commandCenter.setAttribute('aria-label', searchLabel);
 		this.commandCenter.setAttribute('aria-haspopup', 'listbox');
 		this.commandCenter.setAttribute('aria-expanded', 'false');
-		this.search = this._register(new LaunchpadSearch(t, quickInput, this.commandCenter, commands => commands
-			? [...this.fileOptions(), ...(this.workbench ? [{ label: this.workbench.addLabel, glyph: 'add', run: () => this.workbench?.showAdd() }] : []),
-				...(this.state?.platform && this.profile ? [{ label: t('View recent chats', '查看最近会话'), glyph: 'comment', run: () => this.showSocial('activity') }] : [])]
-			: [...(this.state?.recent ?? []), ...this.remoteProjects].map(p => ({ id: p.uri, label: p.name, glyph: glyph(p), avatarUrl: projectAvatarSource(p.avatarUrl, p.projectType),
-				description: p.path, run: () => this.select('library', p.uri) }))));
+		this.search = this._register(new LaunchpadSearch(t, quickInput, this.commandCenter, (commands, query, hits) => {
+			if (commands) {
+				return [...this.fileOptions(), ...(this.workbench ? [{ label: this.workbench.addLabel, glyph: 'add', run: () => this.workbench?.showAdd() }] : []),
+					...(this.state?.platform && this.profile ? [{ label: t('View recent chats', '查看最近会话'), glyph: 'comment', run: () => this.showSocial('activity') }] : [])];
+			}
+			const workbench = this.workbench?.searchOptions(query, hits);
+			const library = [...(this.state?.recent ?? []), ...this.remoteProjects].filter(p =>
+				!workbenchEntries(p).some(entry => this.workbench?.isJoined(p, entry)));
+			const actions = query ? [] : [...workbench?.actions ?? [], this.fileOptions()[0]];
+			return [...actions, ...workbench?.options ?? [], ...library.map(p => ({ id: p.uri, label: p.name, glyph: glyph(p),
+				section: t('Recently opened projects', '最近打开的项目'), avatarUrl: projectAvatarSource(p.avatarUrl, p.projectType),
+				description: p.path, run: () => this.select('library', p.uri) }))];
+		}, query => this.workbench?.searchMessages(query) ?? Promise.resolve([])));
 		this.bell = tool(t('Studio notifications', 'Studio 通知'), 'bell', () => { this.select('profile'); this.profile?.select('notifications'); });
 		this.bell.hidden = !actions.profile;
 		this.settingsButton = button('', '', actions.settings, 'lp-account');

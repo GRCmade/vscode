@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { RunOnceScheduler } from '../../base/common/async.js';
 import { equals } from '../../base/common/arrays.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
 import { URI } from '../../base/common/uri.js';
@@ -179,7 +180,10 @@ export class LaunchpadPicker {
 	}
 }
 
-interface LaunchpadSearchOption extends LaunchpadOption { id?: string; description?: string; avatarUrl?: string }
+export interface LaunchpadSearchOption extends LaunchpadOption {
+	id?: string; description?: string; avatarUrl?: string; section?: string; detail?: string; alwaysShow?: boolean;
+}
+export interface HistoryHit { key: string; id: string; excerpt: string }
 interface SearchScope {
 	origin: HTMLElement;
 	placeholder: string;
@@ -201,7 +205,8 @@ export class LaunchpadSearch extends Disposable {
 		private readonly t: LaunchpadLabel,
 		private readonly quickInput: IQuickInputService,
 		private readonly origin: HTMLButtonElement,
-		private readonly options: (commands: boolean) => LaunchpadSearchOption[],
+		private readonly options: (commands: boolean, query: string, hits: readonly HistoryHit[]) => LaunchpadSearchOption[],
+		private readonly searchMessages: (query: string) => Promise<readonly HistoryHit[]>,
 	) { super(); }
 
 	get isOpen(): boolean { return !!this.session.value; }
@@ -221,6 +226,7 @@ export class LaunchpadSearch extends Disposable {
 		const pick = disposables.add(this.quickInput.createQuickPick<SearchItem>({ useSeparators: true }));
 		pick.contextKey = 'studioQuickInput';
 		pick.matchOnDescription = true;
+		pick.matchOnDetail = true;
 		pick.sortByLabel = false;
 		pick.value = commands ? '>' : '';
 		pick.valueSelection = [pick.value.length, pick.value.length];
@@ -228,22 +234,51 @@ export class LaunchpadSearch extends Disposable {
 			const query = value.trimStart();
 			return !scope && query.startsWith('>') ? query.slice(1).trimStart() : query;
 		};
-		let hasQuery = false;
-		const update = () => {
-			const options = scope ? scope.options() : this.options(commands);
+		let query = '';
+		let hits: readonly HistoryHit[] = [];
+		let generation = 0;
+		let searching = false;
+		const cancel = () => {
+			generation++;
+			if (searching) { void this.searchMessages(''); }
+			searching = false;
+			pick.busy = false;
+		};
+		const lookup = disposables.add(new RunOnceScheduler(async () => {
+			const revision = generation;
+			searching = true;
+			pick.busy = true;
+			const matches = await this.searchMessages(query).catch(() => []);
+			if (revision !== generation) { return; }
+			searching = false;
+			pick.busy = false;
+			hits = matches;
+			update();
+		}, 220));
+		const update = (preserveSelection = true) => {
+			const hasQuery = !!query;
+			const options = scope ? scope.options() : this.options(commands, query, hits);
 			const items: QuickPickInput<SearchItem>[] = [];
-			if (!scope && !commands && !hasQuery) {
-				items.push({ label: t('Show and Run Commands', '显示并运行命令'), description: '>', iconClass: 'codicon codicon-terminal', nextMode: true });
+			let previousSection: string | undefined;
+			const quickActions = !scope && !commands && !hasQuery;
+			if (quickActions) { items.push({ type: 'separator', label: t('Quick actions', '快捷操作') }); }
+			if (!scope && commands && !hasQuery) { items.push({ type: 'separator', label: t('Commands', '命令') }); }
+			for (const { id, label, description, detail, section, glyph, avatarUrl, run, alwaysShow } of options) {
+				if (section && section !== previousSection) {
+					items.push({ type: 'separator', label: section });
+					previousSection = section;
+				}
+				items.push({ id, label, description, detail, alwaysShow,
+					iconClass: `codicon codicon-${glyph}`, iconPath: avatarUrl ? { dark: URI.parse(avatarUrl) } : undefined, run });
 			}
-			if (!scope && options.length && !hasQuery) {
-				items.push({ type: 'separator', label: commands ? t('Commands', '命令') : t('Recently opened projects', '最近打开的项目') });
+			if (quickActions) {
+				const end = items.findIndex((item, index) => index > 0 && item.type === 'separator');
+				items.splice(end < 0 ? items.length : end, 0, { label: t('Show and Run Commands', '显示并运行命令'), description: '>', iconClass: 'codicon codicon-terminal', nextMode: true });
 			}
-			items.push(...options.map(({ id, label, description, glyph, avatarUrl, run }) => ({ id, label, description,
-				iconClass: `codicon codicon-${glyph}`, iconPath: avatarUrl ? { dark: URI.parse(avatarUrl) } : undefined, run })));
 			if (!scope && commands && !hasQuery) {
 				items.push({ type: 'separator' }, { label: t('Search projects', '搜索项目'), iconClass: 'codicon codicon-search', nextMode: false });
 			}
-			const placeholder = scope?.placeholder ?? (commands ? t('Find a command', '查找命令') : t('Search by project name or path', '按名称或路径搜索项目'));
+			const placeholder = scope?.placeholder ?? (commands ? t('Find a command', '查找命令') : t('Search projects, chats, messages and runs', '搜索项目、对话、消息和运行记录'));
 			if (pick.placeholder !== placeholder) { pick.placeholder = placeholder; }
 			const prompt = !commands && !options.length ? scope?.empty ?? t('No open history yet.', '还没有打开记录。') : undefined;
 			if (pick.prompt !== prompt) { pick.prompt = prompt; }
@@ -252,21 +287,27 @@ export class LaunchpadSearch extends Disposable {
 				if (a.type === 'separator' || b.type === 'separator') {
 					return a.type === b.type && a.label === b.label;
 				}
-				return a.id === b.id && a.label === b.label && a.description === b.description && a.iconClass === b.iconClass
+				return a.id === b.id && a.label === b.label && a.description === b.description && a.detail === b.detail && a.alwaysShow === b.alwaysShow && a.iconClass === b.iconClass
 					&& a.iconPath?.dark.toString() === b.iconPath?.dark.toString();
 			})) {
+				const active = preserveSelection && pick.activeItems?.[0]?.id;
 				pick.items = items;
+				const retained = active && items.find((item): item is SearchItem => item.type !== 'separator' && item.id === active);
+				if (retained) { pick.activeItems = [retained]; }
 			}
 		};
 		disposables.add(pick.onDidChangeValue(value => {
 			if (scope) { return; }
 			const nextCommands = value.trimStart().startsWith('>');
-			const nextHasQuery = !!pick.filterValue(value).trim();
-			if (commands !== nextCommands || hasQuery !== nextHasQuery) {
-				commands = nextCommands;
-				hasQuery = nextHasQuery;
-				update();
-			}
+			const nextQuery = pick.filterValue(value).trim();
+			if (commands === nextCommands && query === nextQuery) { return; }
+			commands = nextCommands;
+			query = nextQuery;
+			lookup.cancel();
+			cancel();
+			hits = [];
+			update(false);
+			if (!commands && query && query.length <= 256) { lookup.schedule(); }
 		}));
 		disposables.add(pick.onDidAccept(() => {
 			const item = pick.selectedItems[0];
@@ -281,6 +322,7 @@ export class LaunchpadSearch extends Disposable {
 		}));
 		disposables.add(pick.onDidHide(() => this.session.clear()));
 		disposables.add(toDisposable(() => {
+			cancel();
 			this.origin.setAttribute('aria-expanded', 'false');
 			scope?.origin.setAttribute('aria-expanded', 'false');
 		}));

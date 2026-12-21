@@ -6,7 +6,7 @@
 import { renderMarkdown } from '../../base/browser/markdownRenderer.js';
 import { Disposable } from '../../base/common/lifecycle.js';
 import { picture, storeArtwork, StoreListing, StoreListingDetails, typeLabel } from './studioLaunchpadCards.js';
-import { button, element, icon, LaunchpadLabel } from './studioLaunchpadPicker.js';
+import { button, element, LaunchpadLabel } from './studioLaunchpadPicker.js';
 import { projectEntryList } from '../browser/studioProjectDetails.js';
 import type { StoreActions } from './studioLaunchpadStore.js';
 
@@ -19,14 +19,12 @@ export class LaunchpadStoreDetails extends Disposable {
 
 	constructor(private readonly t: LaunchpadLabel, listing: StoreListing, actions: StoreActions, back: () => void) {
 		super();
-		const trail = element('div', 'lp-listing-trail');
-		trail.append(button(t('Back to catalog', '返回目录'), 'arrow-left', back), icon('chevron-right'), element('span', '', t('Project details', '项目详情')));
 		this.title.tabIndex = -1; this.title.textContent = listing.name;
 		this.mark.append(storeArtwork(listing));
 		const identity = element('div', 'lp-listing-identity'); identity.append(this.title, this.summary);
 		const acquire = button(t('Create from example', '从示例创建'), 'add', () => actions.createExample(listing.id), 'lp-primary');
 		const head = element('header', 'lp-listing-head'); head.append(this.mark, identity, acquire);
-		this.element.append(trail, head, this.content);
+		this.element.append(head, this.content);
 		this.element.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); back(); } });
 		this.render(listing);
 	}

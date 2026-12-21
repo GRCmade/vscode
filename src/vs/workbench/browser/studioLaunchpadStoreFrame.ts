@@ -25,6 +25,19 @@ export class StudioLaunchpadStoreFrame extends Disposable {
 	private readonly current = this._register(new MutableDisposable<{ webview: IOverlayWebview; visibility: Emitter<boolean>; ready: boolean; dispose(): void }>());
 	private visible = false;
 	private failed = false;
+	private readonly pageChanged = this._register(new Emitter<void>());
+	readonly onDidChangePage = this.pageChanged.event;
+	private page?: 'project' | 'extension';
+
+	get detail(): 'project' | 'extension' | undefined { return this.page; }
+
+	private setPage(page?: 'project' | 'extension'): void {
+		if (page !== this.page) { this.page = page; this.pageChanged.fire(); }
+	}
+
+	showCatalog(): void {
+		if (this.visible && this.page) { void this.current.value?.webview.postMessage({ type: 'store-back' }); }
+	}
 
 	constructor(private readonly t: LaunchpadLabel, private readonly openExternal: () => void, private readonly webviews: IWebviewService, private readonly webviewViews: IWebviewViewService) {
 		super();
@@ -58,6 +71,7 @@ export class StudioLaunchpadStoreFrame extends Disposable {
 		const fail = () => {
 			if (lifetime.isDisposed) { return; }
 			this.failed = true;
+			this.setPage();
 			this.current.clear();
 			lifetime.dispose();
 			this.anchor.tabIndex = -1;
@@ -80,7 +94,15 @@ export class StudioLaunchpadStoreFrame extends Disposable {
 			setOverlayLoading(container, true);
 			const deadline = lifetime.add(new RunOnceScheduler(fail, 15_000));
 			lifetime.add(webview.onMessage(({ message }) => {
-				if (message?.type !== 'store-ready' || state.ready) { return; }
+				if (message?.type === 'store-navigation' && state.ready) {
+					if (message.page === 'catalog') { this.setPage(); }
+					else if (message.page === 'project' || message.page === 'extension') { this.setPage(message.page); }
+					return;
+				}
+				if (message?.type !== 'store-ready') { return; }
+				this.setPage();
+				void webview.postMessage({ type: 'store-navigation-ready' });
+				if (state.ready) { return; }
 				state.ready = true;
 				deadline.cancel();
 				this.status.hidden = true;

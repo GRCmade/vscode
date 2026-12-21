@@ -73,6 +73,10 @@ export class StudioLaunchpadView extends Disposable {
 	private readonly pageButton: HTMLButtonElement;
 	private readonly pageName = element('span');
 	private readonly back: HTMLButtonElement;
+	private readonly detailPath = element('span', 'lp-detail-path');
+	private readonly indexHost = element('div', 'lp-index-host');
+	private workbenchDetails = false;
+	private navigationPath = '';
 	private readonly compact = mainWindow.matchMedia('(max-width: 820px)');
 	private readonly shade = element('div', 'lp-drawer-shade');
 	private avatarFace?: { key?: string; initial: string; src?: string };
@@ -122,14 +126,14 @@ export class StudioLaunchpadView extends Disposable {
 		controls.append(this.toggle);
 		const location = element('nav', 'lp-location');
 		location.ariaLabel = t('Current location', '当前位置');
-		this.back = button('', 'arrow-left', () => this.select('workbench'), 'lp-back-home');
-		this.back.title = this.back.ariaLabel = t('Back to Workbench', '返回工作台');
+		this.back = button('', 'arrow-left', () => this.goBack(), 'lp-back-home');
 		this.pageButton = button('', 'layout', () => {
-			if (this.active === 'workbench') { this.workbench?.showHome(); }
+			if (this.active === 'workbench' || this.workbenchDetails) { this.workbench?.showHome(); }
+			else if (this.active === 'store' && this.storeDetail) { this.goBack(); }
 			else { this.select(this.active); }
 		}, 'lp-current-page');
 		this.pageButton.append(this.pageName);
-		location.append(this.back, this.pageButton);
+		location.append(this.back, this.pageButton, this.detailPath);
 		chrome.append(controls, location);
 		const searchLabel = t('Search projects, history and commands', '搜索项目、历史记录和命令');
 		this.commandCenter = button('', 'search', () => this.search.show(false), 'lp-command-center');
@@ -165,7 +169,7 @@ export class StudioLaunchpadView extends Disposable {
 			this.workbench = this._register(new LaunchpadEntryWorkbench(t, commands, this.picker, this.search, actions.contextMenu, actions.botChats, notifications, () => {
 				if (this.active !== 'workbench') { this.select('workbench'); }
 				else if (this.compact.matches) { this.setCollapsed(true); }
-			}, uri => this.select('library', uri), actions.reveal, actions.copyPath, () => this.membershipRefresh.schedule(), importProjects,
+			}, uri => this.select('library', uri, !!uri), actions.reveal, actions.copyPath, () => this.membershipRefresh.schedule(), importProjects,
 			async project => {
 				const folder = project.managed && project.parentUri ? { ...project, kind: 'folder' as const, uri: project.parentUri, managed: undefined } : project;
 				await actions.runDetailAction?.(folder, 'create-folder-bot');
@@ -249,13 +253,23 @@ export class StudioLaunchpadView extends Disposable {
 			canRemove: project => project.remote ? !!this.remoteOwner() : actions.canRemove?.(project) ?? true,
 			remove: project => project.remote ? this.runRemoteAction('studio.internalRemoveRemoteLibraryProject', project, true) : actions.remove(project),
 			importProjects: () => importProjects(),
+		}, () => {
+			if (this.active !== 'library') { return; }
+			if (this.workbenchDetails && !this.library.detailOpen) {
+				// The library can finish refreshing before select() supplies its requested URI.
+				queueMicrotask(() => {
+					if (!this._store.isDisposed && this.workbenchDetails && !this.library.detailOpen) { this.select('workbench'); }
+				});
+			}
+			this.updateNavigation();
 		}));
 		this._register(addDisposableListener(this.element.ownerDocument, 'visibilitychange', () => this.updateLibraryVisibility()));
 		this._register(addDisposableListener(mainWindow, 'focus', () => { if (this.remoteOwner()) { this.remoteRefresh.schedule(); } }));
-		this.store = this._register(new LaunchpadStore(t, actions));
+		this.store = this._register(new LaunchpadStore(t, actions, () => this.updateNavigation()));
 		this.storePage.append(this.store.element);
 		if (onlineStore) {
 			this._register(onlineStore);
+			this._register(onlineStore.onDidChangePage(() => this.updateNavigation()));
 			onlineStore.element.hidden = true;
 			this.storePage.append(onlineStore.element);
 		}
@@ -274,6 +288,7 @@ export class StudioLaunchpadView extends Disposable {
 		this.latestNotice.hidden = true;
 		this.latestNotice.append(this.noticeContent);
 		const commandsBar = element('div', 'lp-window-actions');
+		commandsBar.append(this.indexHost);
 		if (release) { commandsBar.append(this._register(new StudioLaunchpadUpdate(t, release)).element); }
 		foot.append(this.latestNotice, this.settingsButton);
 		this.sidebar.append(this.tabs);
@@ -365,24 +380,71 @@ export class StudioLaunchpadView extends Disposable {
 		if (!this.compact.matches) { this.actions.botChats?.storage.store('studio.launchpad.collapsed', value, StorageScope.PROFILE, StorageTarget.MACHINE); }
 	}
 
-	select(id: Tab, projectUri?: string): void {
+	private get storeDetail(): 'project' | 'extension' | undefined {
+		if (this.active !== 'store') { return undefined; }
+		return this.state?.platform ? this.onlineStore?.detail : this.store.detailOpen ? 'project' : undefined;
+	}
+
+	private goBack(): void {
+		if (this.active === 'library' && !this.workbenchDetails && (this.library.detailOpen || this.library.groupName)) {
+			this.library.back();
+		} else if (this.storeDetail) {
+			if (this.state?.platform) { this.onlineStore?.showCatalog(); }
+			else { this.store.showCatalog(true); }
+		} else if (this.workbench) { this.select('workbench'); }
+	}
+
+	private updateNavigation(): void {
+		const t = this.t;
+		const library = this.active === 'library';
+		const detail = library && this.library.detailOpen;
+		const group = library && !this.workbenchDetails ? this.library.groupName : undefined;
+		const store = this.storeDetail;
+		const root = this.workbenchDetails ? 'workbench' : this.active;
+		const path = JSON.stringify([root, detail, group, store]);
+		if (path === this.navigationPath) { return; }
+		this.navigationPath = path;
+		const page = root === 'home' ? this.brand.title : root === 'workbench' ? t('Workbench', '工作台') : this.tabs.querySelector<HTMLButtonElement>(`[data-tab="${root}"]`)?.title ?? '';
+		const parent = detail && group ? group : store || detail || group ? page : t('Workbench', '工作台');
+		this.back.hidden = this.active === 'home' || this.active === 'workbench' || !(this.workbench || store || detail || group);
+		this.back.title = this.back.ariaLabel = t(`Back to ${parent}`, `返回${parent}`);
+		this.pageName.textContent = this.pageButton.title = this.pageButton.ariaLabel = page;
+		this.pageButton.setAttribute('aria-controls', `lp-page-${root}`);
+		this.library.setIndexHost(detail && !this.workbenchDetails ? this.indexHost : undefined);
+		this.detailPath.hidden = !(detail || store || group);
+		this.detailPath.replaceChildren();
+		if (group && detail) {
+			const buttonGroup = button('', '', () => this.library.back(), 'lp-path-group');
+			buttonGroup.append(element('span', '', group));
+			buttonGroup.title = group;
+			this.detailPath.append(icon('chevron-right'), buttonGroup);
+		}
+		if (!this.detailPath.hidden) {
+			const details = store === 'extension' ? t('Extension details', '插件详情') : t('Project details', '项目详情');
+			const label = detail || store ? details : group!;
+			const current = element('span', 'lp-path-current', label);
+			current.title = label;
+			current.setAttribute('aria-current', 'page');
+			this.detailPath.append(icon('chevron-right'), current);
+		}
+	}
+
+	select(id: Tab, projectUri?: string, fromWorkbench = false): void {
 		if (id !== 'library') { this.library.closeBotModal(); }
 		this.active = id;
+		this.workbenchDetails = id === 'library' && fromWorkbench;
 		if (id === 'home') { this.brand.setAttribute('aria-current', 'page'); this.home.element.scrollTop = 0; }
 		else { this.brand.removeAttribute('aria-current'); }
 		if (this.compact.matches) { this.setCollapsed(true); }
 		for (const b of this.tabs.querySelectorAll('button')) {
-			if (b.dataset.tab === id) { b.setAttribute('aria-current', 'page'); } else { b.removeAttribute('aria-current'); }
+			if (b.dataset.tab === id && !this.workbenchDetails) { b.setAttribute('aria-current', 'page'); } else { b.removeAttribute('aria-current'); }
 		}
 		this.element.dataset.page = id;
-		this.back.hidden = id === 'home' || id === 'workbench' || !this.workbench;
-		this.pageName.textContent = id === 'home' ? this.brand.title : id === 'workbench' ? this.t('Workbench', '工作台') : this.tabs.querySelector<HTMLButtonElement>(`[data-tab="${id}"]`)?.title ?? '';
-		this.pageButton.title = this.pageButton.ariaLabel = this.pageName.textContent;
-		this.pageButton.setAttribute('aria-controls', `lp-page-${id}`);
 		for (const page of Array.from(this.panels.children) as HTMLElement[]) { page.hidden = page.id !== `lp-page-${id}`; }
 		if (this.state) { this.update(this.state); }
-		if (id === 'library') { this.library.show(projectUri); }
+		if (id === 'library') { this.library.show(projectUri, !!projectUri); }
 		if (id === 'store') { this.store.showCatalog(false); }
+		this.updateNavigation();
 		if (!this.state) { this.updateLibraryVisibility(); }
 	}
 
@@ -538,6 +600,7 @@ export class StudioLaunchpadView extends Disposable {
 		this.updateLibraryVisibility();
 		this.updateLibrary();
 		this.updateStoreVisibility();
+		if (this.active === 'store' && state.platform !== previous?.platform) { this.updateNavigation(); }
 		this.profile?.update(this.active === 'profile', state.platform, state.account, state.inbox, state.notices, state.notificationUnread, state.dismissedSocialNoticeIds);
 		this.picker.update();
 		this.search.update();

@@ -38,7 +38,9 @@ export class LaunchpadStore extends Disposable {
 	private featured = 0;
 	private data?: CatalogPage;
 
-	constructor(private readonly t: LaunchpadLabel, private readonly actions: StoreActions) {
+	get detailOpen(): boolean { return !!this.details.value; }
+
+	constructor(private readonly t: LaunchpadLabel, private readonly actions: StoreActions, private readonly navigationChanged: () => void) {
 		super();
 		this.search.type = 'search'; this.search.placeholder = t('Search agents', '搜索 Agent'); this.search.setAttribute('aria-label', this.search.placeholder);
 		this.search.addEventListener('input', () => { ++this.generation; this.page = 1; this.showLoading(); this.debounce.schedule(); });
@@ -84,6 +86,7 @@ export class LaunchpadStore extends Disposable {
 	private showDetails(p: StoreListing, origin: HTMLButtonElement): void {
 		const view = new LaunchpadStoreDetails(this.t, p, this.actions, () => this.showCatalog(true));
 		this.details.value = view; this.origin = origin; this.catalog.hidden = true; this.element.append(view.element); view.title.focus({ preventScroll: true });
+		this.navigationChanged();
 	}
 
 	showCatalog(restoreFocus: boolean): void {
@@ -94,6 +97,7 @@ export class LaunchpadStore extends Disposable {
 			(source ?? this.search).focus({ preventScroll: true });
 		}
 		this.origin = undefined;
+		this.navigationChanged();
 	}
 
 	private cover(p: StoreListing): HTMLElement {

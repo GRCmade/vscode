@@ -78,6 +78,10 @@ export interface LibraryBotModal extends StudioBotDialogOutlet {
 
 export class LaunchpadLibrary extends Disposable {
 	readonly element = element('div', 'lp-library');
+	private readonly headingTitle = element('div', 'lp-library-name');
+	private readonly indexButton: HTMLButtonElement;
+	get detailOpen(): boolean { return !!(this.selected || this.pendingSelection); }
+	get groupName(): string | undefined { return this.selectedGroup && this.projects.get(this.selectedGroup.uri)?.name; }
 	private readonly index = element('div', 'lp-index lp-scroll');
 	private readonly shelf = element('div', 'lp-shelf lp-scroll');
 	private readonly toolbar = element('header', 'lp-library-title');
@@ -115,6 +119,7 @@ export class LaunchpadLibrary extends Disposable {
 	private selected?: string;
 	private selectedGroup?: LibraryGroupSelection;
 	private pendingSelection?: string;
+	private groupScroll = 0;
 	private readonly opening = new StudioLoading();
 	private readonly openingDeadline = this._register(new RunOnceScheduler(() => {
 		if (!this.pendingSelection || !this.content.contains(this.opening.element)) { return; }
@@ -136,11 +141,11 @@ export class LaunchpadLibrary extends Disposable {
 	get hasBotModal(): boolean { return !!this.botModal.value; }
 	closeBotModal(): void { this.botModal.clear(); }
 
-	constructor(private readonly t: LaunchpadLabel, private readonly actions: LibraryActions) {
+	constructor(private readonly t: LaunchpadLabel, private readonly actions: LibraryActions, private readonly navigationChanged?: () => void) {
 		super();
 		const rail = element('aside', 'lp-rail lp-library-index');
 		rail.hidden = true;
-		const index = button('', 'list-tree', () => toggleIndex(!!rail.hidden), 'lp-tool');
+		const index = this.indexButton = button('', 'list-tree', () => toggleIndex(!!rail.hidden), 'lp-tool');
 		index.title = index.ariaLabel = t('Project index', '项目索引');
 		index.setAttribute('aria-expanded', 'false');
 		const toggleIndex = (show: boolean) => {
@@ -198,9 +203,8 @@ export class LaunchpadLibrary extends Disposable {
 		this.createButton = button(t('New project', '新建项目'), 'add', actions.create, 'lp-primary'); this.createButton.disabled = true;
 		this.importButton = button(t('Import project', '导入项目'), 'folder-opened', actions.importProjects, 'lp-outline');
 		manage.append(field, this.importButton, this.createButton);
-		const title = element('div', 'lp-library-name');
-		const back = button(t('Project library', '项目仓库'), 'arrow-left', () => this.show(), 'lp-back-library');
-		title.append(index, element('h1', '', t('Project library', '项目仓库')), back);
+		const title = this.headingTitle;
+		title.append(index, element('h1', '', t('Project library', '项目仓库')));
 		heading.append(title, manage);
 		const status = element('p', 'lp-library-loading-status', t('Loading projects…', '正在加载项目…'));
 		status.setAttribute('role', 'status');
@@ -331,7 +335,27 @@ export class LaunchpadLibrary extends Disposable {
 		if (this.search.value || this.filter !== 'all') { this.search.value = ''; this.filter = 'all'; this.render(); }
 	}
 
-	show(uri?: string): void {
+	setIndexHost(host?: HTMLElement): void {
+		const parent = host ?? this.headingTitle;
+		if (this.indexButton.parentElement !== parent) { parent.prepend(this.indexButton); }
+	}
+
+	back(): void {
+		const uri = this.selected;
+		const group = uri && this.selectedGroup;
+		if (group) {
+			this.showGroup(group);
+			this.shelf.scrollTop = this.groupScroll;
+		} else { this.show(); }
+		if (uri) {
+			Array.from(this.content.querySelectorAll<HTMLElement>('.lp-library-card')).find(card =>
+				card.dataset.key?.endsWith(':' + uri))?.focus({ preventScroll: true });
+		}
+	}
+
+	show(uri?: string, resetGroup = false): void {
+		if (uri && this.selectedGroup && !this.selected) { this.groupScroll = this.shelf.scrollTop; }
+		if (resetGroup) { this.selectedGroup = undefined; }
 		// Imported folders arrive with the debounced native history snapshot, not the picker result.
 		if (uri && !this.projects.has(uri)) {
 			if (!this.selected && !this.selectedGroup && !this.pendingSelection) { this.homeScroll = this.shelf.scrollTop; }
@@ -799,7 +823,12 @@ export class LaunchpadLibrary extends Disposable {
 		const selected = this.selected && this.projects.get(this.selected);
 		if (!activityOnly || !selected && !this.selectedGroup) { this.selectedStoreUpdate.clear(); }
 		if (this.botModal.value && (!selected || selected.missing || this.botModal.value.key !== this.botProjectKey(selected))) { this.closeBotModal(); }
-		if (!this.loading.hidden) { this.filters.hidden = false; this.toolbar.hidden = false; return; }
+		if (!this.loading.hidden) {
+			this.filters.hidden = false;
+			this.toolbar.hidden = this.detailOpen;
+			this.navigationChanged?.();
+			return;
+		}
 		const library = [...this.projects.values()].filter(p => !p.builtin);
 		const groups = this.filter === 'instances' ? [] : libraryGroups(library);
 		const group = this.selectedGroup && groups.find(g => g.projects.length > 1 && g.roots.some(p => p.uri === this.selectedGroup?.uri) && (!selected || g.projects.includes(selected)));
@@ -829,8 +858,8 @@ export class LaunchpadLibrary extends Disposable {
 		const focus = document.activeElement instanceof HTMLElement && this.element.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
 		const heading = (title: string, count?: number) => { const h = element('header', 'lp-shelf-head'); h.append(element('h2', '', title)); if (count !== undefined) { h.append(element('small', '', String(count))); } return h; };
 		this.renderIndex(groups, rows, builtins, group);
-		this.toolbar.hidden = false;
-		this.toolbar.classList.toggle('lp-detail-nav', !!selected || !!this.pendingSelection);
+		this.toolbar.hidden = this.detailOpen;
+		this.navigationChanged?.();
 		const restoreFocus = () => {
 			if (!focus) { return; }
 			const target = Array.from(this.element.querySelectorAll<HTMLElement>('[data-key]')).find(b => b.dataset.key === focus);
@@ -842,16 +871,8 @@ export class LaunchpadLibrary extends Disposable {
 		if (activityOnly && (selected || group)) { restoreFocus(); return; }
 		this.updateWorkbenchLabels.length = 0;
 		if (selected) {
-			const selection = this.selectedGroup;
 			const showDetails = (detail: HTMLElement) => {
 				this.content.replaceChildren(detail);
-				if (selection && group) {
-					const back = button(group.title, 'arrow-left', () => {
-						this.showGroup(selection);
-						Array.from(this.content.querySelectorAll<HTMLElement>('.lp-library-card')).find(card => card.dataset.key === 'group:' + selected.uri)?.focus({ preventScroll: true });
-					}, 'lp-group-back');
-					back.dataset.key = 'back:group'; this.content.prepend(back);
-				}
 				restoreFocus();
 			};
 			if (this.preview || selected.previewOnly) {

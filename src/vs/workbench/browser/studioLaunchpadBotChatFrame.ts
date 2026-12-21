@@ -97,13 +97,7 @@ export class BotChatFrame extends Disposable {
 		return this.tools.open(accessor, target);
 	}
 
-	hold(): void {
-		this.setVisible(false);
-		this.surface.classList.add('lp-chat-held');
-	}
-
 	setVisible(visible: boolean): void {
-		this.surface.classList.remove('lp-chat-held');
 		if (this.surface.inert === !visible) { return; }
 		this.surface.inert = !visible;
 		this.tools?.setVisible(visible);

@@ -60,13 +60,7 @@ export class LaunchpadFolderFrame extends Disposable {
 		this._register(toDisposable(() => { resize.disconnect(); this.surface.remove(); }));
 	}
 
-	hold(): void {
-		this.setVisible(false);
-		this.surface.classList.add('lp-chat-held');
-	}
-
 	setVisible(visible: boolean): void {
-		this.surface.classList.remove('lp-chat-held');
 		this.surface.inert = !visible;
 		this.tools?.setVisible(visible);
 		if (visible) { this.browser.layout(); }

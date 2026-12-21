@@ -7,6 +7,8 @@ import './media/studioLaunchpadBotChats.css';
 import { type IAction, Separator, toAction } from '../../base/common/actions.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
 import { Disposable, DisposableMap } from '../../base/common/lifecycle.js';
+import { basename } from '../../base/common/resources.js';
+import { URI } from '../../base/common/uri.js';
 import { CommandsRegistry, type ICommandService } from '../../platform/commands/common/commands.js';
 import type { IContextMenuService } from '../../platform/contextview/browser/contextView.js';
 import { StorageScope, StorageTarget } from '../../platform/storage/common/storage.js';
@@ -145,7 +147,6 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private fingerprint = '';
 	private navigation = 0;
 	private selected?: Selection;
-	private held?: BotChatFrame | LaunchpadFolderFrame;
 	private readonly prepare = this._register(new RunOnceScheduler(() => this.prewarm(), 800));
 	private readonly attempted = new Set<string>();
 	private readonly failedStandby = new Set<string>();
@@ -249,7 +250,6 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			this.fallback.cancel();
 			this.failedStandby.clear();
 			this.clearStandby();
-			this.held = undefined;
 			if (scopeChanged || !this.suspended && owner !== this.owner) { this.intent = undefined; }
 			this.suspended = suspended;
 			this.scope = state.workbenchScope;
@@ -283,7 +283,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.contentVisible = active && this.visible;
 		this.updateHomeButton();
 		if (wasActive && !this.contentVisible) {
-			this.cancelReveal(); this.navigation++; this.pending = undefined; this.fallback.cancel(); this.releaseHeld();
+			this.cancelReveal(); this.navigation++; this.pending = undefined; this.fallback.cancel();
 		}
 		if (this.selected && wasActive !== this.contentVisible) { this.frames.get(this.selected)?.setVisible(this.contentVisible); }
 		if (!wasActive && this.contentVisible && !this.selected) { this.load.schedule(); }
@@ -320,6 +320,11 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			this.imports.set(uri, { added: Date.now(), reveal: reveal && uri === uris[0], replaceFolder });
 		}
 		this.applyImports();
+		if (reveal && this.contentVisible) {
+			const source = this.pending && this.sources.get(this.pending.kind);
+			if (source?.loaded && !source.failed) { this.reconcile(); }
+			else if (this.pending || this.imports.get(uris[0])?.reveal) { this.beginSwitch(); }
+		}
 	}
 
 	private cancelReveal(): void {
@@ -339,7 +344,10 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			if (!project || !project.artwork && !project.managed && !project.entries?.length && !project.projectType) {
 				if (age < 60000) { retry = Math.min(retry, 60000 - age); continue; }
 				this.imports.delete(uri);
-				if (request.reveal) { this.notifications.warn(this.t('Could not find this project in the library.', '未能在仓库中找到这个项目。')); }
+				if (request.reveal) {
+					this.notifications.warn(this.t('Could not find this project in the library.', '未能在仓库中找到这个项目。'));
+					this.load.schedule();
+				}
 				continue;
 			}
 			this.imports.delete(uri);
@@ -411,7 +419,10 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			this.updateTargets(source);
 		}
 		if (source.loaded && !source.failed) { this.reconcile(); }
-		else if (!this.load.isScheduled()) { this.refresh(source); }
+		else {
+			if (!this.load.isScheduled()) { this.refresh(source); }
+			this.beginSwitch();
+		}
 	}
 
 	refreshActivity(): void {
@@ -463,9 +474,13 @@ export class LaunchpadEntryWorkbench extends Disposable {
 
 	private previewAction(item: PreviewEntry, id?: string): void {
 		if (!this.preview.includes(item)) { return; }
+		this.showProjectArea();
+		this.cancelReveal();
+		this.pending = undefined;
+		this.leaveProject();
+		this.restoring = true;
 		this.intent = { kind: item.kind, uri: item.uri, projectId: item.projectId, entryId: item.entryId, id };
-		if (!this.selected) { this.showTransition(item.kind, item.name, item.avatarUrl); }
-		this.activate();
+		this.showTransition(item.kind, item.name, item.avatarUrl);
 		this.reconcile();
 	}
 
@@ -547,6 +562,13 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.tree.replaceChildren(nodes);
 	}
 
+	private showProjectTransition(uri: string, kind: EntryKind, entryId?: string): void {
+		const project = this.projects.get(uri);
+		if (!project) { this.showTransition(kind, basename(URI.parse(uri))); return; }
+		const avatar = project.entries?.find(e => e.type === kind && e.entryId === entryId)?.avatarUrl ?? project.avatarUrl;
+		this.showTransition(kind, this.entryName(project, kind, entryId), avatar);
+	}
+
 	private showTransition(kind?: EntryKind, name?: string, avatarUrl?: string): void {
 		const t = this.t;
 		const title = name || 'SteamHarness Studio';
@@ -554,7 +576,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			: kind === 'workflow' ? t('Opening workflow…', '正在打开工作流…')
 			: kind === 'kanban' ? t('Opening board…', '正在打开看板…')
 			: kind === 'folder' ? t('Opening folder…', '正在打开文件夹…')
-			: t('Restoring workbench…', '正在恢复工作台…');
+			: name ? t('Opening project…', '正在打开项目…') : t('Restoring workbench…', '正在恢复工作台…');
 		const source = kind ? projectAvatarSource(avatarUrl, kind) : STEAMHARNESS_ICON_DATA_URI;
 		if (this.transitionImage !== source || !this.transitionMark.firstChild) {
 			this.transitionImage = source;
@@ -644,8 +666,22 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private empty(): void {
 		if (!this.home.element.hidden) { return; }
 		this.placeholder.hidden = false;
-		if (!this.visible || !this.loaded || this.pending || this.restoring && (this.incomplete || this.preview.length)) {
-			if (this.visible && !this.loaded && !this.pending && !this.intent && !this.preview.length && this.projects.size) {
+		if (this.pending) {
+			const { kind, uri, entryId } = this.pending;
+			const source = this.sources.get(kind)!;
+			if (kind !== 'folder' && source.failed) {
+				this.showRetry(workbenchLabels(kind, this.t).failed, () => {
+					this.showProjectTransition(uri, kind, entryId);
+					this.refresh(source);
+				});
+			} else { this.showProjectTransition(uri, kind, entryId); }
+			return;
+		}
+		for (const [uri, request] of this.imports) {
+			if (request.reveal) { this.showTransition(undefined, this.projects.get(uri)?.name || basename(URI.parse(uri))); return; }
+		}
+		if (!this.visible || !this.loaded || this.restoring && (this.incomplete || this.preview.length)) {
+			if (this.visible && !this.loaded && !this.intent && !this.preview.length && this.projects.size) {
 				if (this.placeholder.querySelector('.lp-chat-choices')) { return; }
 				if (!this.offerChoices.isScheduled()) { this.offerChoices.schedule(); }
 			}
@@ -657,14 +693,27 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.showChoices();
 	}
 
-	showHome(newTask = false): void {
-		this.activate();
-		this.cancelReveal();
-		this.intent = this.pending = undefined;
+	private leaveProject(): void {
+		this.offerChoices.cancel();
+		this.intent = undefined;
 		this.restoring = false;
 		this.navigation++;
 		if (this.selected) { this.park(this.selected); this.selected = undefined; }
-		this.releaseHeld();
+	}
+
+	// Hide the old page as soon as an explicit switch needs to wait for metadata or history.
+	private beginSwitch(): void {
+		this.showProjectArea();
+		this.leaveProject();
+		this.render();
+		this.empty();
+	}
+
+	showHome(newTask = false): void {
+		this.activate();
+		this.cancelReveal();
+		this.pending = undefined;
+		this.leaveProject();
 		this.newTask = newTask;
 		this.area.hidden = true;
 		this.home.element.hidden = false;
@@ -1384,11 +1433,6 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		row.addEventListener('pointerleave', leave);
 	}
 
-	private releaseHeld(): void {
-		this.held?.setVisible(false);
-		this.held = undefined;
-	}
-
 	private clearStandby(): void {
 		this.prepare.cancel();
 		this.hover.cancel();
@@ -1437,7 +1481,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const idle: Selection[] = [];
 		for (const target of this.frames.keys()) {
 			const source = this.sources.get(target.kind)!;
-			if (!source.loaded || source.failed || this.frames.get(target) === this.held) { continue; }
+			if (!source.loaded || source.failed) { continue; }
 			const groups = source.groups;
 			const group = groups.find(g => g.key === target.key && g.uris.includes(target.uri));
 			if (!group) { this.frames.deleteAndDispose(target); continue; }
@@ -1491,10 +1535,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		if (frame instanceof BotChatFrame) { frame.post(request); }
 	}
 
-	private async open(group: Group, requested: string, chat?: Chat, action?: ChatAction): Promise<void> {
-		const uri = chat?.executingUri ?? requested;
-		if (!this.visible || this._store.isDisposed || group.unavailable || !this.projects.has(uri) || !group.uris.includes(uri)) { return; }
-		if (this.replaceFolder?.bot !== uri) { this.cancelReveal(); }
+	private showProjectArea(): void {
 		this.activate();
 		if (!this.home.element.hidden) {
 			this.home.hide();
@@ -1502,6 +1543,13 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			this.newTask = false;
 			this.updateHomeButton();
 		}
+	}
+
+	private async open(group: Group, requested: string, chat?: Chat, action?: ChatAction): Promise<void> {
+		const uri = chat?.executingUri ?? requested;
+		if (!this.visible || this._store.isDisposed || group.unavailable || !this.projects.has(uri) || !group.uris.includes(uri)) { return; }
+		if (this.replaceFolder?.bot !== uri) { this.cancelReveal(); }
+		this.showProjectArea();
 		if (!this.preview.length || this.loaded && !this.incomplete) {
 			this.fallback.cancel();
 			this.preview = [];
@@ -1518,22 +1566,13 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			this.expandedProjects.add(key);
 			if (chat && group.sessions.indexOf(chat) >= recentChatCount) { this.expandedHistory.add(key); }
 		}
-		if (this.selected && this.selected !== target) {
-			const previous = this.frames.get(this.selected);
-			this.park(this.selected);
-			if (!frame?.connected && previous?.connected) {
-				this.releaseHeld();
-				previous.hold();
-				this.held = previous;
-			}
-		}
+		if (this.selected && this.selected !== target) { this.park(this.selected); }
 		target.standby = false;
 		this.selected = target;
 		target.visit = visit; target.saved = false;
 		this.revealSelection();
 		if (group.kind === 'folder') { void this.offerFolderBot(target); }
 		if (frame?.connected) {
-			this.releaseHeld();
 			frame.setVisible(true);
 			this.finishFolderOpen(uri);
 			this.placeholder.hidden = true;
@@ -1547,12 +1586,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		if (action === 'new') { target.pending = request; }
 		else if (chat) { target.pending = group.kind === 'workflow' || action || chat.id !== target.id ? request : undefined; }
 		else if (target.pending?.action !== 'open') { target.pending = undefined; }
-		this.placeholder.hidden = !!this.held;
-		if (!this.held) {
-			const project = this.projects.get(uri)!;
-			const avatar = project.entries?.find(e => e.type === group.kind && e.entryId === group.entryId)?.avatarUrl ?? project.avatarUrl;
-			this.showTransition(group.kind, this.entryName(project, group.kind, group.entryId), avatar);
-		}
+		this.showProjectTransition(uri, group.kind, group.entryId);
 		if (frame) { if (frame instanceof BotChatFrame) { frame.setVisible(true); } return; }
 		this.mount(target, group);
 	}
@@ -1567,7 +1601,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			void folder.ready.then(() => {
 				if (this._store.isDisposed || this.frames.get(target) !== folder) { return; }
 				if (target === this.selected) {
-					this.releaseHeld(); this.placeholder.hidden = true; this.remember(target, group);
+					this.placeholder.hidden = true; this.remember(target, group);
 					folder.setVisible(this.contentVisible);
 				}
 				if (this.visible) { this.prepare.schedule(); }
@@ -1583,7 +1617,6 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			if (pending) { this.dispatchHistory(target, pending); }
 			else if (changed || !target.saved) { this.remember(target, group); }
 			if (this.selected === target) {
-				this.releaseHeld();
 				this.finishFolderOpen(uri);
 				this.placeholder.hidden = true;
 				if (changed) { this.render(); }
@@ -1607,15 +1640,18 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			this.prepare.schedule();
 		}
 		if (target !== this.selected || target.kind === 'folder' || this._store.isDisposed) { return; }
-		this.releaseHeld();
 		const t = this.t;
 		const message = reason !== 'upgrade' || target.kind === 'kanban' ? workbenchLabels(target.kind, t).failed : target.kind === 'workflow'
 			? t('Update this project’s CLI to open workflows in the workbench.', '请更新项目的 CLI 以在工作台打开工作流。')
 			: t('Update this project’s CLI to chat in the launchpad.', '请更新项目的 CLI 以在启动台中对话。');
-		this.placeholder.hidden = false;
-		this.placeholder.replaceChildren(element('p', '', message), button(t('Retry', '重试'), 'refresh', () => {
+		this.showRetry(message, () => {
 			const group = this.groups.find(g => g.key === target.key && g.uris.includes(target.uri));
 			if (group) { void this.open(group, target.uri, group.sessions.find(chat => chat.id === target.id)); }
-		}));
+		});
+	}
+
+	private showRetry(message: string, retry: () => void): void {
+		this.placeholder.hidden = false;
+		this.placeholder.replaceChildren(element('p', '', message), button(this.t('Retry', '重试'), 'refresh', retry));
 	}
 }

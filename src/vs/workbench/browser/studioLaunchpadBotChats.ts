@@ -462,9 +462,6 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			if (!source.failed) { this.trimFrames(navigation); }
 			if (changed) { this.commandCenter.update(); }
 			if (changed || this.pending?.kind === source.kind) { this.reconcile(); }
-			else {
-				for (const time of this.tree.querySelectorAll<HTMLTimeElement>('time[data-timestamp]')) { this.updateTime(time); }
-			}
 		}, [...this.frames.keys()].flatMap(target => target.kind === source.kind && !target.standby && target.id ? [target.id] : []));
 	}
 
@@ -559,10 +556,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 					link.dataset.previewId = chat.id;
 					const title = element('span', 'lp-chat-text');
 					title.append(element('span', '', chat.title || item.name));
-					const time = element('time');
-					time.dataset.timestamp = String(chat.updatedAt);
-					this.updateTime(time);
-					link.append(title, time);
+					link.append(title);
+					this.appendHistoryResult(link, chat.result);
 					entry.append(link);
 					return entry;
 				}));
@@ -578,10 +573,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			open.dataset.previewShortcut = 'true';
 			const text = element('span', 'lp-chat-text');
 			text.append(element('span', '', chat.title || item.name), element('small', '', item.name));
-			const time = element('time');
-			time.dataset.timestamp = String(chat.updatedAt);
-			this.updateTime(time);
-			open.append(projectMark(project(item)), text, time);
+			open.append(projectMark(project(item)), text);
+			this.appendHistoryResult(open, chat.result);
 			row.append(open);
 			return row;
 		};
@@ -1123,10 +1116,10 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const dot = (state: string, label: string) => {
 			const mark = element('span', `lp-index-dot lp-index-dot-${state}`); mark.title = label; statuses.append(mark);
 		};
-		const live = copies.flatMap(p => p.group.sessions.filter(s => active(s) && (!s.executingUri || s.executingUri === p.hostUri)));
-		if (live.some(s => s.status === 'waiting')) { dot('waiting', this.t('Waiting for input', '待处理')); }
-		if (live.some(s => s.status !== 'waiting')) { dot('running', this.t('Task running', '任务正在运行')); }
-		else if (copies.some(p => p.windowId !== undefined)) { dot('open', this.t('Open', '已打开')); }
+		if (copies.some(p => p.group.sessions.some(s => s.status === 'waiting' && (!s.executingUri || s.executingUri === p.hostUri)))) {
+			dot('waiting', this.t('Waiting for input', '待处理'));
+		}
+		if (copies.some(p => p.windowId !== undefined)) { dot('open', this.t('Open', '已打开')); }
 		if (copies.some(p => p.group.kind === 'bot' && this.linked.has(p.uri))) { dot('linked', this.t('Bot linked to chat', 'Bot 已加入对话')); }
 		if (statuses.childElementCount) {
 			row.setAttribute('aria-description', Array.from(statuses.children, e => e.getAttribute('title')).join(' · ')); row.append(statuses);
@@ -1366,11 +1359,18 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		}
 	}
 
-	private updateTime(time: HTMLTimeElement): void {
-		const t = this.t;
-		const minutes = Math.max(0, Math.floor((Date.now() - Number(time.dataset.timestamp)) / 60000));
-		const label = minutes < 1 ? t('Now', '刚刚') : minutes < 60 ? minutes + t('m', '分') : minutes < 1440 ? Math.floor(minutes / 60) + t('h', '小时') : Math.floor(minutes / 1440) + t('d', '天');
-		if (time.textContent !== label) { time.textContent = label; }
+	private appendHistoryResult(link: HTMLButtonElement, status: Chat['status']): void {
+		let label: string;
+		switch (status) {
+			case 'waiting': label = this.t('Waiting for input', '待处理'); break;
+			case 'failed': label = this.t('Failed', '失败'); break;
+			case 'aborted': label = this.t('Stopped', '已停止'); break;
+			case 'timed_out': label = this.t('Timed out', '已超时'); break;
+			case 'interrupted': label = this.t('Interrupted', '已中断'); break;
+			default: return;
+		}
+		link.append(element('span', `lp-chat-result lp-chat-${status}`, label));
+		if (link.title) { link.ariaLabel = `${link.title} · ${label}`; }
 	}
 
 	private archivable(chat: Chat): boolean { return !chat.im && !chat.protected && !active(chat); }
@@ -1441,30 +1441,10 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		}
 		open.append(text);
 		if (chat.im && !shortcut) { open.append(element('small', '', t('IM · Read-only', 'IM · 只读'))); }
-		if (chat.status) {
-			const [glyph, label] = { running: ['loading', t('Running', '正在运行')], waiting: ['question', t('Waiting for input', '待处理')],
-				background: ['server-process', t('Background task', '后台任务')], failed: ['error', t('Failed', '失败')],
-				success: ['pass', t('Completed', '已完成')], aborted: ['debug-stop', t('Stopped', '已停止')],
-				timed_out: ['watch', t('Timed out', '已超时')], interrupted: ['debug-disconnect', t('Interrupted', '已中断')] }[chat.status];
-			const status = icon(glyph); status.classList.add(`lp-chat-${chat.status}`); status.title = label; open.ariaLabel = `${open.title} · ${label}`;
-			if (workflow) { text.before(status); } else { open.append(status); }
-		}
-		if (chat.updatedAt && (workflow || !chat.status)) {
-			const time = element('time');
-			time.dataset.timestamp = String(chat.updatedAt);
-			this.updateTime(time);
-			open.append(time);
-		}
+		this.appendHistoryResult(open, chat.status);
 		row.append(open);
 		this.tips.bind(open, card => {
-			const heading = tipLine(workflow ? 'history' : 'comment-discussion', title);
-			if (chat.updatedAt) {
-				const time = element('time');
-				time.dataset.timestamp = String(chat.updatedAt);
-				time.title = new Date(chat.updatedAt).toLocaleString();
-				this.updateTime(time); heading.append(time);
-			}
-			card.append(heading, tipLine('folder', copy.name));
+			card.append(tipLine(workflow ? 'history' : 'comment-discussion', title), tipLine('folder', copy.name));
 		});
 		const membership = this.sources;
 		const invoke = (id: ChatAction) => {

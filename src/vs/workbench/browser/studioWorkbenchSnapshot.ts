@@ -7,13 +7,18 @@ import { IStorageService, StorageScope, StorageTarget } from '../../platform/sto
 import { entryKinds, type EntryKind, type Group } from './studioLaunchpadWorkbenchCatalogue.js';
 
 export interface WorkbenchLocation { kind: EntryKind; uri: string; projectId: string; entryId: string; id?: string; shortcut?: boolean }
+type HistoryResult = 'failed' | 'aborted' | 'timed_out' | 'interrupted';
+function isHistoryResult(value: unknown): value is HistoryResult {
+	return value === 'failed' || value === 'aborted' || value === 'timed_out' || value === 'interrupted';
+}
+
 export interface PreviewEntry extends WorkbenchLocation {
 	name: string;
 	selected?: boolean;
 	managed?: true;
 	avatarUrl?: string;
 	workbenchPinnedAt?: number;
-	history: { id: string; title: string; updatedAt: number; pinnedAt?: number }[];
+	history: { id: string; title: string; updatedAt: number; pinnedAt?: number; result?: HistoryResult }[];
 }
 
 const key = 'studio.launchpad.workbench.preview.v1';
@@ -40,7 +45,8 @@ export function readWorkbenchSnapshot(storage: IStorageService, scope: string): 
 			&& (row.id === undefined || typeof row.id === 'string')
 			&& (row.workbenchPinnedAt === undefined || Number.isFinite(row.workbenchPinnedAt))
 			&& Array.isArray(row.history) && row.history.length <= maxRecords
-			&& row.history.every(item => item && typeof item.id === 'string' && typeof item.title === 'string' && Number.isFinite(item.updatedAt) && (item.pinnedAt === undefined || Number.isFinite(item.pinnedAt))))
+			&& row.history.every(item => item && typeof item.id === 'string' && typeof item.title === 'string' && Number.isFinite(item.updatedAt)
+				&& (item.pinnedAt === undefined || Number.isFinite(item.pinnedAt)) && (item.result === undefined || isHistoryResult(item.result))))
 			.map((row: PreviewEntry) => ({ ...row, avatarUrl: inlineAvatar(row.avatarUrl) }));
 	} catch { return []; }
 }
@@ -65,7 +71,8 @@ export function writeWorkbenchSnapshot(storage: IStorageService, scope: string, 
 			if (history.length >= maxRecords && (!active(copy) || !current?.id)) { break; }
 			if (history.length >= maxRecords && item.id !== current?.id) { continue; }
 			if (history.length >= maxRecords) { history.pop(); }
-			history.push({ id: item.id, title: item.title.slice(0, 160), updatedAt: item.updatedAt, pinnedAt: item.pinnedAt || undefined });
+			history.push({ id: item.id, title: item.title.slice(0, 160), updatedAt: item.updatedAt, pinnedAt: item.pinnedAt || undefined,
+				result: isHistoryResult(item.status) ? item.status : undefined });
 		}
 		seen.add(group);
 		const row = { kind: group.kind, uri: hostUri, projectId: group.projectId, entryId: group.entryId,

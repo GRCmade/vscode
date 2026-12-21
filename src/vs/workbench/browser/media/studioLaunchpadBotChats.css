@@ -17,7 +17,6 @@
 .lp-chat-tree .lp-index-row:is(:hover,:focus-visible) :is(.lp-index-status,.lp-purpose) { display: none; }
 .lp-chat-row > .lp-row-tools { position: absolute; inset-inline-end: 3px; }
 .studio-launchpad .lp-chat-row:is(:hover,:focus-within):has(> .lp-row-tools) > .lp-chat-link { padding-inline-end: 60px; }
-.lp-chat-row:is(:hover,:focus-within):has(> .lp-row-tools) > .lp-chat-link > :is(time,.codicon:last-child) { display: none; }
 .lp-chat-row .lp-chat-text { overflow: hidden; }
 .studio-launchpad .lp-workbench-tip {
 	position: fixed; inset: auto; margin: 0; padding: 6px; width: min(316px,calc(100vw - 16px)); max-height: calc(100vh - 16px);
@@ -27,7 +26,6 @@
 .lp-workbench-tip .lp-tip-line { display: flex; align-items: center; gap: 9px; padding: 8px; color: var(--lp-muted); }
 .lp-workbench-tip .lp-tip-line:first-child { color: var(--lp-strong); font-weight: 550; }
 .lp-workbench-tip .lp-tip-line > span:nth-child(2) { min-width: 0; flex: 1; overflow-wrap: anywhere; }
-.lp-workbench-tip time { white-space: nowrap; color: var(--lp-muted); font-size: 12px; font-weight: 400; }
 .lp-workbench-tip .lp-tip-line:last-of-type:not(:first-child) { border-top: 1px solid var(--lp-line); }
 .studio-launchpad .lp-tip-details { width: 100%; justify-content: start; gap: 9px; padding: 8px; }
 .studio-launchpad .lp-tip-line .lp-index-pin { width: 24px; height: 24px; }
@@ -63,23 +61,17 @@
 .studio-launchpad .lp-chat-row > button:not(.lp-tool) { justify-content: start; min-width: 0; flex: 1; gap: 7px; padding: 6px var(--lp-row-inset); background: transparent; height: auto; text-align: start; }
 .studio-launchpad .lp-chat-row > .lp-tool { position: absolute; inset-inline-end: 2px; width: 24px; height: 24px; opacity: 0; pointer-events: none; }
 .lp-chat-row:hover > .lp-tool,.lp-chat-row > .lp-tool:focus-visible { opacity: 1; pointer-events: auto; }
-.lp-chat-row:hover > .lp-chat-link:has(+ .lp-tool) > :is(time,.codicon:last-child),
-.lp-chat-link:has(+ .lp-tool:focus-visible) > :is(time,.codicon:last-child) { opacity: 0; }
-.lp-chat-row time { min-width: 16px; text-align: end; }
 .lp-chat-link:has(+ .lp-tool) > .lp-chat-text:last-child { padding-inline-end: 24px; }
-.lp-chat-row small,.lp-chat-row time { color: var(--lp-muted); font-size: 11px; }
+.lp-chat-row small { color: var(--lp-muted); font-size: 11px; }
 .lp-chat-row .lp-chat-text { display: grid; gap: 2px; min-width: 0; flex: 1; }
 .lp-chat-row .lp-chat-text > * { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
-.lp-chat-row :is(time,small,.codicon) { flex: none; }
+.lp-chat-row :is(small,.codicon) { flex: none; }
 .studio-launchpad .lp-chat-paging { display: flex; flex-wrap: wrap; gap: 0 8px; }
 .studio-launchpad .lp-chat-paging > button { margin: 0; padding: 5px 6px; font-size: 13px; color: var(--lp-muted); }
 .studio-launchpad .lp-chat-blocked { justify-content: start; padding-inline-start: var(--lp-row-inset); color: var(--lp-muted); white-space: normal; overflow-wrap: anywhere; }
-.studio-launchpad .lp-chat-row button :is(.lp-chat-running,.lp-chat-background) { color: var(--vscode-charts-green); }
-.studio-launchpad .lp-chat-row button .lp-chat-waiting { color: var(--vscode-editorWarning-foreground); }
-.studio-launchpad .lp-chat-row button .lp-chat-failed { color: var(--vscode-errorForeground); }
-.studio-launchpad .lp-chat-row button .lp-chat-success { color: var(--vscode-testing-iconPassed,var(--vscode-charts-green)); }
-.studio-launchpad .lp-chat-row button :is(.lp-chat-timed_out,.lp-chat-interrupted) { color: var(--vscode-editorWarning-foreground); }
-.studio-launchpad .lp-chat-row button .lp-chat-aborted { color: var(--lp-muted); }
+.lp-chat-link > .lp-chat-result { flex: none; white-space: nowrap; font-size: 12px; color: var(--lp-muted); }
+.lp-chat-link > .lp-chat-failed { color: var(--vscode-errorForeground,var(--lp-text)); }
+.lp-chat-link > :is(.lp-chat-waiting,.lp-chat-timed_out,.lp-chat-interrupted) { color: var(--vscode-editorWarning-foreground,var(--lp-text)); }
 @media (max-width: 1000px) {
 	.lp-chat-tree :is(.lp-index-projects,.lp-index-pinned) .lp-purpose { display: none; }
 	.lp-chats[data-kind=workflow] .lp-chat-history { margin-inline-start: 6px; }
@@ -123,6 +115,3 @@
 .lp-chat-option-caption { display: grid; flex: 1; min-width: 0; gap: 2px; color: var(--lp-strong); }
 .lp-chat-option-caption small:empty { display: none; }
 .lp-chat-join { flex: none; color: var(--lp-accent); font-size: 12px; }
-@media (prefers-reduced-motion: no-preference) {
-	.monaco-workbench:not(.monaco-reduce-motion) .lp-chat-running.codicon { animation: codicon-spin 1.5s linear infinite; }
-}

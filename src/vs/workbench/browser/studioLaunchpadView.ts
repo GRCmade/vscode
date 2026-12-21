@@ -304,7 +304,10 @@ export class StudioLaunchpadView extends Disposable {
 			width = Math.min(420, Math.max(252, Math.round(value)));
 			this.element.style.setProperty('--lp-width', width + 'px');
 			resize.setAttribute('aria-valuenow', String(width));
-			if (save) { storage?.store('studio.launchpad.width', width, StorageScope.PROFILE, StorageTarget.MACHINE); }
+			if (save) {
+				storage?.store('studio.launchpad.width', width, StorageScope.PROFILE, StorageTarget.MACHINE);
+				this.saveSplashWidth();
+			}
 		};
 		setWidth(width, false);
 		resize.onpointerdown = e => { if (!e.button) { resize.setPointerCapture(e.pointerId); e.preventDefault(); } };
@@ -325,8 +328,15 @@ export class StudioLaunchpadView extends Disposable {
 		reset();
 	}
 
+	private saveSplashWidth(): void {
+		if (this.compact.matches) { return; }
+		const width = this.collapsed ? 0 : Number.parseInt(this.element.style.getPropertyValue('--lp-width'), 10);
+		try { mainWindow.sessionStorage.setItem('studio.launchpad.splashSide', String(width)); } catch { /* Optional layout hint. */ }
+	}
+
 	private setCollapsed(value: boolean): void {
 		this.collapsed = value;
+		this.saveSplashWidth();
 		this.sidebar.hidden = value;
 		this.element.classList.toggle('lp-collapsed', value);
 		this.toggle.setAttribute('aria-expanded', String(!value));
@@ -487,7 +497,9 @@ export class StudioLaunchpadView extends Disposable {
 			this.home.update(!!this.assistant(), !ready || !!state.workbenchPending, ready);
 		}
 		if (state.libraryLoading || state.libraryPreview) { this.setProjectDropActive(false); }
-		this.accountName.textContent = state.toolbar?.avatar?.name || state.account?.name || this.t('Settings', '设置');
+		// The preview avatar's name is only an initial, not the account's display name.
+		const accountLabel = !state.toolbar || state.toolbar.key === state.account?.scopeKey ? state.account?.name : undefined;
+		this.accountName.textContent = accountLabel || this.t('Settings', '设置');
 		if (previous?.account?.scopeKey !== state.account?.scopeKey || previous?.account?.workspaceOwner !== state.account?.workspaceOwner || previous?.account?.signedIn !== state.account?.signedIn) { this.closePicker(); }
 		const toolbar = state.toolbar ?? { key: state.account?.scopeKey, avatar: state.account, unread: state.notificationUnread };
 		const initial = Array.from(toolbar.avatar?.name ?? '')[0] ?? '';

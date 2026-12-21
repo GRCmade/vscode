@@ -105,6 +105,17 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private readonly transitionStatus = element('span', 'lp-transition-status');
 	private transitionImage?: string;
 	private previewRendered = false;
+	private get previewTarget(): PreviewEntry | undefined {
+		const requested = this.intent ?? this.pending;
+		if (requested) {
+			return this.preview.find(p => p.kind === requested.kind && p.uri === requested.uri && (!requested.entryId || requested.entryId === p.entryId));
+		}
+		if (this.selected) {
+			const group = this.groups.find(g => g.key === this.selected?.key);
+			return this.preview.find(p => p.kind === this.selected?.kind && p.uri === this.selected.uri && p.entryId === group?.entryId);
+		}
+		return this.preview.find(p => p.selected);
+	}
 	private readonly offerChoices = this._register(new RunOnceScheduler(() => {
 		if (this.visible && !this.selected && !this.pending && !this.intent && !this.preview.length && this.projects.size &&
 			!this.loaded && !this.actions.storage.get(this.selectionKey, StorageScope.PROFILE)) {
@@ -135,7 +146,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private readonly attempted = new Set<string>();
 	private readonly failedStandby = new Set<string>();
 	private readonly fallback = this._register(new RunOnceScheduler(() => {
-		if (this.contentVisible && this.restoring && !this.selected && !this.pending) {
+		if (this.visible && (this.preview.length || this.contentVisible && this.restoring && !this.selected && !this.pending)) {
 			this.preview = [];
 			this.restoring = false;
 			this.intent = undefined;
@@ -237,6 +248,16 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			this.scope = state.workbenchScope;
 			if (scopeChanged || !this.preview.length) {
 				this.preview = this.scope ? readWorkbenchSnapshot(this.actions.storage, this.scope) : [];
+				// Older snapshots moved the active entry to the front. Restore the library order for those rows.
+				if (this.preview.length && this.preview[0].selected === undefined) {
+					this.preview[0].selected = true;
+					const order = new Map([...state.recent, ...state.builtinProjects ?? []].map((project, i) => [this.actions.localUri(project), i]));
+					for (const item of this.preview) {
+						const index = order.get(item.uri);
+						if (index !== undefined && state.recent[index]?.managed) { item.managed = true; }
+					}
+					this.preview.sort((a, b) => (order.get(a.uri) ?? Infinity) - (order.get(b.uri) ?? Infinity));
+				}
 				this.previewRendered = false;
 			}
 			for (const source of this.sources.values()) { source.invalidate(); }
@@ -245,7 +266,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			this.expandedRecents = false;
 			this.owner = owner; this.navigation++; this.frames.clearAndDisposeAll(); this.selected = this.pending = undefined;
 			this.projects.clear(); this.linked.clear(); this.expandedProjects.clear(); this.expandedHistory.clear();
-			this.expansion.clear();
+			if (!this.previewRendered) { this.expansion.clear(); }
 			this.fingerprint = ''; this.render(); this.empty();
 		}
 		this.scope = state.workbenchScope;
@@ -431,19 +452,30 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private previewAction(item: PreviewEntry, id?: string): void {
 		if (!this.preview.includes(item)) { return; }
 		this.intent = { kind: item.kind, uri: item.uri, projectId: item.projectId, entryId: item.entryId, id };
-		this.showTransition(item.kind, item.name, item.avatarUrl);
+		if (!this.selected) { this.showTransition(item.kind, item.name, item.avatarUrl); }
 		this.activate();
 		this.reconcile();
 	}
 
 	private renderPreview(): void {
 		const t = this.t;
-		if (this.previewRendered) { return; }
+		const target = this.previewTarget;
+		const name = target?.name ?? '';
+		if (this.currentName.textContent !== name) { this.currentName.textContent = this.currentName.title = name; }
+		this.currentName.hidden = !name;
+		if (this.previewRendered) {
+			const selected = target ? this.preview.indexOf(target) : -1;
+			for (const row of this.tree.querySelectorAll<HTMLElement>('[data-preview-index]')) {
+				if (Number(row.dataset.previewIndex) === selected) { row.setAttribute('aria-current', 'page'); } else { row.removeAttribute('aria-current'); }
+			}
+			return;
+		}
 		this.previewRendered = true;
 		const rows = this.preview;
 		const nodes = document.createDocumentFragment();
 		const project = (item: PreviewEntry): LaunchpadProject => ({
-			name: item.name, uri: item.uri, path: '', kind: 'folder', avatarUrl: item.avatarUrl, projectType: item.kind === 'folder' ? undefined : item.kind,
+			name: item.name, uri: item.uri, path: item.managed ? t('Bot instance', 'Bot 分身') : '', kind: 'folder',
+			managed: item.managed, avatarUrl: item.avatarUrl, projectType: item.kind === 'folder' ? undefined : item.kind,
 		});
 		const section = (key: string, title: string, items: HTMLElement[]) => {
 			if (!items.length) { return; }
@@ -451,11 +483,36 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			section.querySelector('.lp-section-toggle')?.classList.add('lp-preview-caption');
 			nodes.append(section);
 		};
+		const positions = new Map(rows.map((item, index) => [item, index]));
 		const entry = (item: PreviewEntry) => {
 			const line = element('div', 'lp-index-line');
-			const row = LaunchpadLibrary.indexRow(project(item), t, 'root', () => this.previewAction(item));
+			const row = LaunchpadLibrary.indexRow(project(item), t, item.workbenchPinnedAt ? 'shortcut' : 'root', () => this.previewAction(item));
 			row.classList.add('lp-preview-row');
+			row.dataset.previewIndex = String(positions.get(item));
+			if (item === target) { row.setAttribute('aria-current', 'page'); }
 			line.append(row);
+			if (item.selected && hasHistory(item.kind) && item.history.length) {
+				const history = element('div', 'lp-chat-history');
+				const records = item.history.map(chat => {
+					const entry = element('div', 'lp-chat-row');
+					const link = button('', '', () => this.previewAction(item, chat.id), 'lp-chat-link lp-preview-record');
+					link.setAttribute('aria-current', String(item.id === chat.id));
+					const title = element('span', 'lp-chat-text');
+					title.append(element('span', '', chat.title || item.name));
+					const time = element('time');
+					time.dataset.timestamp = String(chat.updatedAt);
+					this.updateTime(time);
+					link.append(title, time);
+					entry.append(link);
+					return entry;
+				});
+				history.append(...records.slice(0, recentChatCount));
+				if (records.length > recentChatCount) {
+					const more = button(t('Show more', '查看更多'), '', () => more.replaceWith(...records.slice(recentChatCount)), 'lp-chat-more');
+					history.append(more);
+				}
+				line.append(history);
+			}
 			return line;
 		};
 		const recent = rows.flatMap(item => item.history.map(chat => ({ item, chat })));
@@ -498,7 +555,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	}
 
 	private restore(groups: Group[]): boolean {
-		if (!this.restoring) { return false; }
+		if (!this.restoring && !this.intent) { return false; }
 		const saved = this.intent ?? this.actions.storage.getObject<WorkbenchLocation>(this.selectionKey, StorageScope.PROFILE);
 		if (!saved) { return false; }
 		const group = groups.find(g => g.kind === saved.kind && !g.unavailable && g.uris.includes(saved.uri)
@@ -512,6 +569,14 @@ export class LaunchpadEntryWorkbench extends Disposable {
 
 	private reconcile(): void {
 		const groups = this.groups;
+		// Opening a verified entry and replacing the sidebar have different readiness requirements.
+		// A folder, for instance, is ready before the Bot and Workflow providers have replied.
+		if (this.preview.length && this.visible) {
+			if (this.loaded && !this.incomplete) {
+				this.preview = [];
+				this.fallback.cancel();
+			} else if (!this.fallback.isScheduled()) { this.fallback.schedule(); }
+		}
 		if (this.visible && this.loaded && !this.incomplete && this.scope) { this.persist.schedule(); }
 		if (this.visible && this.loaded && !this.prepare.isScheduled()) { this.prepare.schedule(); }
 		for (const target of this.frames.keys()) {
@@ -519,6 +584,10 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		}
 		if (this.selected && !groups.some(g => g.key === this.selected?.key && g.uris.includes(this.selected.uri))) {
 			this.navigation++; this.selected = undefined;
+		}
+		if (this.intent && this.contentVisible && !this.pending && this.selected) {
+			if (this.restore(groups)) { return; }
+			if (!this.preview.length) { this.intent = undefined; }
 		}
 		const target = this.pending;
 		if (target) {
@@ -567,8 +636,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				if (this.placeholder.querySelector('.lp-chat-choices')) { return; }
 				if (!this.offerChoices.isScheduled()) { this.offerChoices.schedule(); }
 			}
-			const target = this.intent ?? this.pending;
-			const item = target ? this.preview.find(p => p.kind === target.kind && p.uri === target.uri && (!target.entryId || target.entryId === p.entryId)) : this.preview[0];
+			const item = this.previewTarget;
 			this.showTransition(item?.kind, item?.name, item?.avatarUrl);
 			return;
 		}
@@ -981,8 +1049,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 
 	private render(): void {
 		this.tips.hide();
-		if (this.preview.length && this.restoring && !this.selected && (this.incomplete || !this.loaded || this.suspended)) {
-			this.folderBot.hidden = this.workspace.hidden = this.currentName.hidden = true;
+		if (this.preview.length && (this.incomplete || !this.loaded || this.suspended)) {
+			this.folderBot.hidden = this.workspace.hidden = true;
 			this.renderPreview();
 			return;
 		}
@@ -1215,6 +1283,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 
 	private watchIntent(row: HTMLElement, copy: EntryCopy): void {
 		const enter = () => {
+			if (this.pointed?.key === copy.group.key && this.pointed.uri === copy.hostUri) { return; }
 			this.pointed = { key: copy.group.key, uri: copy.hostUri };
 			this.hover.schedule();
 		};
@@ -1224,7 +1293,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				this.pointed = undefined;
 			}
 		};
-		row.addEventListener('pointerenter', enter);
+		// Inserting live rows under a stationary pointer also fires pointerenter.
+		row.addEventListener('pointermove', enter);
 		row.addEventListener('pointerleave', leave);
 	}
 
@@ -1340,9 +1410,10 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		if (!this.visible || this._store.isDisposed || group.unavailable || !this.projects.has(uri) || !group.uris.includes(uri)) { return; }
 		if (this.replaceFolder?.bot !== uri) { this.cancelReveal(); }
 		this.activate();
-		this.fallback.cancel();
-		this.preview = [];
-		this.previewRendered = false;
+		if (!this.preview.length || this.loaded && !this.incomplete) {
+			this.fallback.cancel();
+			this.preview = [];
+		}
 		this.intent = undefined;
 		this.restoring = false;
 		this.pending = undefined;

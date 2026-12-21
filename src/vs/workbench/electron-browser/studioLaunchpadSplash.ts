@@ -18,7 +18,7 @@ const splashStyles = `
 		display: grid;
 		place-items: safe center;
 		box-sizing: border-box;
-		padding: 28px 20px;
+		padding: var(--studio-splash-top,44px) 0 0 var(--studio-splash-side,296px);
 		overflow: auto;
 		scrollbar-color: transparent transparent;
 		background: var(--studio-splash-background);
@@ -33,26 +33,27 @@ const splashStyles = `
 		height: 28px;
 		-webkit-app-region: drag;
 	}
-	#${splashId}:not(.high-contrast)::before {
+	#${splashId}::before {
 		content: '';
 		position: absolute;
-		inset: 0;
-		z-index: -1;
-		background: radial-gradient(circle, currentColor 1px, transparent 1px) center / 20px 20px;
-		mask-image: radial-gradient(ellipse closest-side, #000, transparent);
-		opacity: .16;
+		inset: 0 auto 0 0;
+		width: var(--studio-splash-side,296px);
+		background: color-mix(in srgb, var(--studio-splash-background) 95%, currentColor);
 		pointer-events: none;
 	}
+	@media (max-width: 820px) { #${splashId} { --studio-splash-side: 0px !important; } }
 	#${splashId} .studio-splash-identity {
 		display: grid;
 		justify-items: center;
 		min-width: 0;
+		padding-bottom: min(6vh,48px);
+		line-height: 1.45;
 		text-align: center;
 	}
 	#${splashId} h1 {
-		margin: 14px 0 4px;
-		font-size: 22px;
-		font-weight: 600;
+		margin: 16px 0 6px;
+		font-size: 16px;
+		font-weight: 550;
 		overflow-wrap: anywhere;
 	}
 	#${splashId} p { margin: 0; }
@@ -60,7 +61,7 @@ const splashStyles = `
 		color: color-mix(in srgb, currentColor 78%, var(--studio-splash-background));
 	}
 	#${splashId} .studio-splash-progress {
-		width: 92px;
+		width: 160px;
 		height: 3px;
 		margin-top: 20px;
 		border-radius: 2px;
@@ -70,15 +71,15 @@ const splashStyles = `
 	#${splashId} .studio-splash-progress::after {
 		content: '';
 		display: block;
-		width: 32px;
+		width: 42%;
 		height: 100%;
-		margin-inline: auto;
+		transform: translateX(69%);
 		border-radius: inherit;
-		background: currentColor;
+		background: #007acc;
 		forced-color-adjust: none;
 	}
 	#${splashId}:not(.reduce-motion) .studio-splash-progress::after {
-		animation: studio-splash-progress 1.2s ease-in-out infinite alternate;
+		animation: studio-splash-progress .95s ease-in-out infinite alternate;
 	}
 	#${splashId} [hidden] { display: none; }
 	#${splashId} button {
@@ -98,8 +99,8 @@ const splashStyles = `
 		#${splashId} .studio-splash-progress::after { background: CanvasText; }
 	}
 	@keyframes studio-splash-progress {
-		from { transform: translateX(-30px); }
-		to { transform: translateX(30px); }
+		from { transform: translateX(0); }
+		to { transform: translateX(138%); }
 	}
 `;
 
@@ -113,6 +114,14 @@ export function showStudioLaunchpadSplash(targetDocument: Document, options: {
 }): { readonly logoReady: Promise<void>; showError(slow: boolean): void } {
 	const splash = targetDocument.createElement('div');
 	splash.id = splashId;
+	// Reloads can paint the indicator in its final position before profile storage is available.
+	try {
+		const storage = targetDocument.defaultView?.sessionStorage;
+		const side = Number(storage?.getItem('studio.launchpad.splashSide') ?? 296);
+		const top = Number(storage?.getItem('studio.launchpad.splashTop') ?? 44);
+		if (side === 0 || side >= 252 && side <= 420) { splash.style.setProperty('--studio-splash-side', side + 'px'); }
+		if (top >= 20 && top <= 100) { splash.style.setProperty('--studio-splash-top', top + 'px'); }
+	} catch { /* Storage may be unavailable during early bootstrap. */ }
 	const light = options.baseTheme === 'vs' || options.baseTheme === 'hc-light';
 	const highContrast = options.baseTheme === 'hc-light' || options.baseTheme === 'hc-black';
 	splash.classList.toggle('high-contrast', highContrast);
@@ -129,7 +138,7 @@ export function showStudioLaunchpadSplash(targetDocument: Document, options: {
 	identity.className = 'studio-splash-identity';
 	const logo = targetDocument.createElement('img');
 	logo.alt = '';
-	logo.width = logo.height = 80;
+	logo.width = logo.height = 48;
 	logo.src = STEAMHARNESS_ICON_DATA_URI;
 	const name = targetDocument.createElement('h1');
 	name.textContent = 'SteamHarness Studio';

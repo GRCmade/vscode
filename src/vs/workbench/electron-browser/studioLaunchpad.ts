@@ -319,10 +319,16 @@ export class StudioLaunchpad extends Disposable {
 				if (paths.size) { run(this.importFolders(Array.from(paths, path => URI.file(path)))); }
 			},
 		}));
+		let lastBarHeight = 0;
 		const resize = () => {
 			const titlebar = layout.getContainer(mainWindow, Parts.TITLEBAR_PART);
 			const root = layout.mainContainer;
-			root.style.setProperty('--studio-launchpad-bar', `${titlebar?.offsetHeight || 44}px`);
+			const height = titlebar?.offsetHeight || 44;
+			if (height !== lastBarHeight) {
+				lastBarHeight = height;
+				root.style.setProperty('--studio-launchpad-bar', `${height}px`);
+				try { mainWindow.sessionStorage.setItem('studio.launchpad.splashTop', String(height)); } catch { /* Optional layout hint. */ }
+			}
 			const width = (side: string) => titlebar?.querySelector<HTMLElement>(`.titlebar-${side} .window-controls-container`)?.getBoundingClientRect().width ?? 0;
 			const right = width('right');
 			const macInset = root.classList.contains('mac') && !root.classList.contains('fullscreen') && titlebar?.offsetHeight && !right ? 76 : 0;

@@ -9,6 +9,8 @@ import { entryKinds, type EntryKind, type Group } from './studioLaunchpadWorkben
 export interface WorkbenchLocation { kind: EntryKind; uri: string; projectId: string; entryId: string; id?: string }
 export interface PreviewEntry extends WorkbenchLocation {
 	name: string;
+	selected?: boolean;
+	managed?: true;
 	avatarUrl?: string;
 	workbenchPinnedAt?: number;
 	history: { id: string; title: string; updatedAt: number; pinnedAt?: number }[];
@@ -32,6 +34,9 @@ export function readWorkbenchSnapshot(storage: IStorageService, scope: string): 
 		if (snapshot.scope !== scope || !Array.isArray(snapshot.rows) || snapshot.rows.length > maxEntries) { return []; }
 		return snapshot.rows.filter((row: PreviewEntry) => row && entryKinds.includes(row.kind)
 			&& [row.uri, row.name, row.projectId, row.entryId].every(value => typeof value === 'string')
+			&& (row.selected === undefined || typeof row.selected === 'boolean')
+			&& (row.managed === undefined || row.managed === true)
+			&& (row.id === undefined || typeof row.id === 'string')
 			&& (row.workbenchPinnedAt === undefined || Number.isFinite(row.workbenchPinnedAt))
 			&& Array.isArray(row.history) && row.history.length <= maxRecords
 			&& row.history.every(item => item && typeof item.id === 'string' && typeof item.title === 'string' && Number.isFinite(item.updatedAt) && (item.pinnedAt === undefined || Number.isFinite(item.pinnedAt))))
@@ -40,14 +45,17 @@ export function readWorkbenchSnapshot(storage: IStorageService, scope: string): 
 }
 
 export function writeWorkbenchSnapshot(storage: IStorageService, scope: string, copies: readonly {
-	group: Group; hostUri: string; name: string; pinnedAt?: number; avatarUrl?: string;
+	group: Group; hostUri: string; name: string; pinnedAt?: number; avatarUrl?: string; managed?: true;
 }[], current?: { uri: string; key: string; id?: string }): void {
 	const rows: PreviewEntry[] = [];
+	const positions = new Map<PreviewEntry, number>();
 	const seen = new Set<Group>();
 	const active = (copy: typeof copies[number]) => copy.hostUri === current?.uri && copy.group.key === current.key;
 	let size = 0;
 	const avatars: (string | undefined)[] = [];
-	for (const copy of [...copies].sort((a, b) => Number(active(b)) - Number(active(a)))) {
+	// Prioritize the active copy for the size budget and shared history, but keep its visual position.
+	const order = copies.map((copy, index) => ({ copy, index })).sort((a, b) => Number(active(b.copy)) - Number(active(a.copy)));
+	for (const { copy, index: position } of order) {
 		const { group, hostUri } = copy;
 		if (group.unavailable) { continue; }
 		const history: PreviewEntry['history'] = [];
@@ -58,14 +66,12 @@ export function writeWorkbenchSnapshot(storage: IStorageService, scope: string, 
 			if (history.length >= maxRecords) { history.pop(); }
 			history.push({ id: item.id, title: item.title.slice(0, 160), updatedAt: item.updatedAt, pinnedAt: item.pinnedAt || undefined });
 		}
-		history.sort((a, b) => b.updatedAt - a.updatedAt);
-		const index = active(copy) ? history.findIndex(item => item.id === current?.id) : -1;
-		if (index > 0) { history.unshift(...history.splice(index, 1)); }
-		seen.add(group);
+				seen.add(group);
 		const row = { kind: group.kind, uri: hostUri, projectId: group.projectId, entryId: group.entryId,
-			name: copy.name.slice(0, 160), workbenchPinnedAt: copy.pinnedAt, history };
+			name: copy.name.slice(0, 160), workbenchPinnedAt: copy.pinnedAt, selected: active(copy), managed: copy.managed, id: active(copy) ? current?.id : undefined, history };
 		size += JSON.stringify(row).length + 1;
 		if (size > limit - 512) { break; }
+		positions.set(row, position);
 		rows.push(row);
 		avatars.push(inlineAvatar(copy.avatarUrl));
 		if (rows.length >= maxEntries) { break; }
@@ -78,6 +84,7 @@ export function writeWorkbenchSnapshot(storage: IStorageService, scope: string, 
 		const cost = JSON.stringify(avatarUrl).length + 16;
 		if (cost <= available) { row.avatarUrl = avatarUrl; available -= cost; }
 	});
+	rows.sort((a, b) => positions.get(a)! - positions.get(b)!);
 	const value = JSON.stringify({ scope, rows });
 	if (value.length <= limit && storage.get(key, StorageScope.PROFILE) !== value) {
 		storage.store(key, value, StorageScope.PROFILE, StorageTarget.MACHINE);

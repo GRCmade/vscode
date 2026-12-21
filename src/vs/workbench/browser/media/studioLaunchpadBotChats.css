@@ -71,8 +71,8 @@
 .lp-chat-row .lp-chat-text { display: grid; gap: 2px; min-width: 0; flex: 1; }
 .lp-chat-row .lp-chat-text > * { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .lp-chat-row :is(time,small,.codicon) { flex: none; }
-.studio-launchpad .lp-chat-more { margin: 0; justify-self: start; padding: 5px 6px; font-size: 13px; color: var(--lp-muted); }
-.studio-launchpad .lp-chat-history .lp-chat-more { margin-inline-start: 0; }
+.studio-launchpad .lp-chat-paging { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.studio-launchpad .lp-chat-paging > button { margin: 0; padding: 5px 6px; font-size: 13px; color: var(--lp-muted); }
 .studio-launchpad .lp-chat-blocked { justify-content: start; padding-inline-start: var(--lp-row-inset); color: var(--lp-muted); white-space: normal; overflow-wrap: anywhere; }
 .studio-launchpad .lp-chat-row button :is(.lp-chat-running,.lp-chat-background) { color: var(--vscode-charts-green); }
 .studio-launchpad .lp-chat-row button .lp-chat-waiting { color: var(--vscode-editorWarning-foreground); }

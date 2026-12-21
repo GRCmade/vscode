@@ -30,14 +30,18 @@
 .lp-workbench-tip .lp-tip-line:last-of-type:not(:first-child) { border-top: 1px solid var(--lp-line); }
 .studio-launchpad .lp-tip-details { width: 100%; justify-content: start; gap: 9px; padding: 8px; }
 .studio-launchpad .lp-tip-line .lp-index-pin { width: 24px; height: 24px; }
-.monaco-workbench :is(.studio-workbench-menu,.studio-launchpad-menu) .monaco-menu-container,
-.monaco-workbench.studio-launchpad-window .monaco-menu-container { padding: 5px; border-radius: 12px; box-shadow: 0 10px 32px #0003; }
+/* The host moves the shadow between the container and scroller for glass and motion. */
+.monaco-workbench .context-view.monaco-menu-container:is(.studio-workbench-menu,.studio-launchpad-menu),
+.monaco-workbench.studio-launchpad-window .context-view.monaco-menu-container {
+	--vscode-cornerRadius-large: 11px;
+	--vscode-shadow-lg: 0 5px 18px rgb(0 0 0 / 14%);
+}
 .monaco-workbench :is(.studio-workbench-menu,.studio-launchpad-menu) .monaco-menu .action-menu-item,
 .monaco-workbench.studio-launchpad-window .monaco-menu .action-menu-item { min-height: 30px; border-radius: 7px; }
-.monaco-workbench .studio-workbench-menu :is(.monaco-menu-container,.monaco-menu) {
-	background-color: var(--vscode-editorWidget-background,var(--vscode-sideBar-background,var(--vscode-editor-background))) !important;
-}
-.monaco-workbench .studio-workbench-menu .monaco-menu { padding: 5px; border-radius: 11px; border: 1px solid var(--lp-line); }
+.monaco-workbench .studio-workbench-menu.monaco-menu-container { --vscode-menu-background: var(--lp-panel); }
+.monaco-workbench :is(.studio-workbench-menu,.studio-launchpad-menu) .monaco-menu,
+.monaco-workbench.studio-launchpad-window .context-view.monaco-menu-container .monaco-menu { padding: 5px; }
+.monaco-workbench .studio-workbench-menu .monaco-menu { border: 1px solid var(--vscode-contrastBorder,var(--lp-line)); }
 .studio-launchpad .lp-chat-tree .lp-index-line:has(> .lp-chat-history:hover) > .lp-index-row:not([aria-current]) { background: transparent; }
 .studio-launchpad .lp-chat-tree .lp-index-line:has(> .lp-row-tools:hover) > .lp-index-row { background: var(--lp-hover); }
 .monaco-workbench .studio-workbench-menu .monaco-menu .action-menu-item { min-width: 192px; font-size: 13px; }

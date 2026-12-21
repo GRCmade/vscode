@@ -25,6 +25,7 @@
 .studio-create-template-kind, .studio-create-template-description { color:var(--vscode-descriptionForeground); font-size:12px; }
 .studio-create-template-description { grid-column:1/-1; }
 .studio-create-field { min-width:0; }
+.studio-create-field .monaco-inputbox > .ibwrapper > input.input { height:auto; min-height:26px; }
 .studio-create-directory { display:grid; grid-template-columns:minmax(0,1fr) 30px; align-items:end; gap:8px; }
 .studio-create-browse { display:flex; align-items:center; justify-content:center; height:28px; padding:0; border:0; border-radius:4px; background:transparent; color:var(--vscode-icon-foreground); cursor:pointer; }
 .studio-create-browse:hover { background:var(--vscode-toolbar-hoverBackground); }

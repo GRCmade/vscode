@@ -35,7 +35,7 @@ export class LaunchpadHome {
 			content.append(item);
 			return action;
 		};
-		this.ask = row('assistant', studioBotIcon, t('Hi, I’m Project Assistant', '你好，我是小助手'),
+		this.ask = row('assistant', studioBotIcon, t('Hi, I’m steamharness assistant', '你好，我是 steamharness 助手'),
 			t('I’m your AI assistant. Ask me anything, like “How can I turn meeting notes into a to-do list?”',
 				'我是你的 AI 助手。有问题直接问我，比如「怎么把会议记录整理成待办清单？」'),
 			t('Start chatting', '开始对话'), ask);

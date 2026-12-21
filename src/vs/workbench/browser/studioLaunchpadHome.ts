@@ -74,6 +74,7 @@ export interface WorkbenchHomeItem {
 	pinnedAt?: number;
 	blocked: boolean;
 	open(): void;
+	bindMenu(row: HTMLButtonElement): void;
 }
 
 export class WorkbenchHome {
@@ -106,6 +107,10 @@ export class WorkbenchHome {
 		this.list.replaceChildren();
 	}
 
+	focusProject(key: string, preventScroll = false): void {
+		this.list.querySelector<HTMLElement>(`[data-project="${CSS.escape(key)}"]`)?.focus({ preventScroll });
+	}
+
 	update(items: WorkbenchHomeItem[], newTask: boolean, ready: boolean, restoring: boolean): void {
 		// History updates do not change project rows. Keep focus and loaded avatars in place.
 		const previous = this.rendered;
@@ -126,6 +131,7 @@ export class WorkbenchHome {
 			const { project, detail } = item;
 			const row = button('', '', item.open, 'lp-workbench-project');
 			row.dataset.project = item.key;
+			item.bindMenu(row);
 			const caption = element('span', 'lp-chat-option-caption');
 			const name = element('span', 'lp-workbench-project-name');
 			name.append(element('span', 'lp-ellipsis', project.name));
@@ -149,6 +155,6 @@ export class WorkbenchHome {
 			rows.append(status);
 		}
 		this.list.replaceChildren(rows);
-		if (key) { this.list.querySelector<HTMLElement>(`[data-project="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); }
+		if (key) { this.focusProject(key, true); }
 	}
 }

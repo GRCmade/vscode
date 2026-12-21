@@ -730,6 +730,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				displayVersion(project.version), location || (!project.builtin && project.path)].filter(Boolean).join(' · ');
 			items.push({
 				project, detail, blocked, key: JSON.stringify([project.uri, project.projectId, type, entryId]), pinnedAt: source.pinnedAt(uri, project, entryId),
+				bindMenu: row => this.bindProjectMenu(row, type, uri, entryId),
 				open: () => {
 					if (this.sources.get(type) !== source || !this.contentVisible || this.home.element.hidden || !this.isJoined(project, project.entry)) { return; }
 					if (blocked) { this.actions.workspace(project, entryId); return; }
@@ -943,40 +944,78 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.refresh(source);
 	}
 
-	private bindProjectActions(line: HTMLElement, row: HTMLButtonElement, kind: EntryKind, uri: string, entryId?: string, copy?: EntryCopy): void {
+	private bindProjectMenu(row: HTMLButtonElement, kind: EntryKind, uri: string, entryId?: string, more?: HTMLButtonElement) {
 		const source = this.sources.get(kind)!;
 		const owner = this.owner;
 		const project = this.projects.get(uri)!;
 		const pinned = !!source.pinnedAt(uri, project, entryId);
 		const label = pinned ? this.t('Unpin project', '取消固定项目') : this.t('Pin project', '固定项目');
 		const focusKey = JSON.stringify(['project', kind, uri, entryId]);
-		row.dataset.chatFocus = focusKey;
+		if (more) { row.dataset.chatFocus = focusKey; }
+		row.setAttribute('aria-keyshortcuts', 'Shift+F10');
+		const current = () => this.visible && owner === this.owner && row.isConnected && this.sources.get(kind) === source &&
+			(!!more || this.contentVisible && !this.home.element.hidden) && source.isJoined(uri, project, entryId);
 		const toggle = () => {
-			if (!this.visible || owner !== this.owner || !row.isConnected || this.sources.get(kind) !== source ||
-				!source.isJoined(uri, project, entryId) || pinned !== !!source.pinnedAt(uri, project, entryId)) { return; }
+			if (!current() || pinned !== !!source.pinnedAt(uri, project, entryId)) { return; }
 			source.setPinned(uri, project, entryId, !pinned);
 			const section = pinned ? 'projects' : 'pinned';
 			this.expansion.set(section, true);
 			this.render();
-			const next = this.tree.querySelector<HTMLElement>(`[data-chat-focus="${CSS.escape(focusKey)}"]`);
-			if (next) {
-				this.revealRow(next);
-				next.focus({ preventScroll: true });
+			if (row.dataset.project) {
+				this.home.focusProject(row.dataset.project);
+			} else {
+				const next = this.tree.querySelector<HTMLElement>(`[data-chat-focus="${CSS.escape(focusKey)}"]`);
+				if (next) {
+					this.revealRow(next);
+					next.focus({ preventScroll: true });
+				}
 			}
 			this.persist.schedule();
 		};
+		const details = () => { this.tips.hide(); if (current()) { this.library(project.uri); } };
+		const menu = (point?: { x: number; y: number }) => {
+			if (!current()) { return; }
+			this.tips.hide();
+			const remove = toAction({ id: kind === 'workflow' ? 'studio.projectRuns.remove' : `studio.${kind === 'bot' ? 'botChat' : kind}.remove${kind === 'folder' ? 'Folder' : entryWorkbenches[kind].name}`, label: this.t('Remove from Workbench', '从工作台移除'), class: 'codicon codicon-close', run: async () => {
+				if (current()) { await this.remove(project, kind, entryId); }
+			} });
+			const actions: IAction[] = [
+				toAction({ id: 'studio.workbench.togglePin', label, class: 'codicon codicon-' + (pinned ? 'pinned' : 'pin'), run: toggle }),
+				toAction({ id: 'studio.workbench.details', label: this.t('Project details', '项目详情'), class: 'codicon codicon-settings-gear', run: details }),
+				new Separator(),
+				toAction({ id: 'studio.workbench.reveal', label: this.reveal ? this.t('Show in file manager', '在文件管理器中显示') : this.t('Copy path', '复制路径'),
+					class: 'codicon codicon-folder-opened', run: () => { if (current()) { (this.reveal ?? this.copyPath)(project); } } }),
+			];
+			// Home rows survive history refreshes. Resolve the live entry when the menu opens.
+			const group = hasHistory(kind) && source.groups.find(g => g.uris.includes(uri) && (!entryId || g.entryId === entryId));
+			if (group) {
+				actions.push(new Separator(), toAction({ id: 'studio.workbench.archive', class: 'codicon codicon-archive',
+					label: kind === 'workflow' ? this.t('Archive runs', '存档运行记录') : this.t('Archive chats', '存档对话'),
+					enabled: !group.unavailable && group.sessions.some(chat => this.archivable(chat) && !chat.pinnedAt),
+					run: async () => { if (current()) { await this.archive({ group, hostUri: uri, name: this.entryName(project, kind, entryId) }); } } }));
+			}
+			actions.push(new Separator(), remove);
+			this.contextMenu.showContextMenu({ getAnchor: () => point ?? more ?? row, getMenuClassName: () => 'studio-workbench-menu', getActions: () => actions, autoSelectItem: !point });
+		};
+		row.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); menu(e.button === 2 ? { x: e.clientX, y: e.clientY } : undefined); });
+		row.addEventListener('keydown', e => { if (e.key === 'ContextMenu' || e.shiftKey && e.key === 'F10') { e.preventDefault(); e.stopPropagation(); menu(); } });
+		return { menu, details, pinned, label, toggle, focusKey };
+	}
+
+	private bindProjectActions(line: HTMLElement, row: HTMLButtonElement, kind: EntryKind, uri: string, entryId?: string, copy?: EntryCopy): void {
+		const more = this.tool(this.t('Project actions', '项目操作'), 'ellipsis', () => menu());
+		const { menu, details, pinned, label, toggle, focusKey } = this.bindProjectMenu(row, kind, uri, entryId, more);
 		const pin = button('', pinned ? 'pinned' : 'pin', toggle, 'lp-index-pin');
 		pin.title = pin.ariaLabel = `${label}: ${row.ariaLabel || row.textContent}`;
 		pin.dataset.chatFocus = 'pin:' + focusKey;
 		const tools = element('div', 'lp-row-tools');
-		const more = this.tool(this.t('Project actions', '项目操作'), 'ellipsis', () => menu());
 		more.setAttribute('aria-haspopup', 'menu');
 		tools.append(more);
 		if (kind === 'bot' && copy && !copy.group.unavailable) {
 			tools.append(this.tool(this.t('New conversation', '新对话'), 'new-session', () => void this.open(copy.group, uri, undefined, 'new')));
 		}
 		line.append(row, tools);
-		const details = () => { this.tips.hide(); this.library(project.uri); };
+		const project = this.projects.get(uri)!;
 		const title = copy?.name || project.name;
 		this.tips.bind(row, card => {
 			const heading = tipLine(this.entryGlyph(kind), title);
@@ -988,28 +1027,6 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			}
 			card.append(tipLine('folder', project.path), button(this.t('Project details', '项目详情'), 'settings-gear', details, 'lp-tip-details'));
 		});
-		const menu = (point?: { x: number; y: number }) => {
-			this.tips.hide();
-			const remove = toAction({ id: kind === 'workflow' ? 'studio.projectRuns.remove' : `studio.${kind === 'bot' ? 'botChat' : kind}.remove${kind === 'folder' ? 'Folder' : entryWorkbenches[kind].name}`, label: this.t('Remove from Workbench', '从工作台移除'), class: 'codicon codicon-close', run: async () => {
-				if (row.isConnected && owner === this.owner) { await this.remove(project, kind, entryId); }
-			} });
-			const actions: IAction[] = [
-				toAction({ id: 'studio.workbench.togglePin', label, class: 'codicon codicon-' + (pinned ? 'pinned' : 'pin'), run: toggle }),
-				toAction({ id: 'studio.workbench.details', label: this.t('Project details', '项目详情'), class: 'codicon codicon-settings-gear', run: details }),
-				new Separator(),
-				toAction({ id: 'studio.workbench.reveal', label: this.reveal ? this.t('Show in file manager', '在文件管理器中显示') : this.t('Copy path', '复制路径'),
-					class: 'codicon codicon-folder-opened', run: () => (this.reveal ?? this.copyPath)(project) }),
-			];
-			if (hasHistory(kind) && copy) {
-				actions.push(new Separator(), toAction({ id: 'studio.workbench.archive', class: 'codicon codicon-archive',
-					label: kind === 'workflow' ? this.t('Archive runs', '存档运行记录') : this.t('Archive chats', '存档对话'),
-					enabled: copy.group.sessions.some(chat => this.archivable(chat) && !chat.pinnedAt), run: () => this.archive(copy) }));
-			}
-			actions.push(new Separator(), remove);
-			this.contextMenu.showContextMenu({ getAnchor: () => point ?? more, getMenuClassName: () => 'studio-workbench-menu', getActions: () => actions, autoSelectItem: !point });
-		};
-		row.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); menu(e.button === 2 ? { x: e.clientX, y: e.clientY } : undefined); });
-		row.addEventListener('keydown', e => { if (e.key === 'ContextMenu' || e.shiftKey && e.key === 'F10') { e.preventDefault(); e.stopPropagation(); menu(); } });
 	}
 
 	private status(row: HTMLButtonElement, copies: EntryCopy[]): void {
@@ -1248,7 +1265,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 
 	private archivable(chat: Chat): boolean { return !chat.im && !chat.protected && !active(chat); }
 
-	private async archive(copy: EntryCopy, chat?: Chat): Promise<void> {
+	private async archive(copy: Pick<EntryCopy, 'group' | 'hostUri' | 'name'>, chat?: Chat): Promise<void> {
 		const membership = this.sources, t = this.t;
 		const group = this.groups.find(item => item.key === copy.group.key && item.uris.includes(copy.hostUri));
 		if (!this.visible || !group || !hasHistory(group.kind) || group.unavailable || !group.historyKey) { return; }

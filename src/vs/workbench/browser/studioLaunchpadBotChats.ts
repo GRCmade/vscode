@@ -16,6 +16,7 @@ import { LaunchpadFolderFrame } from './studioLaunchpadFolderFrame.js';
 import { BotChatActions, BotChatFrame, entryWorkbenches, type BotChatRequest, type WorkbenchKind } from './studioLaunchpadBotChatFrame.js';
 import type { BotChatPreview } from './studioLaunchpadBotChatTools.js';
 import { edition, LaunchpadProject, projectMark, typeLabel } from './studioLaunchpadCards.js';
+import { STEAMHARNESS_ICON_DATA_URI } from '../common/studioBranding.js';
 import { studioBotIcon } from '../common/studioProjectIcons.js';
 import { WorkbenchHover, tipLine } from './studioWorkbenchHover.js';
 import { LaunchpadLibrary } from './studioLaunchpadLibrary.js';
@@ -92,14 +93,28 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private readonly area = element('div', 'lp-chat-area');
 	private sources = new Map<EntryKind, WorkbenchCatalogue>();
 	private get groups(): Group[] { return [...this.sources.values()].flatMap(source => source.groups); }
+	get hasStartupContent(): boolean { return !!this.preview.length || this.visible && this.projects.size > 0; }
 	private get loaded(): boolean { return [...this.sources.values()].every(source => source.loaded); }
 	readonly element = element('div', 'lp-chats');
 	private readonly search = element('input', 'lp-query');
 	private readonly tree = element('div', 'lp-chat-tree lp-index lp-scroll');
 	private readonly body = element('div', 'lp-chat-body');
 	private readonly placeholder = element('div', 'lp-chat-placeholder');
+	private readonly transition = element('div', 'lp-workbench-transition');
+	private readonly transitionMark = element('div', 'lp-transition-mark');
+	private readonly transitionName = element('strong', 'lp-transition-name');
+	private readonly transitionStatus = element('span', 'lp-transition-status');
+	private transitionImage?: string;
+	private previewQuery?: string;
+	private readonly offerChoices = this._register(new RunOnceScheduler(() => {
+		if (this.visible && !this.selected && !this.pending && !this.intent && !this.preview.length && this.projects.size &&
+			!this.loaded && !this.actions.storage.get(this.selectionKey, StorageScope.PROFILE)) {
+			this.showChoices();
+		}
+	}, 220));
 	private readonly choiceSearch = element('input', 'lp-query');
 	private readonly frames = this._register(new DisposableMap<Selection, BotChatFrame | LaunchpadFolderFrame>());
+	private refreshAll = false;
 	private readonly reload = this._register(new RunOnceScheduler(() => this.refreshActivity(), 150));
 	private readonly expansion = new Map<string, boolean>();
 	private readonly filteredExpansion = new Map<string, boolean>();
@@ -184,6 +199,11 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.filterButton.classList.add('lp-quick-filter');
 		search.append(icon('search'), this.search, this.filterButton);
 		rail.append(tools, search, this.tree);
+		const track = element('div', 'lp-transition-track');
+		track.ariaHidden = 'true';
+		this.transition.setAttribute('role', 'status');
+		this.transition.setAttribute('aria-live', 'polite');
+		this.transition.append(this.transitionMark, this.transitionName, this.transitionStatus, track);
 		this.body.append(this.placeholder);
 		this.area.append(this.body);
 		this.element.append(this.area);
@@ -224,6 +244,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				this.replaceFolder = undefined;
 			}
 			this.persist.cancel();
+			this.offerChoices.cancel();
 			this.fallback.cancel();
 			this.failedStandby.clear();
 			this.clearStandby();
@@ -231,7 +252,10 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			if (scopeChanged || !this.suspended && owner !== this.owner) { this.intent = undefined; }
 			this.suspended = suspended;
 			this.scope = state.workbenchScope;
-			this.preview = this.scope ? readWorkbenchSnapshot(this.actions.storage, this.scope) : [];
+			if (scopeChanged || !this.preview.length) {
+				this.preview = this.scope ? readWorkbenchSnapshot(this.actions.storage, this.scope) : [];
+				this.previewQuery = undefined;
+			}
 			for (const source of this.sources.values()) { source.invalidate(); }
 			this.sources = new Map(entryKinds.map(kind => [kind, new WorkbenchCatalogue(kind, owner, this.actions.storage)]));
 			this.restoring = true;
@@ -267,11 +291,12 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		if (this.imports.size) { this.applyImports(); }
 		this.linked = new Set(state.libraryCategory?.projectUris);
 		const key = JSON.stringify([[...this.projects], [...this.linked]]);
-		if (this.fingerprint !== key || !before || completeChanged || scopeChanged || (!wasActive && this.contentVisible)) {
+		if (!before || !wasActive && this.contentVisible) { this.refreshAll = true; }
+		if (this.fingerprint !== key || this.refreshAll || completeChanged || scopeChanged) {
 			this.fingerprint = key;
 			for (const source of this.sources.values()) { this.updateTargets(source); }
 			// Let a direct Library action choose its entry before considering a default.
-			this.load.schedule();
+			if (!this.load.isScheduled()) { this.load.schedule(); }
 		}
 	}
 
@@ -329,8 +354,13 @@ export class LaunchpadEntryWorkbench extends Disposable {
 
 	private readonly load = this._register(new RunOnceScheduler(() => {
 		if (!this.visible) { return; }
+		const refreshAll = this.refreshAll;
+		this.refreshAll = false;
+		// Start I/O before laying out the sidebar. Metadata-only updates can reuse completed catalogues.
+		for (const source of this.sources.values()) {
+			if (!source.refreshing && (refreshAll || !source.loaded || source.failed)) { this.refresh(source); }
+		}
 		this.reconcile();
-		for (const source of this.sources.values()) { this.refresh(source); }
 	}, 0));
 
 	private updateTargets(source: WorkbenchCatalogue): void {
@@ -419,6 +449,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private previewAction(item: PreviewEntry, id?: string): void {
 		if (!this.preview.includes(item)) { return; }
 		this.intent = { kind: item.kind, uri: item.uri, projectId: item.projectId, entryId: item.entryId, id };
+		this.showTransition(item.kind, item.name, item.avatarUrl);
 		this.activate();
 		this.reconcile();
 	}
@@ -426,43 +457,63 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private renderPreview(): void {
 		const t = this.t;
 		const query = this.search.value.trim().toLocaleLowerCase();
+		if (this.previewQuery === query) { return; }
+		this.previewQuery = query;
 		const rows = this.preview.filter(item => item.name.toLocaleLowerCase().includes(query) || item.history.some(chat => chat.title.toLocaleLowerCase().includes(query)));
 		const nodes = document.createDocumentFragment();
-		const section = (title: string, items: PreviewEntry[]) => {
+		const project = (item: PreviewEntry): LaunchpadProject => ({
+			name: item.name, uri: item.uri, path: '', kind: 'folder', avatarUrl: item.avatarUrl, projectType: item.kind === 'folder' ? undefined : item.kind,
+		});
+		const section = (key: string, title: string, items: HTMLElement[]) => {
 			if (!items.length) { return; }
-			nodes.append(element('h3', 'lp-preview-caption', title));
-			for (const item of items) {
-				const row = button(item.name, this.entryGlyph(item.kind), () => this.previewAction(item), 'lp-preview-row');
-				row.title = item.name;
-				nodes.append(row);
-			}
+			const section = LaunchpadLibrary.section(key, title, items, query ? this.filteredExpansion : this.expansion, !!query, 'lp-workbench-');
+			section.querySelector('.lp-section-toggle')?.classList.add('lp-preview-caption');
+			nodes.append(section);
 		};
-		section(t('Pinned projects', '已固定项目'), rows.filter(row => row.workbenchPinnedAt).sort((a, b) => b.workbenchPinnedAt! - a.workbenchPinnedAt!));
-		section(t('Workbench projects', '工作台项目'), rows.filter(row => !row.workbenchPinnedAt));
-		const recent = rows.flatMap(item => item.history.map(chat => ({ item, chat }))).sort((a, b) => b.chat.updatedAt - a.chat.updatedAt).slice(0, 10);
-		if (recent.length) { nodes.append(element('h3', 'lp-preview-caption', t('Recents', '最近'))); }
-		for (const { item, chat } of recent) {
-			nodes.append(button(chat.title || item.name, 'history', () => this.previewAction(item, chat.id), 'lp-preview-row'));
-		}
+		const entry = (item: PreviewEntry) => {
+			const line = element('div', 'lp-index-line');
+			const row = LaunchpadLibrary.indexRow(project(item), t, 'root', () => this.previewAction(item));
+			row.classList.add('lp-preview-row');
+			line.append(row);
+			return line;
+		};
+		const recent = rows.flatMap(item => item.history.map(chat => ({ item, chat })));
+		const shortcut = ({ item, chat }: typeof recent[number]) => {
+			const row = element('div', 'lp-chat-row');
+			const open = button('', '', () => this.previewAction(item, chat.id), 'lp-chat-link lp-preview-row');
+			const text = element('span', 'lp-chat-text');
+			text.append(element('span', '', chat.title || item.name), element('small', '', item.name));
+			const time = element('time');
+			time.dataset.timestamp = String(chat.updatedAt);
+			this.updateTime(time);
+			open.append(projectMark(project(item)), text, time);
+			row.append(open);
+			return row;
+		};
+		section('pinned-chats', t('Pinned history', '已固定记录'), recent.filter(i => i.chat.pinnedAt).sort((a, b) => b.chat.pinnedAt! - a.chat.pinnedAt!).map(shortcut));
+		section('pinned', t('Pinned projects', '已固定项目'), rows.filter(row => row.workbenchPinnedAt).sort((a, b) => b.workbenchPinnedAt! - a.workbenchPinnedAt!).map(entry));
+		section('projects', t('Workbench projects', '工作台项目'), rows.filter(row => !row.workbenchPinnedAt).map(entry));
+		section('recent', t('Recents', '最近'), recent.filter(i => !i.chat.pinnedAt).sort((a, b) => b.chat.updatedAt - a.chat.updatedAt).slice(0, 10).map(shortcut));
 		this.tree.replaceChildren(nodes);
 	}
 
-	private showOverview(): void {
+	private showTransition(kind?: EntryKind, name?: string, avatarUrl?: string): void {
 		const t = this.t;
-		const first = this.preview[0];
-		const choices = element('div', 'lp-chat-choices');
-		const list = element('div', 'lp-chat-options lp-index lp-scroll');
-		for (const item of this.preview.slice(0, 8)) {
-			const recent = item.history[0];
-			const row = button('', this.entryGlyph(item.kind), () => this.previewAction(item, recent?.id), 'lp-index-row');
-			const caption = element('span', 'lp-chat-option-caption');
-			caption.append(element('span', 'lp-ellipsis', item.name));
-			if (recent?.title) { caption.append(element('small', 'lp-ellipsis', recent.title)); }
-			row.append(caption, icon('chevron-right'));
-			list.append(row);
+		const title = name || 'SteamHarness Studio';
+		const status = kind === 'bot' ? t('Opening conversation…', '正在打开对话…')
+			: kind === 'workflow' ? t('Opening workflow…', '正在打开工作流…')
+			: kind === 'kanban' ? t('Opening board…', '正在打开看板…')
+			: kind === 'folder' ? t('Opening folder…', '正在打开文件夹…')
+			: t('Restoring workbench…', '正在恢复工作台…');
+		const source = kind ? projectAvatarSource(avatarUrl, kind) : STEAMHARNESS_ICON_DATA_URI;
+		if (this.transitionImage !== source || !this.transitionMark.firstChild) {
+			this.transitionImage = source;
+			this.transitionMark.replaceChildren(projectMark({ name: title, uri: '', path: '', kind: 'folder', avatarUrl: source, projectType: kind }));
 		}
-		choices.append(list, button(t('Project library', '项目仓库'), 'library', () => this.library(), 'lp-outline'));
-		this.placeholder.replaceChildren(element('h2', '', first ? t('Recent projects', '最近项目') : t('Workbench', '工作台')), choices);
+		if (this.transitionName.textContent !== title) { this.transitionName.textContent = this.transitionName.title = title; }
+		if (this.transitionStatus.textContent !== status) { this.transitionStatus.textContent = status; }
+		if (this.placeholder.firstChild !== this.transition) { this.placeholder.replaceChildren(this.transition); }
+		this.placeholder.hidden = false;
 	}
 
 	private restore(groups: Group[]): boolean {
@@ -529,12 +580,23 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	}
 
 	private empty(): void {
-		const focused = document.activeElement === this.choiceSearch;
 		this.placeholder.hidden = false;
-		if ((this.preview.length && this.restoring) || !this.sources.size || (!this.loaded && !this.projects.size) || !this.visible) {
-			this.showOverview();
+		if (!this.visible || !this.loaded || this.pending || this.restoring && (this.incomplete || this.preview.length)) {
+			if (this.visible && !this.loaded && !this.pending && !this.intent && !this.preview.length && this.projects.size) {
+				if (this.placeholder.querySelector('.lp-chat-choices')) { return; }
+				if (!this.offerChoices.isScheduled()) { this.offerChoices.schedule(); }
+			}
+			const target = this.intent ?? this.pending;
+			const item = target ? this.preview.find(p => p.kind === target.kind && p.uri === target.uri && (!target.entryId || target.entryId === p.entryId)) : this.preview[0];
+			this.showTransition(item?.kind, item?.name, item?.avatarUrl);
 			return;
 		}
+		this.offerChoices.cancel();
+		this.showChoices();
+	}
+
+	private showChoices(): void {
+		const focused = document.activeElement === this.choiceSearch;
 		this.placeholder.replaceChildren(element('h2', '', this.t('Choose a project', '选择项目')), this.projectChoices());
 		if (focused && this.choiceSearch.isConnected) { this.choiceSearch.focus({ preventScroll: true }); }
 	}
@@ -1252,6 +1314,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.activate();
 		this.fallback.cancel();
 		this.preview = [];
+		this.previewQuery = undefined;
 		this.intent = undefined;
 		this.restoring = false;
 		this.pending = undefined;
@@ -1295,7 +1358,9 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		else if (target.pending?.action !== 'open') { target.pending = undefined; }
 		this.placeholder.hidden = !!this.held;
 		if (!this.held) {
-			this.placeholder.replaceChildren(element('h2', '', this.entryName(this.projects.get(uri)!, group.kind, group.entryId)), this.projectChoices());
+			const project = this.projects.get(uri)!;
+			const avatar = project.entries?.find(e => e.type === group.kind && e.entryId === group.entryId)?.avatarUrl ?? project.avatarUrl;
+			this.showTransition(group.kind, this.entryName(project, group.kind, group.entryId), avatar);
 		}
 		if (frame) { if (frame instanceof BotChatFrame) { frame.setVisible(true); } return; }
 		this.mount(target, group);

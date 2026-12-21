@@ -1140,8 +1140,9 @@ export class StudioLaunchpad extends Disposable {
 			platform: !!state?.platform, account: this.account, toolbar: this.toolbarState(), inbox: this.inbox, notices: this.notices.list(), notificationUnread: this.socialUnread === true || this.notices.hasUnread(),
 			dismissedSocialNoticeIds: this.notices.dismissedSocialNoticeIds,
 			libraryCategory: loading ? undefined : this.libraryCategory, builtinProjects: shownBuiltins });
-		if (this.startupHandoff.isScheduled() && !loading && (!this.builtinPending || shownBuiltins.length) &&
-			(!state?.platform || this.appearance?.listingsKnown || !shownRecent.some(p => p.projectId))) { this.revealLaunchpad(); }
+		if (this.startupHandoff.isScheduled() && (this.view.workbenchReadyToShow ||
+			!loading && (!this.builtinPending || shownBuiltins.length) &&
+			(!state?.platform || this.appearance?.listingsKnown || !shownRecent.some(p => p.projectId)))) { this.revealLaunchpad(); }
 		this.scopeChange.fire();
 	}
 }

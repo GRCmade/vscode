@@ -109,10 +109,33 @@
 .lp-chat-surface,.lp-chat-placeholder { grid-area: 1 / 1; position: relative; min-width: 0; min-height: 0; }
 .lp-chat-surface[inert] { visibility: hidden; pointer-events: none; }
 .lp-chat-surface.lp-chat-held { visibility: visible; z-index: 1; }
-.lp-chat-tree .lp-preview-caption { color: var(--lp-muted); font-size: 12px; margin: 16px 8px 6px; font-weight: 500; }
-.studio-launchpad .lp-chat-tree .lp-preview-row { width: 100%; height: 32px; display: block; text-align: start; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border-radius: 8px; }
-.lp-preview-row .codicon { vertical-align: middle; margin-inline-end: 8px; }
-.lp-chat-placeholder .lp-chat-choices > .lp-outline { align-self: center; margin-top: 12px; }
+.lp-chat-placeholder:has(> .lp-workbench-transition) { z-index: 2; }
+.lp-workbench-transition {
+	display: grid; grid-template-columns: minmax(0,1fr); justify-items: center; gap: 6px;
+	width: min(100%, 380px); padding-bottom: min(6vh, 48px); color: var(--lp-muted);
+}
+.lp-transition-mark { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 10px; }
+.lp-transition-mark img { width: 100%; height: 100%; object-fit: contain; border-radius: 10px; }
+.lp-transition-mark .codicon { font-size: 36px; }
+.lp-transition-name { max-width: 100%; font-size: 16px; font-weight: 550; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--lp-strong); }
+.lp-transition-status { font-size: 13px; }
+.lp-transition-track,.lp-chat-surface.lp-chat-held::after {
+	display: block; height: 3px; width: min(160px, 80%); margin-top: 14px; border-radius: 2px;
+	overflow: hidden; background: color-mix(in srgb, var(--lp-text) 12%, transparent);
+}
+.lp-transition-track::before {
+	content: ''; display: block; height: 100%; width: 42%; border-radius: inherit;
+	background: var(--vscode-progressBar-background,var(--lp-accent)); transform: translateX(69%);
+}
+.lp-chat-surface.lp-chat-held::after {
+	content: ''; position: absolute; inset: 0 auto auto 0; margin: 0; width: 42%; height: 2px; z-index: 2;
+	background: var(--vscode-progressBar-background,var(--lp-accent));
+}
+@keyframes lp-transition-slide { from { transform: translateX(0); } to { transform: translateX(138%); } }
+@media (prefers-reduced-motion: no-preference) {
+	.monaco-workbench:not(.monaco-reduce-motion) .lp-transition-track::before,
+	.monaco-workbench:not(.monaco-reduce-motion) .lp-chat-surface.lp-chat-held::after { animation: lp-transition-slide .95s ease-in-out infinite alternate; }
+}
 .lp-chat-placeholder .lp-chat-options .lp-index-row .lp-chat-option-caption { overflow: hidden; }
 .lp-chat-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; gap: 16px; background: var(--lp-bg); text-align: center; }
 .lp-chat-placeholder > span { color: var(--lp-muted); }

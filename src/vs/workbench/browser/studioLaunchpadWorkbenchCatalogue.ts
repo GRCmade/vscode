@@ -120,6 +120,8 @@ export class WorkbenchCatalogue {
 		}
 	}
 
+	get refreshing(): boolean { return !!this.reading; }
+
 	invalidate(): void { this.reading = undefined; }
 
 	async refresh(commands: ICommandService, complete: (changed: boolean) => void, protectedIds?: string[]): Promise<void> {

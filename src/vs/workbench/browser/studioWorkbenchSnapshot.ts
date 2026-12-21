@@ -9,14 +9,19 @@ import { entryKinds, type EntryKind, type Group } from './studioLaunchpadWorkben
 export interface WorkbenchLocation { kind: EntryKind; uri: string; projectId: string; entryId: string; id?: string }
 export interface PreviewEntry extends WorkbenchLocation {
 	name: string;
+	avatarUrl?: string;
 	workbenchPinnedAt?: number;
-	history: { id: string; title: string; updatedAt: number }[];
+	history: { id: string; title: string; updatedAt: number; pinnedAt?: number }[];
 }
 
 const key = 'studio.launchpad.workbench.preview.v1';
 const limit = 96 * 1024;
 const maxEntries = 64;
 const maxRecords = 10;
+
+function inlineAvatar(value: unknown): string | undefined {
+	return typeof value === 'string' && value.length <= 8192 && /^data:image\/(?:svg\+xml[,;]|(?:png|jpeg|webp);base64,)/i.test(value) ? value : undefined;
+}
 
 /** The last profile preview is display data only. Never restore runtime handles, drafts, grants or live status. */
 export function readWorkbenchSnapshot(storage: IStorageService, scope: string): PreviewEntry[] {
@@ -29,17 +34,19 @@ export function readWorkbenchSnapshot(storage: IStorageService, scope: string): 
 			&& [row.uri, row.name, row.projectId, row.entryId].every(value => typeof value === 'string')
 			&& (row.workbenchPinnedAt === undefined || Number.isFinite(row.workbenchPinnedAt))
 			&& Array.isArray(row.history) && row.history.length <= maxRecords
-			&& row.history.every(item => item && typeof item.id === 'string' && typeof item.title === 'string' && Number.isFinite(item.updatedAt)));
+			&& row.history.every(item => item && typeof item.id === 'string' && typeof item.title === 'string' && Number.isFinite(item.updatedAt) && (item.pinnedAt === undefined || Number.isFinite(item.pinnedAt))))
+			.map((row: PreviewEntry) => ({ ...row, avatarUrl: inlineAvatar(row.avatarUrl) }));
 	} catch { return []; }
 }
 
 export function writeWorkbenchSnapshot(storage: IStorageService, scope: string, copies: readonly {
-	group: Group; hostUri: string; name: string; pinnedAt?: number;
+	group: Group; hostUri: string; name: string; pinnedAt?: number; avatarUrl?: string;
 }[], current?: { uri: string; key: string; id?: string }): void {
 	const rows: PreviewEntry[] = [];
 	const seen = new Set<Group>();
 	const active = (copy: typeof copies[number]) => copy.hostUri === current?.uri && copy.group.key === current.key;
 	let size = 0;
+	const avatars: (string | undefined)[] = [];
 	for (const copy of [...copies].sort((a, b) => Number(active(b)) - Number(active(a)))) {
 		const { group, hostUri } = copy;
 		if (group.unavailable) { continue; }
@@ -49,7 +56,7 @@ export function writeWorkbenchSnapshot(storage: IStorageService, scope: string, 
 			if (history.length >= maxRecords && (!active(copy) || !current?.id)) { break; }
 			if (history.length >= maxRecords && item.id !== current?.id) { continue; }
 			if (history.length >= maxRecords) { history.pop(); }
-			history.push({ id: item.id, title: item.title.slice(0, 160), updatedAt: item.updatedAt });
+			history.push({ id: item.id, title: item.title.slice(0, 160), updatedAt: item.updatedAt, pinnedAt: item.pinnedAt || undefined });
 		}
 		history.sort((a, b) => b.updatedAt - a.updatedAt);
 		const index = active(copy) ? history.findIndex(item => item.id === current?.id) : -1;
@@ -60,8 +67,17 @@ export function writeWorkbenchSnapshot(storage: IStorageService, scope: string, 
 		size += JSON.stringify(row).length + 1;
 		if (size > limit - 512) { break; }
 		rows.push(row);
+		avatars.push(inlineAvatar(copy.avatarUrl));
 		if (rows.length >= maxEntries) { break; }
 	}
+	// Spend the remaining space on small project icons only after reserving all preview rows.
+	let available = Math.min(32 * 1024, limit - size - 512);
+	rows.forEach((row, index) => {
+		const avatarUrl = avatars[index];
+		if (!avatarUrl) { return; }
+		const cost = JSON.stringify(avatarUrl).length + 16;
+		if (cost <= available) { row.avatarUrl = avatarUrl; available -= cost; }
+	});
 	const value = JSON.stringify({ scope, rows });
 	if (value.length <= limit && storage.get(key, StorageScope.PROFILE) !== value) {
 		storage.store(key, value, StorageScope.PROFILE, StorageTarget.MACHINE);

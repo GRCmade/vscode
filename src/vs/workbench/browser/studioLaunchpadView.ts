@@ -343,7 +343,7 @@ export class StudioLaunchpadView extends Disposable {
 		if (this.state) { this.update(this.state); }
 		if (id === 'library') { this.library.show(projectUri); }
 		if (id === 'store') { this.store.showCatalog(false); }
-		this.updateLibraryVisibility();
+		if (!this.state) { this.updateLibraryVisibility(); }
 	}
 
 	message(options: { type: 'warning' | 'question'; message: string; detail?: string; buttons: string[]; cancelId?: number; defaultId?: number; noLink?: boolean }): Promise<{ response: number }> {
@@ -447,9 +447,17 @@ export class StudioLaunchpadView extends Disposable {
 		}, error => this.notifications.error(error));
 	}
 
+	get workbenchReadyToShow(): boolean {
+		return this.active === 'workbench' && !!this.workbench?.hasStartupContent;
+	}
+
+	private libraryMounted = false;
+
 	private updateLibrary(): void {
 		const state = this.state;
-		if (!state) { return; }
+		// Decoding all covers and building two library indexes can wait until the first visit.
+		if (!state || !this.libraryMounted && this.active !== 'library') { return; }
+		this.libraryMounted = true;
 		const restoringRemote = this.remotePending || !this.remoteOwner() && (state.libraryPreview || state.account?.status === 'checking');
 		this.library.update([...state.recent, ...this.remoteProjects], state.windows, state.canCreate, state.platform && state.account?.signedIn ? state.account.scopeKey ?? 'signed-in' : '',
 			state.libraryCategory, state.builtinProjects, state.libraryLoading, state.libraryPreview, state.account?.workspaceOwner, state.libraryAppearance,

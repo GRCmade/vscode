@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { loadingStatus, setActionLoading } from './studioLoading.js';
 import { mainWindow } from '../../base/browser/window.js';
 import { IAction, Separator, toAction } from '../../base/common/actions.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
@@ -533,11 +534,16 @@ export class LaunchpadProfile extends Disposable {
 		const directory = data?.directory ?? this.cache.get('')?.snapshot.directory;
 		const directoryUnavailable = this.section === 'people' && data?.directoryUnavailable;
 		this.readAll.hidden = this.section !== 'notifications';
+		setActionLoading(this.readAll, this.markingAll);
 		this.readAll.disabled = this.markingAll || !(this.markAllFailed || this.notificationUnread || data?.notices.some(notice => !notice.read));
 		const failure = this.failure?.query === query ? this.failure.reason : undefined;
 		const friends = data?.people ?? (query ? this.cache.get('')?.snapshot.people.filter(p => p.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())) : undefined);
 		this.status.replaceChildren();
-		if (this.section === 'notifications' && this.markAllFailed) {
+		const connecting = this.section === 'activity' && this.platform && !!this.account?.signedIn && this.inbox?.connection === 'connecting';
+		const checking = this.platform && this.section !== 'notifications' && (!this.account || this.account.status === 'checking');
+		if (checking || connecting) {
+			this.status.append(loadingStatus(checking ? t('Checking account…', '正在检查账号…') : t('Connecting to IM…', '正在连接 IM…')));
+		} else if (this.section === 'notifications' && this.markAllFailed) {
 			this.status.textContent = t('Could not mark all notifications as read. Try again.', '未能将所有通知标为已读，请重试。');
 		} else if (failure === 'change') {
 			this.status.textContent = t('Change could not be saved.', '更改未能保存。');
@@ -549,7 +555,9 @@ export class LaunchpadProfile extends Disposable {
 				this.status.append(icon('warning'), message, button(t('Retry', '重试'), 'refresh', () => this.refresh()));
 			} else if (directoryUnavailable) {
 				this.status.append(icon('warning'), t('Could not refresh groups.', '暂时无法刷新群聊。'), button(t('Retry', '重试'), 'refresh', () => this.refresh()));
-			} else if (!data && !friends?.length) { this.status.textContent = t('Loading…', '正在加载…'); }
+			} else if (!data || this.section === 'people' && !directory && this.pending?.directory) {
+				this.status.append(loadingStatus(t('Loading…', '正在加载…')));
+			}
 		}
 		const items: HTMLLIElement[] = [];
 		if (this.section === 'activity') {
@@ -590,7 +598,7 @@ export class LaunchpadProfile extends Disposable {
 		this.count.textContent = String(items.length); this.count.hidden = !items.length;
 		const accountUnavailable = this.platform && this.section !== 'notifications' &&
 			(!this.account || this.account.status === 'checking' || (this.account.status === 'error' && this.account.hasAccount));
-		this.empty.hidden = items.length > 0 || accountUnavailable || (needsSocial && (!data || !!failure || !!directoryUnavailable));
+		this.empty.hidden = items.length > 0 || connecting || accountUnavailable || (needsSocial && (!data || !!failure || !!directoryUnavailable));
 		if (!this.empty.hidden) {
 			const guest = this.platform && !this.account?.signedIn;
 			const noRecentMatches = recentQuery && !!this.inbox?.items.length;

@@ -17,6 +17,7 @@ import { IOpenerService } from '../../platform/opener/common/opener.js';
 import { studioWebImTarget, type StudioWebImTarget, studioWebImUrl } from '../common/studioWebImRoute.js';
 import { IWebviewService } from '../contrib/webview/browser/webview.js';
 import { IWorkbenchLayoutService } from '../services/layout/browser/layoutService.js';
+import { StudioLoading } from './studioLoading.js';
 import { element } from './studioUiElements.js';
 
 interface LaunchpadAppView { id: string; title: string; html: string }
@@ -36,7 +37,7 @@ export class StudioWebLaunchpadApp extends Disposable {
 	private prepared?: { key: string; accountUrl?: string };
 	private readonly mount = this._register(new MutableDisposable<DisposableStore>());
 	private readonly status = element('main', 'studio-chat-status');
-	private readonly message = element('p', 'studio-chat-loading', label('Opening IM…', '正在打开 IM…'));
+	private readonly message = element('div', 'studio-chat-loading');
 	private readonly actions = element('div', 'studio-chat-actions');
 	private readonly home = new URL('?launchpad=1', mainWindow.location.href);
 	private readonly unavailable = label('Could not open IM.', '无法打开 IM。');
@@ -53,7 +54,7 @@ export class StudioWebLaunchpadApp extends Disposable {
 	) {
 		super();
 		this.root = layout.mainContainer;
-		this.message.setAttribute('role', 'status');
+		this.message.append(new StudioLoading().update('IM', label('Opening IM…', '正在打开 IM…'), 'comment-discussion'));
 		const back = element('a', '', label('Back to Launchpad', '返回启动台'));
 		back.href = this.home.href;
 		this.actions.append(back);
@@ -115,6 +116,7 @@ export class StudioWebLaunchpadApp extends Disposable {
 	private fail(message: string): void {
 		this.release();
 		mainWindow.document.title = 'IM';
+		this.message.setAttribute('role', 'alert');
 		this.message.textContent = message;
 		this.message.classList.remove('studio-chat-loading');
 		this.actions.hidden = false;

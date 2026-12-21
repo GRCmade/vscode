@@ -1,0 +1,43 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.studio-loading {
+	display: grid; grid-template-columns: minmax(0,1fr); justify-items: center; gap: 6px;
+	width: min(100%, 380px); padding-bottom: min(6vh, 48px); color: var(--lp-muted, var(--vscode-descriptionForeground));
+	align-content: center; text-align: center; min-width: 0; user-select: text; -webkit-user-select: text;
+}
+.lp-transition-mark { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 10px; }
+.lp-transition-mark img { width: 100%; height: 100%; object-fit: contain; border-radius: 10px; }
+.studio-loading .lp-transition-mark > .codicon { font-size: 34px; }
+.lp-transition-name { max-width: 100%; font-size: 16px; font-weight: 550; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--lp-strong, var(--vscode-foreground)); }
+.lp-transition-status { font-size: 13px; }
+.lp-transition-track {
+	display: block; height: 3px; width: min(160px, 80%); margin-top: 14px; border-radius: 2px;
+	overflow: hidden; background: color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
+}
+.lp-transition-track::before {
+	content: ''; display: block; height: 100%; width: 42%; border-radius: inherit;
+	background: var(--vscode-progressBar-background,var(--vscode-focusBorder)); transform: translateX(69%);
+}
+@keyframes lp-transition-slide { from { transform: translateX(0); } to { transform: translateX(138%); } }
+@media (prefers-reduced-motion: no-preference) {
+	.monaco-workbench:not(.monaco-reduce-motion) .lp-transition-track::before,
+	.monaco-workbench:not(.monaco-reduce-motion) .studio-loading-action::after { animation: lp-transition-slide .95s ease-in-out infinite alternate; }
+}
+.studio-loading-action { position: relative; overflow: hidden; }
+.studio-loading-action::after {
+	content: ''; position: absolute; bottom: 0; left: 0; height: 2px; width: 42%;
+	background: currentColor; transform: translateX(69%); pointer-events: none;
+}
+.studio-tool-feedback { display: grid; justify-items: center; align-content: center; height: 100%; padding-inline: 12px; }
+.studio-tool-feedback button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; background: var(--vscode-button-background); color: var(--vscode-button-foreground); border: 0; border-radius: 6px; cursor: pointer; }
+.studio-tool-feedback button:hover { background: var(--vscode-button-hoverBackground); }
+.studio-loading[hidden] { display: none; }
+.studio-loading-inline { display: inline-flex; align-items: center; gap: 7px; color: var(--vscode-descriptionForeground); font-size: 13px; }
+.studio-loading-inline > .codicon { flex: none; }
+.monaco-reduce-motion .studio-loading-inline > .codicon { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+	.studio-loading-inline > .codicon { animation: none !important; }
+}

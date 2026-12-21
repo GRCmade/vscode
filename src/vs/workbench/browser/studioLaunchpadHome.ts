@@ -6,6 +6,7 @@
 import './media/studioLaunchpadHome.css';
 import { STEAMHARNESS_ICON_DATA_URI } from '../common/studioBranding.js';
 import { studioBotIcon } from '../common/studioProjectIcons.js';
+import { loadingStatus, setActionLoading } from './studioLoading.js';
 import { projectMark, type LaunchpadProject } from './studioLaunchpadCards.js';
 import { button, element, icon, picture, type StudioLabel } from './studioUiElements.js';
 
@@ -60,6 +61,8 @@ export class LaunchpadHome {
 			: preparing ? this.t('Getting ready…', '准备中…') : this.t('Unavailable', '暂不可用');
 		if (this.ask.textContent !== label) { this.ask.textContent = label; }
 		this.ask.disabled = !available;
+		setActionLoading(this.ask, !available && preparing);
+		setActionLoading(this.folder, !canImport);
 		this.folder.disabled = !canImport;
 	}
 }
@@ -80,7 +83,7 @@ export class WorkbenchHome {
 	private readonly list = element('div', 'lp-workbench-projects');
 	private readonly add: HTMLButtonElement;
 	private readonly importButton: HTMLButtonElement;
-	private rendered?: { items: WorkbenchHomeItem[]; newTask: boolean; ready: boolean };
+	private rendered?: { items: WorkbenchHomeItem[]; newTask: boolean; ready: boolean; restoring: boolean };
 
 	constructor(private readonly t: StudioLabel, importProjects: () => void, add: (origin: HTMLButtonElement) => void) {
 		const content = element('div', 'lp-home-content');
@@ -103,15 +106,15 @@ export class WorkbenchHome {
 		this.list.replaceChildren();
 	}
 
-	update(items: WorkbenchHomeItem[], newTask: boolean, ready: boolean): void {
+	update(items: WorkbenchHomeItem[], newTask: boolean, ready: boolean, restoring: boolean): void {
 		// History updates do not change project rows. Keep focus and loaded avatars in place.
 		const previous = this.rendered;
-		if (previous && previous.ready === ready && previous.newTask === newTask && previous.items.length === items.length && items.every((item, i) => {
+		if (previous && previous.ready === ready && previous.restoring === restoring && previous.newTask === newTask && previous.items.length === items.length && items.every((item, i) => {
 			const old = previous.items[i];
 			return item.key === old.key && item.detail === old.detail && item.pinnedAt === old.pinnedAt && item.blocked === old.blocked &&
 				item.project.name === old.project.name && item.project.avatarUrl === old.project.avatarUrl && item.project.path === old.project.path;
 		})) { return; }
-		this.rendered = { items, newTask, ready };
+		this.rendered = { items, newTask, ready, restoring };
 		const t = this.t;
 		this.title.textContent = newTask ? t('New task', '新建任务') : t('Workbench', '工作台');
 		this.add.disabled = this.importButton.disabled = !ready;
@@ -140,7 +143,10 @@ export class WorkbenchHome {
 			rows.append(row);
 		}
 		if (!items.length) {
-			rows.append(element('p', '', ready ? t('No projects in your workbench yet.', '还没有工作台项目') : t('Restoring workbench…', '正在恢复工作台…')));
+			const status = element('p');
+			status.setAttribute('role', 'status');
+			status.append(ready && !restoring ? t('No projects in your workbench yet.', '还没有工作台项目') : loadingStatus(t('Restoring workbench…', '正在恢复工作台…')));
+			rows.append(status);
 		}
 		this.list.replaceChildren(rows);
 		if (key) { this.list.querySelector<HTMLElement>(`[data-project="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); }

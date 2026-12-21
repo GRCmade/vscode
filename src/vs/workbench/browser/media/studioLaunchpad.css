@@ -304,6 +304,7 @@
 .lp-feature-info { padding: clamp(12px,2vw,26px); display: grid; align-content: center; gap: 9px; overflow-wrap: anywhere; }
 .lp-feature-info h2 { font-size: 23px; } .lp-feature-info p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .lp-section-kicker,.lp-feature-meta,.lp-message,.lp-store-status { color: var(--lp-muted); font-size: 12px; }
+.lp-library .lp-shelf .studio-loading, .lp-store-status > .studio-loading { min-height: min(300px, 46vh); margin-inline: auto; }
 .lp-store-status { margin-block: 16px 8px; } .lp-pager { justify-content: center; margin-block: 14px; }
 .lp-store-details { overflow-wrap: anywhere; }
 .lp-listing-trail,.lp-screen-controls,.lp-listing-screens > header { display: flex; align-items: center; gap: 8px; }
@@ -423,6 +424,9 @@
 .lp-import-error:not(:empty) { padding-top: 8px; color: var(--vscode-errorForeground); }
 .lp-project-drop { position: absolute; inset: var(--studio-launchpad-bar) 0 0; display: grid; align-content: center; justify-items: center; background: color-mix(in srgb,var(--lp-bg) 94%,transparent); border: 2px dashed var(--lp-edge); pointer-events: none; }
 .studio-launchpad-settings { position: absolute; inset: var(--studio-launchpad-bar,44px) 0 0; overflow: hidden; z-index: 24; background: var(--vscode-editor-background); }
+.studio-launchpad-settings > .studio-loading, .studio-chat-window > .studio-loading { margin-inline: auto; height: 100%; }
+.studio-chat-content { position: absolute; inset: 0; }
+.studio-chat-loading { display: grid; width: 100%; justify-items: center; }
 .studio-launchpad-app-close { position: absolute; z-index: 25; inset-inline-start: calc(var(--lp-controls-left,0px) + 12px); top: calc((var(--studio-launchpad-bar,44px) - 26px)/2); display: flex; align-items: center; gap: 4px; height: 26px; padding-inline: 6px; border: 0; border-radius: 4px; background: var(--lp-chrome); color: var(--lp-text); cursor: pointer; -webkit-app-region: no-drag; }
 .studio-launchpad-app-close:hover { background: var(--lp-hover); }
 .studio-launchpad-app-close > .codicon { display: grid; place-items: center; flex: none; width: 16px; height: 16px; line-height: 16px; }

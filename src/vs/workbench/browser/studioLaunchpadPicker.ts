@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { setActionLoading } from './studioLoading.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
 import { equals } from '../../base/common/arrays.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
@@ -84,14 +85,14 @@ export class LaunchpadPicker {
 		input.addEventListener('keydown', e => { if (!e.isComposing && e.key === 'Enter') { confirm.click(); } });
 		const add = button(t('Add folder', '添加文件夹'), 'new-folder', async () => {
 			if (busy) { return; }
-			busy = add.disabled = true; validate();
+			busy = add.disabled = true; setActionLoading(add, true); validate();
 			try {
 				const items = await pick();
 				if (!this.dialog.open || !body.isConnected) { return; }
 				for (const item of items ?? []) { folders.set(item.toString(), item); }
 				if (!mode) { render(); }
 			} catch (e) { error.textContent = e instanceof Error ? e.message : String(e); }
-			finally { busy = add.disabled = false; confirm.disabled = mode ? !input.value.trim() : !folders.size; }
+			finally { busy = add.disabled = false; setActionLoading(add, false); confirm.disabled = mode ? !input.value.trim() : !folders.size; }
 		}, 'lp-outline');
 		const render = () => {
 			validate();
@@ -311,7 +312,7 @@ export class LaunchpadSearch extends Disposable {
 			cancel();
 			hits = [];
 			update(false);
-			if (!commands && query && query.length <= 256) { lookup.schedule(); }
+			if (!commands && query && query.length <= 256) { pick.busy = true; lookup.schedule(); }
 		}));
 		disposables.add(pick.onDidAccept(() => {
 			const item = pick.selectedItems[0];

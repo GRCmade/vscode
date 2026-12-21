@@ -7,6 +7,7 @@ import { RunOnceScheduler } from '../../base/common/async.js';
 import { Disposable, MutableDisposable } from '../../base/common/lifecycle.js';
 import { storeArtwork, StoreListing, typeLabel } from './studioLaunchpadCards.js';
 import { button, element, icon, LaunchpadLabel } from './studioLaunchpadPicker.js';
+import { StudioLoading } from './studioLoading.js';
 import { LaunchpadStoreDetails } from './studioLaunchpadStoreDetails.js';
 
 export interface CatalogRequest { query: string; type: string; page: number }
@@ -23,6 +24,7 @@ export class LaunchpadStore extends Disposable {
 	private origin?: HTMLButtonElement;
 	private readonly gallery = element('section', 'lp-store-feature');
 	private readonly results = element('div', 'lp-store-grid');
+	private readonly loading = new StudioLoading();
 	private readonly status = element('div', 'lp-store-status');
 	private readonly pager = element('div', 'lp-pager');
 	private readonly search = element('input', 'lp-query');
@@ -39,13 +41,12 @@ export class LaunchpadStore extends Disposable {
 	constructor(private readonly t: LaunchpadLabel, private readonly actions: StoreActions) {
 		super();
 		this.search.type = 'search'; this.search.placeholder = t('Search agents', '搜索 Agent'); this.search.setAttribute('aria-label', this.search.placeholder);
-		this.search.addEventListener('input', () => { ++this.generation; this.page = 1; this.debounce.schedule(); });
+		this.search.addEventListener('input', () => { ++this.generation; this.page = 1; this.showLoading(); this.debounce.schedule(); });
 		for (const [id, label] of [['', t('All items', '全部')], ['bot', 'Bot'], ['workflow', t('Workflows', '工作流')], ['kanban', t('Kanban', '看板')]]) {
 			const b = button(label, '', () => { this.type = id; this.page = 1; void this.load(); }, 'lp-filter-btn'); b.dataset.id = id; this.categories.append(b);
 		}
 		const field = element('label', 'lp-search-field'); field.append(icon('search'), this.search);
 		const bar = element('header', 'lp-store-toolbar'); bar.append(this.categories, field);
-		this.status.setAttribute('role', 'status');
 		this.catalog.append(bar, this.heading, this.gallery, this.status, this.results, this.pager); this.element.append(this.catalog);
 	}
 
@@ -53,19 +54,29 @@ export class LaunchpadStore extends Disposable {
 		if (visible && !this.loaded) { void this.load(); }
 	}
 
+	private showLoading(): void {
+		this.catalog.setAttribute('aria-busy', 'true');
+		this.gallery.hidden = this.results.hidden = this.pager.hidden = true;
+		if (this.status.firstChild !== this.loading.element) {
+			this.status.removeAttribute('role');
+			this.status.replaceChildren(this.loading.update(this.t('Store', '商店'), this.t('Loading catalog…', '正在读取目录…'), 'extensions'));
+		}
+	}
+
 	private async load(): Promise<void> {
 		this.debounce.cancel(); const generation = ++this.generation; this.loaded = true;
 		const t = this.t;
 		this.heading.textContent = t('Built-in catalog', '内置目录');
 		for (const b of this.categories.querySelectorAll('button')) { b.setAttribute('aria-pressed', String(b.dataset.id === this.type)); }
-		this.catalog.setAttribute('aria-busy', 'true'); this.status.textContent = this.data ? '' : t('Loading catalog…', '正在读取目录…');
+		this.showLoading();
 		try {
 			const data = await this.actions.catalog({ query: this.search.value.trim(), type: this.type, page: this.page });
 			if (generation !== this.generation) { return; }
 			if (!data || !Array.isArray(data.items) || !(data.pageSize > 0)) { throw new Error(); }
-			this.data = data; this.render();
+			this.data = data; this.results.hidden = this.pager.hidden = false; this.render();
 		} catch {
 			if (generation !== this.generation) { return; }
+			this.status.setAttribute('role', 'alert');
 			this.status.replaceChildren(t('Catalog unavailable.', '暂时无法读取目录。'), button(t('Retry', '重试'), 'refresh', () => void this.load(), 'lp-link'));
 		} finally { if (generation === this.generation) { this.catalog.setAttribute('aria-busy', 'false'); } }
 	}
@@ -112,6 +123,7 @@ export class LaunchpadStore extends Disposable {
 
 	private render(): void {
 		const t = this.t, data = this.data!; this.renderFeature();
+		this.status.setAttribute('role', 'status');
 		this.status.textContent = data.items.length ? t(`Catalog · ${data.total}`, `目录 · ${data.total}`) : t('No matching items.', '没有匹配的内容。');
 		this.results.replaceChildren(...data.items.map(p => {
 			const b = button('', '', () => this.showDetails(p, b), 'lp-library-card'); b.dataset.listing = p.id;

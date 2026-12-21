@@ -21,6 +21,7 @@ import { edition, LaunchpadProject, projectMark, typeLabel } from './studioLaunc
 import { STEAMHARNESS_ICON_DATA_URI } from '../common/studioBranding.js';
 import { studioBotIcon } from '../common/studioProjectIcons.js';
 import { WorkbenchHover, tipLine } from './studioWorkbenchHover.js';
+import { StudioLoading } from './studioLoading.js';
 import { WorkbenchHome, type WorkbenchHomeItem } from './studioLaunchpadHome.js';
 import { LaunchpadLibrary } from './studioLaunchpadLibrary.js';
 import { compareLibraryRows, displayVersion, libraryGroups, libraryVariants, type LibraryGroup, type LibraryVariant } from './studioLaunchpadVariants.js';
@@ -102,11 +103,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private readonly tree = element('div', 'lp-chat-tree lp-index lp-scroll');
 	private readonly body = element('div', 'lp-chat-body');
 	private readonly placeholder = element('div', 'lp-chat-placeholder');
-	private readonly transition = element('div', 'lp-workbench-transition');
-	private readonly transitionMark = element('div', 'lp-transition-mark');
-	private readonly transitionName = element('strong', 'lp-transition-name');
-	private readonly transitionStatus = element('span', 'lp-transition-status');
-	private transitionImage?: string;
+	private readonly transition = new StudioLoading();
 	private previewRendered = false;
 	private get previewTarget(): PreviewEntry | undefined {
 		const requested = this.intent ?? this.pending;
@@ -200,11 +197,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.addButton.setAttribute('aria-haspopup', 'dialog');
 		tools.append(this.homeButton, task, this.addButton);
 		rail.append(tools, this.tree);
-		const track = element('div', 'lp-transition-track');
-		track.ariaHidden = 'true';
-		this.transition.setAttribute('role', 'status');
-		this.transition.setAttribute('aria-live', 'polite');
-		this.transition.append(this.transitionMark, this.transitionName, this.transitionStatus, track);
+		this.transition.element.classList.add('lp-workbench-transition');
 		this.body.append(this.placeholder);
 		this.area.append(this.body);
 		this.element.append(this.area, this.home.element);
@@ -578,13 +571,9 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			: kind === 'folder' ? t('Opening folder…', '正在打开文件夹…')
 			: name ? t('Opening project…', '正在打开项目…') : t('Restoring workbench…', '正在恢复工作台…');
 		const source = kind ? projectAvatarSource(avatarUrl, kind) : STEAMHARNESS_ICON_DATA_URI;
-		if (this.transitionImage !== source || !this.transitionMark.firstChild) {
-			this.transitionImage = source;
-			this.transitionMark.replaceChildren(projectMark({ name: title, uri: '', path: '', kind: 'folder', avatarUrl: source, projectType: kind }));
-		}
-		if (this.transitionName.textContent !== title) { this.transitionName.textContent = this.transitionName.title = title; }
-		if (this.transitionStatus.textContent !== status) { this.transitionStatus.textContent = status; }
-		if (this.placeholder.firstChild !== this.transition) { this.placeholder.replaceChildren(this.transition); }
+		const transition = this.transition.update(title, status, source ?? kind ?? 'folder',
+			() => projectMark({ name: title, uri: '', path: '', kind: 'folder', avatarUrl: source, projectType: kind }));
+		if (this.placeholder.firstChild !== transition) { this.placeholder.replaceChildren(transition); }
 		this.placeholder.hidden = false;
 	}
 
@@ -748,7 +737,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				},
 			});
 		}
-		this.home.update(items.sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0)), this.newTask, !this.suspended);
+		this.home.update(items.sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0)), this.newTask, !this.suspended, this.incomplete);
 	}
 
 	private showChoices(): void {

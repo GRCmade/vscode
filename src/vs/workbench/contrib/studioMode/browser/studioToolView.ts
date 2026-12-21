@@ -8,6 +8,7 @@ import { Dimension } from '../../../../base/browser/dom.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { ThemeIcon } from '../../../../base/common/themables.js';
+import { getNLSLanguage } from '../../../../nls.js';
 import { IEditorOptions } from '../../../../platform/editor/common/editor.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -15,6 +16,8 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { ITelemetryService } from '../../../../platform/telemetry/common/telemetry.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
+import { StudioLoading } from '../../../browser/studioLoading.js';
+import { button, element } from '../../../browser/studioUiElements.js';
 import { EditorPaneDescriptor, IEditorPaneRegistry } from '../../../browser/editor.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
 import { studioModeState, studioSteamToolDefinitions } from '../../../browser/parts/studioMode.js';
@@ -54,6 +57,7 @@ class StudioToolViewEditor extends EditorPane {
 	private size = Dimension.None;
 	private retained: { view: ViewPane; parent: Node; next: ChildNode | null; header: boolean } | undefined;
 	private revision = 0;
+	private feedback?: HTMLElement;
 
 	constructor(group: IEditorGroup,
 		@ITelemetryService telemetry: ITelemetryService,
@@ -74,10 +78,25 @@ class StudioToolViewEditor extends EditorPane {
 
 	private async attachView(input: StudioToolViewInput, token: CancellationToken = CancellationToken.None): Promise<void> {
 		const revision = ++this.revision;
-		const view = await this.views.openView<ViewPane>(input.viewId, false);
-		if (!view || token.isCancellationRequested || revision !== this.revision || this.input !== input || !this.isVisible() || !this.viewHost) { return; }
-		const parent = view.element.parentNode;
-		if (!parent) { return; }
+		if (!this.viewHost || this.input !== input || !this.isVisible() || token.isCancellationRequested) { return; }
+		const zh = getNLSLanguage()?.startsWith('zh');
+		this.feedback?.remove();
+		const feedback = this.feedback = element('div', 'studio-tool-feedback');
+		feedback.append(new StudioLoading().update(input.getName(), zh ? '正在打开工具…' : 'Opening tool…', input.getIcon().id));
+		this.viewHost.appendChild(feedback);
+		let view: ViewPane | null;
+		try { view = await this.views.openView<ViewPane>(input.viewId, false); }
+		catch { view = null; }
+		if (revision !== this.revision) { return; }
+		if (token.isCancellationRequested || this.input !== input || !this.isVisible()) { feedback.remove(); return; }
+		const parent = view?.element.parentNode;
+		if (!view || !parent) {
+			feedback.replaceChildren(element('p', '', zh ? '无法打开工具。' : 'Could not open tool.'),
+				button(zh ? '重试' : 'Retry', 'refresh', () => void this.attachView(input)));
+			return;
+		}
+		feedback.remove();
+		this.feedback = undefined;
 		this.retained = { view, parent, next: view.element.nextSibling, header: view.headerVisible };
 		view.headerVisible = false;
 		this.viewHost.appendChild(view.element);
@@ -87,6 +106,8 @@ class StudioToolViewEditor extends EditorPane {
 
 	private releaseView(): void {
 		++this.revision;
+		this.feedback?.remove();
+		this.feedback = undefined;
 		const retained = this.retained;
 		this.retained = undefined;
 		if (!retained) { return; }

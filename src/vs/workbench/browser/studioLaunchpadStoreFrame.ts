@@ -11,6 +11,7 @@ import { Emitter } from '../../base/common/event.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
 import { IOverlayWebview, IWebviewService } from '../contrib/webview/browser/webview.js';
 import { IWebviewViewService } from '../contrib/webviewView/browser/webviewViewService.js';
+import { setOverlayLoading, StudioLoading } from './studioLoading.js';
 import { button, element, LaunchpadLabel } from './studioLaunchpadPicker.js';
 
 const viewType = 'studio.launchpadStore';
@@ -27,7 +28,6 @@ export class StudioLaunchpadStoreFrame extends Disposable {
 
 	constructor(private readonly t: LaunchpadLabel, private readonly openExternal: () => void, private readonly webviews: IWebviewService, private readonly webviewViews: IWebviewViewService) {
 		super();
-		this.status.setAttribute('role', 'status');
 		this.anchor.tabIndex = -1;
 		this.element.append(this.status, this.anchor);
 	}
@@ -51,7 +51,8 @@ export class StudioLaunchpadStoreFrame extends Disposable {
 		const title = t('SteamHarness Store', 'SteamHarness 商店');
 		const focused = this.status.contains(this.status.ownerDocument.activeElement);
 		this.status.hidden = false;
-		this.status.textContent = t('Loading Store…', '正在加载商店…');
+		this.status.removeAttribute('role');
+		this.status.replaceChildren(new StudioLoading().update(title, t('Loading Store…', '正在加载商店…'), 'extensions'));
 		const lifetime = new DisposableStore();
 		const source = new CancellationTokenSource();
 		const fail = () => {
@@ -62,6 +63,7 @@ export class StudioLaunchpadStoreFrame extends Disposable {
 			this.anchor.tabIndex = -1;
 			this.status.hidden = false;
 			const retry = button(t('Retry', '重试'), 'refresh', () => void this.load(), 'lp-outline');
+			this.status.setAttribute('role', 'alert');
 			this.status.replaceChildren(element('span', '', t('Store is temporarily unavailable.', '商店暂时无法加载。')), retry,
 				button(t('Open Store in Browser', '在浏览器打开商店'), 'link-external', this.openExternal, 'lp-outline'));
 			if (focused && this.visible) { retry.focus(); }
@@ -75,16 +77,14 @@ export class StudioLaunchpadStoreFrame extends Disposable {
 			webview.claim(this, mainWindow, undefined);
 			// Do not cover the loading/retry controls with a blank frame or focus its contents before it responds.
 			const container = webview.container;
-			container.style.opacity = '0';
-			container.inert = true;
+			setOverlayLoading(container, true);
 			const deadline = lifetime.add(new RunOnceScheduler(fail, 15_000));
 			lifetime.add(webview.onMessage(({ message }) => {
 				if (message?.type !== 'store-ready' || state.ready) { return; }
 				state.ready = true;
 				deadline.cancel();
 				this.status.hidden = true;
-				container.style.opacity = '';
-				container.inert = false;
+				setOverlayLoading(container, false);
 				this.anchor.tabIndex = 0;
 			}));
 			lifetime.add(webview.onFatalError(fail));

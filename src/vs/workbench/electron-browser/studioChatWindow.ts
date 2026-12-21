@@ -10,11 +10,13 @@ import { DeferredPromise, RunOnceScheduler } from '../../base/common/async.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../base/common/lifecycle.js';
 import { isMacintosh } from '../../base/common/platform.js';
 import { URI } from '../../base/common/uri.js';
+import { getNLSLanguage } from '../../nls.js';
 import { isIMenuItem, MenuId, MenuRegistry } from '../../platform/actions/common/actions.js';
 import { IContextMenuService } from '../../platform/contextview/browser/contextView.js';
 import { INativeHostService } from '../../platform/native/common/native.js';
 import { IOpenerService } from '../../platform/opener/common/opener.js';
 import { COMPACT_AUXILIARY_TITLEBAR_HEIGHT, IRectangle } from '../../platform/window/common/window.js';
+import { StudioLoading, setOverlayLoading } from '../browser/studioLoading.js';
 import { IWebviewElement, IWebviewService } from '../contrib/webview/browser/webview.js';
 import { IAuxiliaryWindow, IAuxiliaryWindowService } from '../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import { chatTitlebarDragRegions } from './studioChatTitlebarDrag.js';
@@ -65,6 +67,10 @@ export class StudioChatWindow extends Disposable {
 			window.window.document.title = view.title;
 			// Auxiliary windows adopt workbench elements from the main document.
 			const host = window.container.appendChild($('.studio-chat-window'));
+			const loading = new StudioLoading().update(view.title, getNLSLanguage()?.startsWith('zh') ? '正在打开 IM…' : 'Opening IM…', 'comment-discussion');
+			const content = host.appendChild($('.studio-chat-content'));
+			setOverlayLoading(content, true);
+			host.append(loading);
 			const webview = life.add(this.webviews.createWebviewElement({ title: view.title, options: { preserveNativeMenuShortcuts: true, nativeClipboard: true }, extension: undefined,
 				contentOptions: { allowScripts: true, localResourceRoots: [], portMapping: [{ webviewPort: app.port, extensionHostPort: app.port }] } }));
 			const chat = { window, webview, ready: ready.p, dispose: () => life.dispose() };
@@ -76,7 +82,7 @@ export class StudioChatWindow extends Disposable {
 			const titlebar = titlebarOverlay ? this.installTitlebar(window.window, host, webview, life) : undefined;
 			life.add(webview.onMessage(({ message }) => {
 				if (!isCurrent()) { return; }
-				if (message?.type === 'studio-launchpad-ready') { deadline.cancel(); void ready.complete(true); }
+				if (message?.type === 'studio-launchpad-ready') { deadline.cancel(); loading.remove(); setOverlayLoading(content, false); void ready.complete(true); }
 				else if (message?.type === 'studio-launchpad-titlebar-request') { titlebar?.sync(); }
 				else if (message?.type === 'studio-launchpad-titlebar-controls') { titlebar?.update(message); }
 				else if (message?.type === 'studio-launchpad-close') { close(); }
@@ -115,7 +121,7 @@ export class StudioChatWindow extends Disposable {
 					}
 				}
 			}));
-			webview.mountTo(host, window.window); deadline.schedule(); webview.setHtml(view.html); return chat;
+			webview.mountTo(content, window.window); deadline.schedule(); webview.setHtml(view.html); return chat;
 		} catch (e) {
 			if (this.chats.get(view.id)?.window === window) { this.chats.deleteAndLeak(view.id); }
 			life.dispose(); window.dispose(); throw e;

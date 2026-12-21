@@ -3,11 +3,13 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { setActionLoading, StudioLoading } from './studioLoading.js';
 import { LaunchpadTransfers, type ControlTransfer } from './studioLaunchpadTransfers.js';
 import { addDisposableListener } from '../../base/browser/dom.js';
 import type { IDelayedHoverOptions } from '../../base/browser/ui/hover/hover.js';
 import { HoverPosition } from '../../base/browser/ui/hover/hoverWidget.js';
 import { IAction, Separator, toAction } from '../../base/common/actions.js';
+import { RunOnceScheduler } from '../../base/common/async.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../base/common/lifecycle.js';
 import { createStudioBotDialog, type StudioBotDialogOutlet } from './studioBotDialog.js';
 import { IContextMenuService } from '../../platform/contextview/browser/contextView.js';
@@ -113,6 +115,14 @@ export class LaunchpadLibrary extends Disposable {
 	private selected?: string;
 	private selectedGroup?: LibraryGroupSelection;
 	private pendingSelection?: string;
+	private readonly opening = new StudioLoading();
+	private readonly openingDeadline = this._register(new RunOnceScheduler(() => {
+		if (!this.pendingSelection || !this.content.contains(this.opening.element)) { return; }
+		this.show();
+		const notice = element('p', 'lp-message', this.t('Could not find this project in the library.', '未能在仓库中找到这个项目。'));
+		notice.setAttribute('role', 'alert');
+		this.content.prepend(notice);
+	}, 60_000));
 	private homeScroll = 0;
 	private linkedProjects = new Set<string>();
 	private activeProjects = new Set<string>();
@@ -323,9 +333,18 @@ export class LaunchpadLibrary extends Disposable {
 
 	show(uri?: string): void {
 		// Imported folders arrive with the debounced native history snapshot, not the picker result.
-		this.pendingSelection = uri && !this.projects.has(uri) ? uri : undefined;
-		if (this.pendingSelection || (uri === this.selected && (!!uri || !this.selectedGroup))) { return; }
-		if (!this.selected && !this.selectedGroup) { this.homeScroll = this.shelf.scrollTop; }
+		if (uri && !this.projects.has(uri)) {
+			if (!this.selected && !this.selectedGroup && !this.pendingSelection) { this.homeScroll = this.shelf.scrollTop; }
+			this.pendingSelection = uri;
+			this.openingDeadline.schedule();
+			this.selected = this.selectedGroup = undefined;
+			this.shelf.scrollTop = 0;
+			this.render();
+			return;
+		}
+		if (!this.pendingSelection && uri === this.selected && (!!uri || !this.selectedGroup)) { return; }
+		if (!this.selected && !this.selectedGroup && !this.pendingSelection) { this.homeScroll = this.shelf.scrollTop; }
+		this.pendingSelection = undefined;
 		const project = uri ? this.projects.get(uri) : undefined;
 		if (project) {
 			this.indexExpansion.set(project.builtin ? 'builtin' : 'projects', true);
@@ -767,6 +786,7 @@ export class LaunchpadLibrary extends Disposable {
 	}
 
 	private render(activityOnly = false): void {
+		if (!this.pendingSelection) { this.openingDeadline.cancel(); }
 		const t = this.t, query = this.search.value.trim().toLocaleLowerCase();
 		for (const b of this.filters.querySelectorAll('button')) {
 			b.setAttribute('aria-pressed', String(b.dataset.id === this.filter));
@@ -810,7 +830,7 @@ export class LaunchpadLibrary extends Disposable {
 		const heading = (title: string, count?: number) => { const h = element('header', 'lp-shelf-head'); h.append(element('h2', '', title)); if (count !== undefined) { h.append(element('small', '', String(count))); } return h; };
 		this.renderIndex(groups, rows, builtins, group);
 		this.toolbar.hidden = false;
-		this.toolbar.classList.toggle('lp-detail-nav', !!selected);
+		this.toolbar.classList.toggle('lp-detail-nav', !!selected || !!this.pendingSelection);
 		const restoreFocus = () => {
 			if (!focus) { return; }
 			const target = Array.from(this.element.querySelectorAll<HTMLElement>('[data-key]')).find(b => b.dataset.key === focus);
@@ -840,9 +860,9 @@ export class LaunchpadLibrary extends Disposable {
 				this.runtimeDependencies = undefined;
 				const open = button(t('Open project', '打开项目'), 'open-in-window', async () => {
 					if (open.disabled) { return; }
-					open.disabled = true; open.setAttribute('aria-busy', 'true');
+					open.disabled = true; setActionLoading(open, true);
 					try { await this.actions.openPreview?.(selected, scopeKey); }
-					finally { open.disabled = false; open.removeAttribute('aria-busy'); }
+					finally { open.disabled = false; setActionLoading(open, false); }
 				}, 'studio-project-action lp-primary');
 				open.dataset.key = 'open:' + selected.uri;
 				showDetails(projectDetails(selected, t, { actions: [open] }));
@@ -963,6 +983,12 @@ export class LaunchpadLibrary extends Disposable {
 		this.runtimeDependencies = undefined;
 		this.detailActionStates.clear();
 		this.updateDetailActions = undefined;
+		if (this.pendingSelection) {
+			if (!this.content.contains(this.opening.element)) {
+				this.content.replaceChildren(this.opening.update(t('Project library', '项目仓库'), t('Opening project…', '正在打开项目…'), 'library'));
+			}
+			return;
+		}
 		this.content.replaceChildren();
 		const showBuiltins = builtins.length > 0;
 		if (!group && !rows.length && !showBuiltins) {

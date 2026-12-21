@@ -82,6 +82,9 @@
 .studio-folder .sf-columns [aria-sort=none] .codicon { display: none; }
 .studio-folder .sf-columns [aria-sort=descending] .codicon { transform: rotate(180deg); }
 .studio-folder .sf-columns .sf-size { justify-content: flex-end; }
+.studio-folder .sf-body { flex: 1; min-height: 0; display: flex; position: relative; }
+.studio-folder .sf-body > .studio-loading { position: absolute; inset: 0; margin-inline: auto; overflow: hidden; }
+.studio-folder .sf-viewport[inert] { visibility: hidden; }
 .studio-folder .sf-viewport { flex: 1; position: relative; min-height: 0; overflow: hidden auto; margin: 0 10px; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: transparent transparent; }
 .studio-folder .sf-viewport:hover { scrollbar-color: var(--vscode-scrollbarSlider-background) transparent; }
 .monaco-workbench .studio-folder .sf-viewport:focus { outline: none; }

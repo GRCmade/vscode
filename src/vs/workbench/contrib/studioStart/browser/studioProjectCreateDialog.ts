@@ -14,6 +14,7 @@ import { IKeybindingService } from '../../../../platform/keybinding/common/keybi
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions } from '../../../browser/parts/dialogs/dialog.js';
+import { loadingStatus, setActionLoading } from '../../../browser/studioLoading.js';
 import { studioProjectCardIcon } from '../../../common/studioProjectIcons.js';
 import { IHostService } from '../../../services/host/browser/host.js';
 import './media/studioProjectCreateDialog.css';
@@ -113,6 +114,7 @@ export class StudioProjectCreateDialog extends Disposable {
 			if (this.browsing) { return; }
 			this.browsing = true;
 			browse.disabled = true;
+			setActionLoading(browse, true);
 			try {
 				const selected = await this.commands.executeCommand<string | undefined>('studio.internalChooseProjectParent', this.parent.value);
 				if (!this.closed && selected) { this.parent.value = selected; this.validate(); }
@@ -121,6 +123,7 @@ export class StudioProjectCreateDialog extends Disposable {
 			} finally {
 				this.browsing = false;
 				browse.disabled = false;
+				setActionLoading(browse, false);
 				if (!this.closed) { this.parent.focus(); }
 			}
 		}));
@@ -168,6 +171,7 @@ export class StudioProjectCreateDialog extends Disposable {
 		this.error.textContent = !input.name ? this.text('requiredName') : !input.parentDirectory ? this.text('requiredParent') : '';
 		if (!input.name || !input.parentDirectory || !input.templateId) { return; }
 		this.timer = setTimeout(async () => {
+			this.error.replaceChildren(loadingStatus(this.text('validating')));
 			let error: string | undefined;
 			try { error = (await this.commands.executeCommand<{ error?: string }>('studio.internalValidateProjectCreation', input))?.error; }
 			catch (reason) { error = String(reason); }

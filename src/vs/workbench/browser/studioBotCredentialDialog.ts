@@ -9,6 +9,7 @@ import { defaultMenuStyles } from '../../platform/theme/browser/defaultStyles.js
 import { addDisposableListener, getWindow } from '../../base/browser/dom.js';
 import { DisposableStore, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
 import type { WebBotCredentialCapture, WebBotCredentialKind } from '../common/studioBotCredentialShape.js';
+import { loadingStatus } from './studioLoading.js';
 import { createStudioBotDialog, type StudioBotDialogOutlet } from './studioBotDialog.js';
 import { button, element, icon, type StudioLabel } from './studioUiElements.js';
 import './media/studioWebBotCredentials.css';
@@ -64,7 +65,7 @@ export function showStudioCredentialDialog(options: {
 		if (busy || store.isDisposed) { return; }
 		busy = true;
 		panel.setAttribute('inert', '');
-		status.textContent = action.action === 'list' ? t('Loading credentials…', '正在加载凭据…') : '';
+		status.replaceChildren(loadingStatus(action.action === 'list' ? t('Loading credentials…', '正在加载凭据…') : t('Updating credentials…', '正在更新凭据…')));
 		let result: CredentialManagerResult | undefined;
 		try {
 			result = await options.apply(action);
@@ -151,13 +152,14 @@ export function showStudioCredentialDialog(options: {
 		if (busy || store.isDisposed) { return; }
 		if (!options.prepare) { next(row); return; }
 		busy = true; panel.setAttribute('inert', '');
+		status.replaceChildren(loadingStatus(t('Checking credential…', '正在检查凭据…')));
 		let ready = false;
 		try {
 			ready = await options.prepare(row);
 			if (!ready && !store.isDisposed) { status.textContent = t('Credential unavailable. Refresh the list.', '凭据不可用，请刷新列表。'); }
 		} catch { if (!store.isDisposed) { status.textContent = t('Credential storage is unavailable.', '凭据存储不可用。'); } }
 		finally { busy = false; panel.removeAttribute('inert'); }
-		if (ready && !store.isDisposed) { next(row); }
+		if (ready && !store.isDisposed) { status.textContent = ''; next(row); }
 	};
 	const cancel = () => { if (busy) { return; } if (capture) { close(); } else { status.textContent = ''; list(true); } };
 	const confirmRemove = (row: CredentialManagerSlot) => {

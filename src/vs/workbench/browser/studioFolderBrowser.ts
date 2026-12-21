@@ -24,6 +24,7 @@ import { INotificationService } from '../../platform/notification/common/notific
 import { IOpenerService } from '../../platform/opener/common/opener.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../platform/storage/common/storage.js';
 import { IThemeService } from '../../platform/theme/common/themeService.js';
+import { loadingStatus, StudioLoading } from './studioLoading.js';
 import { button, element, icon } from './studioUiElements.js';
 import { IEditorService } from '../services/editor/common/editorService.js';
 import { columns, FolderItem, FolderPosition, FolderPreferences, insideFolder, readFolder, SortColumn, visibleItems } from './studioFolderModel.js';
@@ -46,6 +47,7 @@ export class FolderBrowser extends Disposable {
 	private readonly filter = element('input');
 	private readonly header = element('div', 'sf-columns');
 	private readonly viewport = element('div', 'sf-viewport show-file-icons');
+	private readonly transition = new StudioLoading();
 	private readonly canvas = element('div', 'sf-canvas');
 	private readonly message = element('div', 'sf-message');
 	private readonly status = element('footer');
@@ -122,7 +124,10 @@ export class FolderBrowser extends Disposable {
 		this.viewport.append(this.canvas, this.message);
 		this.status.setAttribute('role', 'status');
 		if (!options.openFile) { this.surface.append(title); }
-		this.surface.append(toolbar, this.header, this.viewport, this.status);
+		const body = element('div', 'sf-body');
+		this.transition.element.hidden = true;
+		body.append(this.viewport, this.transition.element);
+		this.surface.append(toolbar, this.header, body, this.status);
 		parent.append(this.surface);
 		this._register(toDisposable(() => { ++this.revision; this.save(); this.surface.remove(); }));
 		this._register(storage.onWillSaveState(() => this.save()));
@@ -190,7 +195,13 @@ export class FolderBrowser extends Disposable {
 		this.refresh.cancel();
 		this.navigating = true;
 		this.viewport.setAttribute('aria-busy', 'true');
-		if (!this.items.length) { this.message.textContent = this.labels.loading; }
+		const refreshing = action === 'refresh' && this.items.length > 0;
+		if (!refreshing) {
+			this.transition.update(next.path.split('/').pop() || this.root.name, this.labels.loading, 'folder-opened');
+		}
+		this.transition.element.hidden = refreshing;
+		this.viewport.inert = !refreshing;
+		this.status.replaceChildren(...(refreshing ? [loadingStatus(this.labels.loading)] : []));
 		try {
 			const directory = next.path ? joinPath(this.root.uri, next.path) : this.root.uri;
 			if (!await insideFolder(this.files, this.root.uri, directory)) { throw new Error(this.labels.outsideFolder); }
@@ -220,7 +231,6 @@ export class FolderBrowser extends Disposable {
 			this.watch(directory);
 			this.update(next.scroll);
 			if (action === 'open' && next.selected) { this.revealSelection(); }
-			if (action !== 'refresh' && action !== 'restore' && !this.surface.closest('[inert]')) { this.focus(); }
 		} catch (error) {
 			if (revision !== this.revision) { return; }
 			if (action === 'restore' && next.path) { return this.navigate(initialPosition(), 'restore'); }
@@ -232,7 +242,13 @@ export class FolderBrowser extends Disposable {
 			this.error = `${this.labels.readError} ${error instanceof Error ? error.message : String(error)}`;
 			this.update(this.viewport.scrollTop);
 		} finally {
-			if (revision === this.revision) { this.navigating = false; this.viewport.setAttribute('aria-busy', 'false'); }
+			if (revision === this.revision) {
+				this.navigating = false;
+				this.viewport.setAttribute('aria-busy', 'false');
+				this.viewport.inert = false;
+				this.transition.element.hidden = true;
+				if (action !== 'refresh' && action !== 'restore' && !this.surface.closest('[inert]')) { this.focus(); }
+			}
 		}
 	}
 

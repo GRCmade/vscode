@@ -29,13 +29,14 @@ import { LaunchpadLibrary } from './studioLaunchpadLibrary.js';
 import { compareLibraryRows, displayVersion, libraryGroups, libraryVariants, type LibraryGroup, type LibraryVariant } from './studioLaunchpadVariants.js';
 import { projectPurpose } from './studioProjectDetailsView.js';
 import { button, element, icon, LaunchpadLabel, LaunchpadPicker, type LaunchpadSearch, type LaunchpadSearchOption, type HistoryHit } from './studioLaunchpadPicker.js';
-import { projectAvatarSource } from './studioProjectDetails.js';
+import { onDidChangeStoreUpgrade, projectAvatarSource, storeInstallation } from './studioProjectDetails.js';
 import type { LaunchpadState } from './studioLaunchpadView.js';
 
 import { readWorkbenchSnapshot, writeWorkbenchSnapshot, type PreviewEntry, type WorkbenchLocation } from './studioWorkbenchSnapshot.js';
 
 interface Selection {
 	kind: EntryKind; key: string; uri: string; id?: string; visit: number; shortcut?: boolean;
+	waitingForInstall?: boolean;
 	clickedCopy?: { uri: string; id: string };
 	revealRecord?: boolean;
 	saved?: boolean; standby?: boolean; pending?: BotChatRequest; pinPending?: boolean;
@@ -183,6 +184,19 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		super();
 		this.addLabel = t('Add to Workbench', '加入工作台');
 		this._register(CommandsRegistry.registerCommand('studio.internalRefreshArchivedChats', () => this.refreshActivity()));
+		this._register(onDidChangeStoreUpgrade(uri => {
+			const target = this.selected;
+			if (!target || target.kind === 'folder' || target.uri !== uri) { return; }
+			if (this.showInstallation(target)) { return; }
+			if (target.waitingForInstall) {
+				// A read while the project directory was being swapped may be incomplete.
+				const source = this.sources.get(target.kind)!;
+				source.invalidate();
+				if (!this.contentVisible) { return; }
+				this.refresh(source);
+				if (!source.refreshing) { this.reconcile(); }
+			}
+		}));
 		const rail = this.rail;
 		const tools = element('div', 'lp-rail-heading lp-chat-actions');
 		this.currentName.hidden = true;
@@ -295,7 +309,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		if (wasActive && !this.contentVisible) {
 			this.cancelReveal(); this.navigation++; this.pending = undefined; this.fallback.cancel();
 		}
-		if (this.selected && wasActive !== this.contentVisible) { this.frames.get(this.selected)?.setVisible(this.contentVisible); }
+		if (this.selected && !this.selected.waitingForInstall && wasActive !== this.contentVisible) { this.frames.get(this.selected)?.setVisible(this.contentVisible); }
 		if (!wasActive && this.contentVisible && !this.selected) { this.load.schedule(); }
 		if (!this.visible) {
 			if (before) {
@@ -459,12 +473,16 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private refresh(source: WorkbenchCatalogue): void {
 		if (!this.visible || this._store.isDisposed) { return; }
 		const navigation = this.navigation;
+		const protectedIds = [...this.frames.keys()].flatMap(target => target.kind === source.kind && !target.standby && target.id ? [target.id] : []);
+		// The selected conversation is still open for archive purposes between runtimes.
+		const waiting = this.selected;
+		if (waiting?.waitingForInstall && waiting.kind === source.kind && waiting.id && !this.frames.has(waiting)) { protectedIds.push(waiting.id); }
 		void source.refresh(this.commands, changed => {
 			if (!this.visible || this._store.isDisposed || this.sources.get(source.kind) !== source) { return; }
 			if (!source.failed) { this.trimFrames(navigation); }
 			if (changed) { this.commandCenter.update(); }
-			if (changed || this.pending?.kind === source.kind) { this.reconcile(); }
-		}, [...this.frames.keys()].flatMap(target => target.kind === source.kind && !target.standby && target.id ? [target.id] : []));
+			if (changed || this.pending?.kind === source.kind || (this.selected?.waitingForInstall && this.selected.kind === source.kind)) { this.reconcile(source); }
+		}, protectedIds);
 	}
 
 	private get selectionKey(): string { return 'studio.launchpad.selection:' + JSON.stringify(this.owner); }
@@ -588,14 +606,26 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		updateSelection();
 	}
 
-	private showProjectTransition(uri: string, kind: EntryKind, entryId?: string): void {
-		const project = this.projects.get(uri);
-		if (!project) { this.showTransition(kind, basename(URI.parse(uri))); return; }
-		const avatar = project.entries?.find(e => e.type === kind && e.entryId === entryId)?.avatarUrl ?? project.avatarUrl;
-		this.showTransition(kind, this.entryName(project, kind, entryId), avatar);
+	private showInstallation(target: Selection): boolean {
+		const installation = storeInstallation(target.uri);
+		if (!installation) { return false; }
+		target.waitingForInstall = true;
+		target.pending = undefined;
+		this.frames.get(target)?.setVisible(false);
+		const version = installation.version;
+		const message = version ? this.t(`Installing update v${version}…`, `正在安装更新 v${version}…`) : this.t('Installing update…', '正在安装更新…');
+		this.showProjectTransition(target.uri, target.kind, this.groups.find(group => group.key === target.key)?.entryId, message);
+		return true;
 	}
 
-	private showTransition(kind?: EntryKind, name?: string, avatarUrl?: string): void {
+	private showProjectTransition(uri: string, kind: EntryKind, entryId?: string, message?: string): void {
+		const project = this.projects.get(uri);
+		if (!project) { this.showTransition(kind, basename(URI.parse(uri)), undefined, message); return; }
+		const avatar = project.entries?.find(e => e.type === kind && e.entryId === entryId)?.avatarUrl ?? project.avatarUrl;
+		this.showTransition(kind, this.entryName(project, kind, entryId), avatar, message);
+	}
+
+	private showTransition(kind?: EntryKind, name?: string, avatarUrl?: string, message?: string): void {
 		const t = this.t;
 		const title = name || 'SteamHarness Studio';
 		const status = kind === 'bot' ? t('Opening conversation…', '正在打开对话…')
@@ -604,7 +634,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			: kind === 'folder' ? t('Opening folder…', '正在打开文件夹…')
 			: name ? t('Opening project…', '正在打开项目…') : t('Restoring workbench…', '正在恢复工作台…');
 		const source = kind ? projectAvatarSource(avatarUrl, kind) : STEAMHARNESS_ICON_DATA_URI;
-		const transition = this.transition.update(title, status, source ?? kind ?? 'folder',
+		const transition = this.transition.update(title, message ?? status, source ?? kind ?? 'folder',
 			() => projectMark({ name: title, uri: '', path: '', kind: 'folder', avatarUrl: source, projectType: kind }));
 		if (this.placeholder.firstChild !== transition) { this.placeholder.replaceChildren(transition); }
 		this.placeholder.hidden = false;
@@ -623,7 +653,39 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		return true;
 	}
 
-	private reconcile(): void {
+	/** A replacement can temporarily remove an entry. Never fall back to another copy or the latest chat. */
+	private resumeInstallation(target: Selection, refreshed?: WorkbenchCatalogue): void {
+		const source = this.sources.get(target.kind)!;
+		if (!this.contentVisible || storeInstallation(target.uri) || !source.loaded || (source.refreshing && refreshed !== source)) { return; }
+		const group = source.groups.find(g => g.key === target.key && g.uris.includes(target.uri));
+		if (!group || group.unavailable || !this.projects.has(target.uri) || source.failed) {
+			if ((!this.incomplete || source.failed) && target.kind !== 'folder') {
+				this.showRetry(workbenchLabels(target.kind, this.t).failed, () => {
+					this.refresh(source);
+					if (source.refreshing) { this.showProjectTransition(target.uri, target.kind, group?.entryId); }
+				});
+			}
+			return;
+		}
+		target.waitingForInstall = false;
+		this.showProjectTransition(target.uri, target.kind, group.entryId);
+		const frame = this.frames.get(target);
+		if (frame) {
+			// The installer can stop before closing the runtime (e.g. unsaved files).
+			frame.setVisible(true);
+			this.placeholder.hidden = frame.connected;
+		} else {
+			if (target.kind === 'workflow' && target.id) { target.pending = { action: 'open', id: target.id }; }
+			this.mount(target, group);
+		}
+		this.render();
+	}
+
+	private reconcile(refreshed?: WorkbenchCatalogue): void {
+		if (this.selected?.waitingForInstall && !this.intent && !this.pending) {
+			this.resumeInstallation(this.selected, refreshed);
+			return;
+		}
 		const groups = this.groups;
 		// Opening a verified entry and replacing the sidebar have different readiness requirements.
 		// A folder, for instance, is ready before the Bot and Workflow providers have replied.
@@ -1539,7 +1601,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const candidates = this.copies().filter(copy => {
 			const { group, hostUri } = copy;
 			const key = JSON.stringify([group.key, hostUri]);
-			return !(group.kind === 'bot' && group.archivedCount && !group.sessions.length) && !this.failedStandby.has(key) && !group.unavailable && !this.sources.get(group.kind)?.failed && !this.cached(group, hostUri)
+			return !storeInstallation(hostUri) && !(group.kind === 'bot' && group.archivedCount && !group.sessions.length) && !this.failedStandby.has(key) && !group.unavailable && !this.sources.get(group.kind)?.failed && !this.cached(group, hostUri)
 				&& (hint ? group.key === hint.key && hostUri === hint.uri : !this.attempted.has(key));
 		});
 		const priority = (copy: EntryCopy) => Math.max(copy.pinnedAt ?? 0, copy.lastOpened ?? 0, latestChat([copy.group], copy.hostUri)?.chat.updatedAt ?? 0);
@@ -1575,6 +1637,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	}
 
 	private park(target: Selection): void {
+		target.waitingForInstall = false;
 		const frame = this.frames.get(target);
 		if (!frame) { return; }
 		const visit = target.visit;
@@ -1661,6 +1724,10 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		target.visit = visit; target.saved = false;
 		if (shortcut || target.clickedCopy) { this.render(); } else { this.revealSelection(); }
 		if (group.kind === 'folder') { void this.offerFolderBot(target); }
+		if (group.kind !== 'folder' && this.showInstallation(target)) {
+			if (chat) { target.id = chat.id; }
+			return;
+		}
 		if (frame?.connected) {
 			frame.setVisible(true);
 			this.placeholder.hidden = true;
@@ -1699,6 +1766,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.frames.set(target, new BotChatFrame(group.kind, this.actions, this.body, this.entryName(project, group.kind, group.entryId), {
 			owner: this.owner, uri, projectId: group.projectId, entryId: group.entryId, conversationId: group.kind === 'bot' ? target.id : undefined,
 		}, id => {
+			if (target.waitingForInstall) { return; }
 			const changed = target.id !== id;
 			const firstRecord = !target.id && !!id;
 			target.id = id;
@@ -1724,6 +1792,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 
 	private failed(target: Selection, reason: string): void {
 		this.frames.deleteAndDispose(target);
+		if (target.waitingForInstall || storeInstallation(target.uri)) { return; }
 		if (target.standby && this.visible && !this._store.isDisposed) {
 			this.failedStandby.add(JSON.stringify([target.key, target.uri]));
 			this.prepare.schedule();

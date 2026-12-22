@@ -62,6 +62,14 @@ type StoreUpgradePhase = 'downloading' | 'ready' | 'confirming' | 'installing';
 interface StoreUpgradeStatus { phase: StoreUpgradePhase; version?: string }
 const storeUpgradeStates = new Map<string, StoreUpgradeStatus>();
 const storeUpgradeChanged = new Emitter<string>();
+export const onDidChangeStoreUpgrade = storeUpgradeChanged.event;
+
+/** Only the confirmed replacement retires the old project runtime. */
+export function storeInstallation(uri: string): StoreUpgradeStatus | undefined {
+	const status = storeUpgradeStates.get(uri);
+	return status?.phase === 'installing' ? status : undefined;
+}
+
 CommandsRegistry.registerCommand('studio.internalStoreProjectUpgradeChanged', (_accessor, uri: string, status: StoreUpgradeStatus | null) => {
 	if (typeof uri !== 'string' || !uri.startsWith('file:')) { return; }
 	if (status === null) { storeUpgradeStates.delete(uri); }

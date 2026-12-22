@@ -204,7 +204,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.folderBot.ariaLabel = label;
 		this.folderBot.hidden = true;
 		const importToWorkbench = () => importProjects(() => this.showAdd());
-		this.home = new WorkbenchHome(t, importToWorkbench, origin => this.showAdd(origin));
+		this.home = this._register(new WorkbenchHome(t, importToWorkbench, origin => this.showAdd(origin), commands));
 		this.homeButton = button(t('Workbench', '工作台'), 'layout', () => this.showHome(), 'lp-workbench-tab');
 		this.homeButton.id = 'lp-tab-workbench';
 		this.homeButton.setAttribute('aria-controls', 'lp-page-workbench');
@@ -290,6 +290,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.visible = visible && !suspended;
 		const wasActive = this.contentVisible;
 		this.contentVisible = active && this.visible;
+		this.home.setStoreUpdatesEnabled(this.contentVisible && state.platform);
 		this.updateHomeButton();
 		if (wasActive && !this.contentVisible) {
 			this.cancelReveal(); this.navigation++; this.pending = undefined; this.fallback.cancel();

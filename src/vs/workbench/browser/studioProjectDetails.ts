@@ -70,15 +70,15 @@ CommandsRegistry.registerCommand('studio.internalStoreProjectUpgradeChanged', (_
 	storeUpgradeChanged.fire(uri);
 });
 
-/** A keyboard-accessible Store upgrade action shared by both detail views. */
+/** A keyboard-accessible Store upgrade action shared by the workbench and both detail views. */
 export function storeUpgradeControl(t: StudioLabel, uri: string, install: (ready: boolean) => Promise<unknown>) {
 	const action = $('span.studio-project-store-upgrade', { hidden: true });
 	const versionLabel = $('span.studio-project-store-upgrade-version');
 	const statusLabel = $('span.studio-project-store-upgrade-status', { role: 'status' });
-	const glyph = $('span.codicon.codicon-arrow-up', { 'aria-hidden': 'true' });
+	const glyph = $('span.codicon.codicon-cloud-download', { 'aria-hidden': 'true' });
 	const buttonLabel = $('span');
-	const trigger = $('span.studio-project-store-upgrade-icon', { role: 'button', tabindex: 0 }, glyph, buttonLabel);
-	action.append(versionLabel, trigger, statusLabel);
+	const trigger = $('span.studio-project-store-upgrade-icon', { role: 'button', tabindex: 0 }, glyph, buttonLabel, versionLabel);
+	action.append(trigger, statusLabel);
 	trigger.dataset.key = 'store-upgrade:' + uri;
 	let version: string | undefined;
 	let starting = false;
@@ -90,7 +90,7 @@ export function storeUpgradeControl(t: StudioLabel, uri: string, install: (ready
 		const phase = confirming && status?.phase === 'ready' ? 'confirming' : status?.phase ?? (starting ? 'downloading' : undefined);
 		action.hidden = !targetVersion;
 		if (!targetVersion) { return; }
-		const label = t(`Upgrade to ${targetVersion}`, `升级到 ${targetVersion}`);
+		const label = t(`Update to ${targetVersion}`, `更新到 ${targetVersion}`);
 		const feedback = phase === 'downloading' ? t('Downloading update…', '正在下载更新…')
 			: phase === 'ready' ? t('Download complete', '下载完成')
 				: phase === 'confirming' ? t('Waiting for confirmation…', '等待安装确认…')
@@ -98,10 +98,11 @@ export function storeUpgradeControl(t: StudioLabel, uri: string, install: (ready
 		ready = phase === 'ready';
 		const busy = !!phase && !ready;
 		const name = ready ? t(`Install ${targetVersion}`, `安装 ${targetVersion}`) : feedback || label;
-		versionLabel.textContent = targetVersion;
+		const icon = busy ? 'loading' : ready ? 'package' : 'cloud-download';
+		if (!glyph.classList.contains('codicon-' + icon)) { glyph.className = 'codicon codicon-' + icon; }
+		versionLabel.textContent = busy ? '' : ' v' + targetVersion;
 		if (statusLabel.textContent !== feedback) { statusLabel.textContent = feedback; }
-		buttonLabel.textContent = ready ? t('Install', '安装') : '';
-		trigger.classList.toggle('studio-project-store-upgrade-install', ready);
+		buttonLabel.textContent = ready ? t('Install', '安装') : feedback || t('Update', '更新');
 		trigger.title = name;
 		trigger.setAttribute('aria-label', name);
 		trigger.setAttribute('aria-disabled', String(busy));

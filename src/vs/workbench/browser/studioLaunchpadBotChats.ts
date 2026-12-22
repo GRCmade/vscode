@@ -1180,10 +1180,10 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const dot = (state: string, label: string) => {
 			const mark = element('span', `lp-index-dot lp-index-dot-${state}`); mark.title = label; statuses.append(mark);
 		};
-		if (copies.some(p => p.group.sessions.some(s => s.status === 'waiting' && (!s.executingUri || s.executingUri === p.hostUri)))) {
-			dot('waiting', this.t('Waiting for input', '待处理'));
-		}
-		if (copies.some(p => p.windowId !== undefined)) { dot('open', this.t('Open', '已打开')); }
+		const live = copies.flatMap(copy => copy.group.sessions.filter(chat => active(chat) && (!chat.executingUri || chat.executingUri === copy.hostUri)));
+		if (live.some(chat => chat.status === 'waiting')) { dot('waiting', this.t('Waiting for input', '待处理')); }
+		if (live.some(chat => chat.status === 'running' || chat.status === 'background')) { dot('running', this.t('Task running', '任务正在运行')); }
+		else if (copies.some(p => p.windowId !== undefined)) { dot('open', this.t('Open', '已打开')); }
 		if (copies.some(p => p.group.kind === 'bot' && this.linked.has(p.uri))) { dot('linked', this.t('Bot linked to chat', 'Bot 已加入对话')); }
 		if (statuses.childElementCount) {
 			row.setAttribute('aria-description', Array.from(statuses.children, e => e.getAttribute('title')).join(' · ')); row.append(statuses);

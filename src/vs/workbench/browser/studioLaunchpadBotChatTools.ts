@@ -19,7 +19,7 @@ import { IEditorGroupsService, IEmbeddedEditorPart } from '../services/editor/co
 import { IEditorService } from '../services/editor/common/editorService.js';
 import { element } from './studioLaunchpadPicker.js';
 
-export type BotChatPreview = { kind: 'file'; uri: URI; view?: string; line?: number; column?: number }
+export type BotChatPreview = { kind: 'file'; uri: URI; view?: string; line?: number; column?: number; original?: URI }
 	| { kind: 'browser'; url: string } | { kind: 'panel' };
 
 /** A single, non-restoring Steam editor group owned by a live Bot copy. */
@@ -91,7 +91,9 @@ export class BotChatTools extends Disposable {
 			const { uri, line, column, view } = target;
 			if (!URI.isUri(uri) || (uri.scheme !== Schemas.file && uri.scheme !== Schemas.vscodeRemote)) { return undefined; }
 			const selection = line ? { startLineNumber: line, startColumn: column ?? 1 } : undefined;
-			if (!await editors.openEditor({ resource: uri, options: { override: view, selection, pinned: true } }, group)) { return undefined; }
+			if (target.original) {
+				if (!await editors.openEditor({ original: { resource: target.original }, modified: { resource: uri }, options: { pinned: true } }, group)) { return undefined; }
+			} else if (!await editors.openEditor({ resource: uri, options: { override: view, selection, pinned: true } }, group)) { return undefined; }
 		} else if (target.kind === 'browser') {
 			if (!/^https?:\/\//i.test(target.url)) { return undefined; }
 			if (CommandsRegistry.getCommand('workbench.action.browser.open')) {

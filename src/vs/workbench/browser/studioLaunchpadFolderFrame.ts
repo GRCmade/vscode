@@ -30,6 +30,7 @@ export class LaunchpadFolderFrame extends Disposable {
 		// The host reads file: URIs, but the Web file service needs the original vscode-remote: URI.
 		const root = { uri: URI.parse(project.uri), name: project.name };
 		this.browser = this._register(instantiation.createInstance(FolderBrowser, this.surface, root, {
+			translate: t,
 			stateKey: 'studio.launchpad.folderBrowser:' + JSON.stringify([owner, project.uri]),
 			labels: {
 				loading: t('Loading folder…', '正在加载文件夹…'), folder: t('Folder', '文件夹'), file: t('File', '文件'),
@@ -44,11 +45,11 @@ export class LaunchpadFolderFrame extends Disposable {
 				readError: t('Cannot read this folder.', '无法读取此文件夹。'),
 				outsideFolder: t('This link does not resolve inside the workspace folder.', '此链接无法解析为工作区文件夹内的路径。'),
 			},
-			openFile: async uri => {
+			openFile: async (uri, view, original) => {
 				if (this.surface.inert || this._store.isDisposed) { return; }
 				await instantiation.invokeFunction(accessor => {
 					this.tools ??= this._register(new BotChatTools(area, t('File preview', '文件预览'), generateUuid(), accessor.get(IEditorGroupsService)));
-					return this.tools.open(accessor, { kind: 'file', uri });
+					return this.tools.open(accessor, { kind: 'file', uri, view, original });
 				});
 			},
 		}));

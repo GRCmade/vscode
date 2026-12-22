@@ -99,6 +99,9 @@
 .studio-folder .sf-item[aria-selected=true] { background: var(--vscode-list-inactiveSelectionBackground); color: var(--vscode-list-inactiveSelectionForeground, var(--vscode-foreground)); }
 .studio-folder .sf-viewport:focus .sf-item[aria-selected=true] { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); outline: 1px solid var(--vscode-list-focusOutline); outline-offset: -1px; }
 .studio-folder .sf-item[aria-selected=true] .sf-name { color: inherit; }
+.studio-folder .sf-item.sf-cut .sf-name { opacity: .55; }
+.studio-folder .sf-item.sf-drop { background: var(--vscode-list-dropBackground); outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.studio-folder .sf-viewport { user-select: none; -webkit-user-select: none; }
 .studio-folder.sf-icons .sf-viewport { margin-top: 10px; }
 .studio-folder.sf-icons .sf-columns, .studio-folder.sf-icons .sf-item > span:not(.sf-name) { display: none; }
 .studio-folder.sf-icons .sf-item { display: flex; justify-content: center; align-items: flex-start; padding-top: 14px; }

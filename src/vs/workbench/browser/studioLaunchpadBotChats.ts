@@ -1220,14 +1220,21 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private indexLine(copy: EntryCopy, layout: 'root' | 'child' | 'shortcut', variant?: LibraryVariant, parent?: LaunchpadProject, location?: string): HTMLElement {
 		const line = element('div', 'lp-index-line');
 		const key = this.entryKey(copy.group, copy.hostUri);
-		const expanded = this.expandedProjects.has(key);
 		const collapsible = hasHistory(copy.group.kind) && copy.group.sessions.some(chat => !chat.pinnedAt);
-		const row = LaunchpadLibrary.indexRow(copy, this.t, layout, () => {
+		const row = LaunchpadLibrary.indexRow(copy, this.t, layout, event => {
 			if (!collapsible || copy.group.unavailable) { this.selectEntry(copy.group, copy.hostUri); return; }
-			if (expanded) { this.expandedProjects.delete(key); } else { this.expandedProjects.add(key); }
-			this.render();
+			const selection = event.detail > 0 ? row.ownerDocument.getSelection() : null;
+			if (selection && !selection.isCollapsed && row.contains(selection.anchorNode)) { return; }
+			this.tips.hide();
+			if (this.expandedProjects.has(key)) { this.expandedProjects.delete(key); } else { this.expandedProjects.add(key); }
+			updateHistory();
 		}, parent, variant, location);
-		if (collapsible) { row.setAttribute('aria-expanded', String(expanded)); }
+		if (collapsible) {
+			// Repeated clicks toggle the list. Keep ordinary drag selection available for copying.
+			row.addEventListener('mousedown', event => {
+				if (event.button === 0 && event.detail > 1) { event.preventDefault(); }
+			});
+		}
 		row.dataset.uri = copy.hostUri; row.dataset.entry = copy.group.entryId;
 		row.dataset.kind = copy.group.kind;
 		this.watchIntent(row, copy);
@@ -1238,16 +1245,26 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			if (!copy.group.sessions.some(chat => chat.id === this.selected?.id)) { row.setAttribute('aria-current', 'page'); }
 		}
 		this.status(row, [copy]);
-		const workflow = copy.group.kind === 'workflow';
-		if (hasHistory(copy.group.kind) && expanded && (collapsible || !copy.group.sessions.length || copy.group.unavailable)) {
-			const history = element('div', 'lp-chat-history'); history.setAttribute('role', 'group'); history.ariaLabel = workflow ? this.t('Runs', '运行记录') : this.t('Conversations', '对话');
-			const records = copy.group.sessions.filter(chat => !chat.pinnedAt);
-			if (copy.group.unavailable) { history.append(button(this.t('Retry', '重试'), 'refresh', () => this.refresh(this.sources.get(copy.group.kind)!))); }
-			else if (!records.length) { history.append(element('small', 'lp-chat-none', workflow ? this.t('No runs yet', '暂无运行记录') : this.t('No conversations yet', '暂无对话'))); }
-			history.append(...this.historyRows(historyKey(copy.group, copy.hostUri), records, chat => this.row(copy, chat)));
+		let history: HTMLElement | undefined;
+		const updateHistory = () => {
+			const expanded = this.expandedProjects.has(key);
+			if (collapsible) { row.setAttribute('aria-expanded', String(expanded)); }
+			if (!expanded) { history?.remove(); return; }
+			history ??= this.projectHistory(copy);
 			line.append(history);
-		}
+		};
+		if (hasHistory(copy.group.kind) && (collapsible || !copy.group.sessions.length || copy.group.unavailable)) { updateHistory(); }
 		return line;
+	}
+
+	private projectHistory(copy: EntryCopy): HTMLElement {
+		const workflow = copy.group.kind === 'workflow';
+		const history = element('div', 'lp-chat-history'); history.setAttribute('role', 'group'); history.ariaLabel = workflow ? this.t('Runs', '运行记录') : this.t('Conversations', '对话');
+		const records = copy.group.sessions.filter(chat => !chat.pinnedAt);
+		if (copy.group.unavailable) { history.append(button(this.t('Retry', '重试'), 'refresh', () => this.refresh(this.sources.get(copy.group.kind)!))); }
+		else if (!records.length) { history.append(element('small', 'lp-chat-none', workflow ? this.t('No runs yet', '暂无运行记录') : this.t('No conversations yet', '暂无对话'))); }
+		history.append(...this.historyRows(historyKey(copy.group, copy.hostUri), records, chat => this.row(copy, chat)));
+		return history;
 	}
 
 	private branch(group: LibraryGroup<EntryCopy>): HTMLElement {

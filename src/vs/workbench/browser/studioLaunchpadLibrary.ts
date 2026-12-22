@@ -650,7 +650,7 @@ export class LaunchpadLibrary extends Disposable {
 		return caption;
 	}
 
-	static indexRow(p: LaunchpadProject, t: LaunchpadLabel, layout: 'root' | 'child' | 'shortcut' | 'instance', select: () => void,
+	static indexRow(p: LaunchpadProject, t: LaunchpadLabel, layout: 'root' | 'child' | 'shortcut' | 'instance', select: (event: MouseEvent) => void,
 		parent?: LaunchpadProject, variant?: LibraryVariant, location?: string): HTMLButtonElement {
 		const child = layout === 'child', shortcut = layout === 'shortcut';
 		const purpose = projectPurpose(p, t), copy = edition(p, t), version = displayVersion(p.version);

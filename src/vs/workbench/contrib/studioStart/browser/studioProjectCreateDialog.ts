@@ -19,7 +19,7 @@ import { studioProjectCardIcon } from '../../../common/studioProjectIcons.js';
 import { IHostService } from '../../../services/host/browser/host.js';
 import './media/studioProjectCreateDialog.css';
 
-type ProjectCreationInput = { templateId: string; name: string; parentDirectory: string };
+type ProjectCreationInput = { templateId: string; name: string; parentDirectory: string; dependencyMode: 'studio' | 'fixed' | 'npm' };
 export interface ProjectCreationDialogRequest {
 	templates: { id: string; projectType: string; kind: string; name: string; description: string }[];
 	labels: Record<string, string>;
@@ -39,6 +39,7 @@ export class StudioProjectCreateDialog extends Disposable {
 	private createButton: IButton | undefined;
 	private templateId: string;
 	private projectType: string;
+	private dependencyMode: ProjectCreationInput['dependencyMode'] = 'studio';
 	private revision = 0;
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private closed = false;
@@ -105,6 +106,21 @@ export class StudioProjectCreateDialog extends Disposable {
 			}));
 		}
 		this.renderTemplates(options);
+		const modes = append(fields, $('fieldset.studio-create-types.studio-create-modes'));
+		append(modes, $('legend', undefined, this.text('dependencyMode')));
+		for (const mode of ['studio', 'fixed', 'npm'] as const) {
+			const label = append(modes, $('label.studio-create-type', { title: this.text(`dependencyHint.${mode}`) }));
+			const radio = append(label, $<HTMLInputElement>('input', { type: 'radio', name: 'dependencyMode', value: mode }));
+			radio.checked = this.dependencyMode === mode;
+			radio.tabIndex = radio.checked ? 0 : -1;
+			append(label, $('span', undefined, this.text(`dependency.${mode}`)));
+			this._register(addDisposableListener(radio, 'change', () => {
+				if (!radio.checked) { return; }
+				this.dependencyMode = mode;
+				for (const input of modes.querySelectorAll<HTMLInputElement>('input')) { input.tabIndex = input.checked ? 0 : -1; }
+				this.validate();
+			}));
+		}
 		this.name = this.input(fields, 'projectName');
 		const directory = append(fields, $('.studio-create-directory'));
 		this.parent = this.input(directory, 'parentDirectory', this.request.parentDirectory);
@@ -160,7 +176,7 @@ export class StudioProjectCreateDialog extends Disposable {
 	}
 
 	private inputValue(): ProjectCreationInput {
-		return { templateId: this.templateId, name: this.name.value.trim(), parentDirectory: this.parent.value.trim() };
+		return { templateId: this.templateId, name: this.name.value.trim(), parentDirectory: this.parent.value.trim(), dependencyMode: this.dependencyMode };
 	}
 
 	private validate(): void {

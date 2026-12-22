@@ -4,7 +4,6 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { setActionLoading, StudioLoading } from './studioLoading.js';
-import { LaunchpadTransfers, type ControlTransfer } from './studioLaunchpadTransfers.js';
 import { addDisposableListener } from '../../base/browser/dom.js';
 import type { IDelayedHoverOptions } from '../../base/browser/ui/hover/hover.js';
 import { HoverPosition } from '../../base/browser/ui/hover/hoverWidget.js';
@@ -35,6 +34,8 @@ interface LibraryGroupSelection { uri: string; tag?: string }
 interface DetailActionState { key: string; items: LibraryDetailAction[]; loading?: boolean }
 
 export interface LibraryActions {
+	listView?: boolean;
+	setListView?(list: boolean): void;
 	readPublished?: PublishedReader;
 	rememberPublished?(key: string, result: PublishedProjects, ids: readonly string[]): void;
 	storeAvailable?(): boolean;
@@ -42,7 +43,6 @@ export interface LibraryActions {
 	publishedCover?(key: string): Promise<string | undefined>;
 	create(): void;
 	importProjects(): void;
-	controlTransfer?: ControlTransfer;
 	project(p: LaunchpadProject, entryId?: string): void;
 	openInNewWindow?(p: LaunchpadProject): void;
 	openPreview?(p: LaunchpadProject, scopeKey?: string): Promise<void>;
@@ -87,7 +87,6 @@ export class LaunchpadLibrary extends Disposable {
 	private readonly toolbar = element('header', 'lp-library-title');
 	private readonly content = element('div');
 	private readonly loading = element('div', 'lp-library-loading lp-collection');
-	readonly transfers: LaunchpadTransfers;
 	private readonly createButton: HTMLButtonElement;
 	private readonly importButton: HTMLButtonElement;
 	private readonly search = element('input', 'lp-query');
@@ -206,6 +205,27 @@ export class LaunchpadLibrary extends Disposable {
 		const title = this.headingTitle;
 		title.append(index, element('h1', '', t('Project library', '项目仓库')));
 		heading.append(title, manage);
+		const options = element('div', 'lp-library-options'), views = element('div', 'lp-library-views');
+		views.setAttribute('role', 'group');
+		views.ariaLabel = t('Project layout', '项目布局');
+		const setLayout = (list: boolean) => {
+			this.element.classList.toggle('lp-list-view', list);
+			cards.setAttribute('aria-pressed', String(!list));
+			rows.setAttribute('aria-pressed', String(list));
+		};
+		const view = (label: string, glyph: string, list: boolean) => {
+			const control = button('', glyph, () => {
+				setLayout(list);
+				actions.setListView?.(list);
+			}, 'lp-tool');
+			control.ariaLabel = control.title = label;
+			return control;
+		};
+		const cards = view(t('Card view', '卡片视图'), 'editor-layout', false);
+		const rows = view(t('List view with full paths', '列表视图，显示完整路径'), 'list-unordered', true);
+		views.append(cards, rows);
+		options.append(this.filters, views);
+		setLayout(!!actions.listView);
 		const status = element('p', 'lp-library-loading-status', t('Loading projects…', '正在加载项目…'));
 		status.setAttribute('role', 'status');
 		const skeleton = element('div', 'lp-library-skeleton'), caption = element('div', 'lp-caption');
@@ -213,8 +233,7 @@ export class LaunchpadLibrary extends Disposable {
 		caption.append(element('span', 'lp-library-skeleton-title'), element('span', 'lp-library-skeleton-meta'));
 		skeleton.append(element('div', 'lp-library-skeleton-cover'), caption);
 		this.loading.append(status, skeleton); this.loading.hidden = true;
-		this.transfers = this._register(new LaunchpadTransfers(t, actions.controlTransfer));
-		this.toolbar.append(heading, this.filters); this.shelf.append(this.toolbar, this.transfers.element, this.loading, this.content);
+		this.toolbar.append(heading, options); this.shelf.append(this.toolbar, this.loading, this.content);
 		this.element.append(rail, this.shelf);
 	}
 
@@ -604,22 +623,29 @@ export class LaunchpadLibrary extends Disposable {
 	}
 
 	private projectCaption(project: LaunchpadProject): HTMLElement {
-		const name = element('span', 'lp-project-name lp-ellipsis', project.name);
+		const name = element('span', 'lp-project-name', project.name);
 		const caption = element('span', 'lp-caption');
-		const identity = element('span', 'lp-card-line');
+		const identity = element('span', 'lp-card-identity');
 		identity.append(name);
 		const { purpose, edition: copy, version, state } = this.projectTags(project);
-		if (version) { identity.append(element('small', 'lp-card-version lp-ellipsis', version)); }
+		if (version) { identity.append(element('small', 'lp-card-version', version)); }
+		if (state) { identity.append(element('small', 'lp-state', state)); }
 
 		const tags = element('span', 'lp-card-tags');
-		tags.append(element('small', 'lp-purpose lp-ellipsis', purpose));
-		if (copy) { tags.append(element('span', 'lp-edition lp-ellipsis', copy)); }
+		tags.append(element('small', 'lp-purpose', purpose));
+		if (copy) { tags.append(element('span', 'lp-edition', copy)); }
 
-		const location = element('span', 'lp-card-line');
-		location.append(element('small', 'lp-variant-location lp-ellipsis', this.variants.get(project.uri)?.location ?? project.path));
-		if (state) {
-			location.append(element('small', 'lp-state', state));
-		}
+		const location = element('span', 'lp-card-location');
+		const path = element('small', 'lp-variant-location');
+		const variant = this.variants.get(project.uri)?.location;
+		const parts = project.path.split(/[\\/]/).filter(Boolean);
+		const tail = parts.length > 2 && project.path.length > 36 ? ['…', ...parts.slice(-2)].join(project.path.includes('\\') ? '\\' : '/') : project.path;
+		const short = project.builtin ? this.t('Built-in project', '内置项目') : variant ?? tail;
+		const value = element('bdi', '', short);
+		value.dir = 'ltr';
+		path.append(value);
+		location.append(icon(project.builtin ? 'package' : project.remote ? 'remote' : 'folder'), path);
+		if (short !== project.path) { location.append(element('small', 'lp-full-path', project.path)); }
 		caption.append(identity, tags, location);
 		return caption;
 	}
@@ -1018,11 +1044,6 @@ export class LaunchpadLibrary extends Disposable {
 		}
 		const gallery = (title: string, group: string, projects: LaunchpadProject[], filters?: HTMLElement) => {
 			const section = element('section', `lp-collection lp-${group}`), grid = element('div', 'lp-library-grid');
-			let cards = grid;
-			if (group === 'recent') {
-				cards = element('div', 'lp-recent-track');
-				grid.append(cards);
-			}
 			for (const p of projects) {
 				const item = element('article', 'lp-library-item');
 				const b = button('', '', () => this.show(p.uri), 'lp-library-card'); b.dataset.key = group + ':' + p.uri; b.title = p.path;
@@ -1031,7 +1052,7 @@ export class LaunchpadLibrary extends Disposable {
 				if (p.published) { b.append(publishedBadge(document, t, 'icon')); }
 				const more = button('', 'ellipsis', () => this.manage(p, more), 'lp-card-more'); more.title = t('Project actions', '项目操作'); more.setAttribute('aria-label', `${more.title}: ${p.name}`); more.setAttribute('aria-haspopup', 'menu');
 				this.bindMenu(b, p);
-				item.append(b, more); cards.append(item);
+				item.append(b, more); grid.append(item);
 			}
 			section.append(heading(title, projects.length));
 			if (filters) { section.append(filters); }
@@ -1041,14 +1062,16 @@ export class LaunchpadLibrary extends Disposable {
 			const { controls, projects } = this.groupFilters(group, this.selectedGroup);
 			gallery(group.title, 'group', projects, controls); restoreFocus(); return;
 		}
-		if (this.filter === 'all' && !query && !this.preview) {
-			const joined = [...rows, ...builtins].filter(project => this.actions.inWorkbench?.(project));
-			if (joined.length) { gallery(t('Workbench projects', '工作台项目'), 'recent', joined); }
+		const joined = new Set(this.filter === 'all' && !query && !this.preview
+			? [...rows, ...builtins].filter(project => this.actions.inWorkbench?.(project)) : []);
+		if (joined.size) { gallery(t('Workbench projects', '工作台项目'), 'recent', [...joined]); }
+		const remaining = rows.filter(p => !joined.has(p));
+		const builtin = builtins.filter(p => !joined.has(p));
+		if (remaining.length) {
+			const title = joined.size ? t('Other projects', '其他项目') : t('All projects', '所有项目');
+			gallery(category?.label ?? title, category ? 'product' : 'all', remaining);
 		}
-		if (showBuiltins) { gallery(t('Built-in projects', '内置项目'), 'builtins', builtins); }
-		if (rows.length) {
-			gallery(category?.label ?? t('All projects', '所有项目'), category ? 'product' : 'all', rows);
-		}
+		if (builtin.length) { gallery(t('Built-in projects', '内置项目'), 'builtins', builtin); }
 		restoreFocus();
 	}
 

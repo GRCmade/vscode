@@ -163,7 +163,7 @@ export class StudioWebLaunchpad extends Disposable {
 			create: () => run(commands.executeCommand('studio.createProject')),
 			botChats: { storage, instantiation, webviews, views: webviewViews, keys: contextKeys, localUri: p => this.localUri(URI.parse(p.uri))?.toString(),
 				workspace: (project, entryId, conversationId) => run(this.openChatWorkspace(project, entryId, conversationId)) },
-			controlTransfer: (id, scope, action, source) => run(commands.executeCommand(source === 'server' ? 'studio.internalControlSourceDownload' : 'studio.internalControlProjectTransfer', id, scope, action)),
+			controlTransfer: (id, scope, action, source) => commands.executeCommand(source === 'server' ? 'studio.internalControlSourceDownload' : 'studio.internalControlProjectTransfer', id, scope, action).catch(error => notifications.error(error)),
 			importLink: value => run(commands.executeCommand('studio.importProjectFromLink', value)),
 			pickFolders: () => this.pickFolders(),
 			addFolders: folders => run(this.importFolders(folders)),
@@ -289,9 +289,9 @@ export class StudioWebLaunchpad extends Disposable {
 			this.settings.show(title, this.view.element.classList.contains('lp-pointer'))));
 		this._register(CommandsRegistry.registerCommand('studio.internalCloseLaunchpadSettings', () => { if (this.settings.isOpen) { showHome(); } }));
 		this._register(CommandsRegistry.registerCommand('studio.internalProjectTransfer', (_accessor, progress: ProjectTransfer, reveal?: boolean) => {
-			if (reveal) { showHome(); }
-			this.view.projectTransfer(progress, !!reveal);
-			return true;
+			const accepted = this.view.projectTransfer(progress, !!reveal);
+			if (accepted && reveal) { showHome(); }
+			return accepted;
 		}));
 		this._register(CommandsRegistry.registerCommand('studio.internalRevealStore', () => {
 			showHome(); this.view.select('store'); return true;
@@ -698,7 +698,7 @@ export class StudioWebLaunchpad extends Disposable {
 			if (workspace && !workspace.query && !workspace.fragment && workspace.path.endsWith('.code-workspace')) {
 				if (action !== 'open-folder-bot') {
 					this.projectRefresh.schedule(0);
-					this.view.addProjects([result.workspace], true, action === 'create-folder-bot' ? uri.toString() : undefined);
+					this.view.addProjects([result.workspace]);
 				} else if (conversationId) { await this.host.openWindow([{ workspaceUri: workspace }], { forceNewWindow: true, studioProjectEntry: { conversationId } }); }
 				else { await this.host.openWorkspaceInNewTab({ workspaceUri: workspace }, current); }
 			}

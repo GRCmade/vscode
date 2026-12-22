@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { ProjectTransfer } from './studioLaunchpadTransfers.js';
+import { LaunchpadTransfers, type ControlTransfer, type ProjectTransfer } from './studioLaunchpadTransfers.js';
 import { addDisposableListener } from '../../base/browser/dom.js';
 import { mainWindow } from '../../base/browser/window.js';
 import type { URI } from '../../base/common/uri.js';
@@ -48,6 +48,7 @@ export interface LaunchpadState {
 	toolbar?: LaunchpadToolbar;
 }
 interface LaunchpadActions extends Omit<LibraryActions, 'importProjects'>, StoreActions {
+	controlTransfer?: ControlTransfer;
 	botChats?: BotChatActions;
 	rememberRemoteProjects?(owner: string, projects: LaunchpadProject[]): void;
 	pickFolders(): Promise<URI[] | undefined>;
@@ -58,7 +59,7 @@ interface LaunchpadActions extends Omit<LibraryActions, 'importProjects'>, Store
 }
 const assistantProjectId = 'a3aca697-b086-459b-84e4-d357ad2d9fb2';
 const homeSeenKey = 'studio.launchpad.homeSeen';
-type Tab = 'home' | 'store' | 'library' | 'community' | 'profile' | 'workbench';
+type Tab = 'home' | 'store' | 'library' | 'downloads' | 'community' | 'profile' | 'workbench';
 
 export class StudioLaunchpadView extends Disposable {
 	readonly element = element('div', 'studio-launchpad');
@@ -89,6 +90,7 @@ export class StudioLaunchpadView extends Disposable {
 	private readonly store: LaunchpadStore;
 	private readonly storePage = element('div', 'lp-store-page');
 	private readonly library: LaunchpadLibrary;
+	private readonly downloads: LaunchpadTransfers;
 	private readonly home: LaunchpadHome;
 	private readonly brand: HTMLButtonElement;
 	private readonly workbench?: LaunchpadEntryWorkbench;
@@ -163,6 +165,10 @@ export class StudioLaunchpadView extends Disposable {
 		utilities.append(this.commandCenter, this.bell);
 		this.tabs.setAttribute('aria-label', t('Launchpad navigation', '启动台导航'));
 		let storeTab: HTMLButtonElement | undefined;
+		const downloadCount = element('span', 'lp-download-count');
+		downloadCount.hidden = true;
+		downloadCount.setAttribute('aria-hidden', 'true');
+		const downloadLabel = t('Downloads', '下载管理');
 		const importProjects = (fromLibrary?: () => void) => this.picker.importProject(!!this.state?.platform, actions.pickFolders, actions.addFolders,
 			(value, remote) => remote ? void this.importRemoteProject(value) : actions.importLink(value), fromLibrary);
 		if (actions.botChats) {
@@ -185,6 +191,7 @@ export class StudioLaunchpadView extends Disposable {
 		}
 		for (const [id, name, glyph] of [
 			['store', t('Store', '商店'), 'extensions'], ['library', t('Library', '仓库'), 'library'],
+			['downloads', downloadLabel, 'cloud-download'],
 			['community', t('Community', '社区'), 'organization'], ['profile', t('Collaboration', '协作'), 'comment-discussion'],
 		] as const) {
 			if (id === 'profile' && !actions.profile) { continue; }
@@ -192,7 +199,14 @@ export class StudioLaunchpadView extends Disposable {
 			b.title = name; b.ariaLabel = name;
 			b.replaceChildren(icon(glyph), element('span', 'lp-tab-caption', name));
 			if (id === 'store') { storeTab = b; }
+			if (id === 'downloads') { b.append(downloadCount); }
 		}
+		this.downloads = this._register(new LaunchpadTransfers(t, actions.controlTransfer, count => {
+			downloadCount.hidden = !count;
+			downloadCount.textContent = count ? String(count) : '';
+			downloadCount.parentElement!.ariaLabel = count
+				? t(`Downloads, ${count} active`, `下载管理，${count} 个下载任务`) : downloadLabel;
+		}, () => this.select('store')));
 		const navigation = Array.from(this.tabs.querySelectorAll('button'));
 		if (this.workbench) { navigation.push(this.workbench.homeButton); }
 		this.sidebar.addEventListener('keydown', e => {
@@ -211,6 +225,8 @@ export class StudioLaunchpadView extends Disposable {
 		}, actions.open, () => this.select('store'), () => this.workbench ? this.workbench.showHome() : this.select('library'));
 		this.library = this._register(new LaunchpadLibrary(t, {
 			...actions,
+			listView: actions.botChats?.storage.getBoolean('studio.launchpad.libraryListView', StorageScope.PROFILE),
+			setListView: list => actions.botChats?.storage.store('studio.launchpad.libraryListView', list, StorageScope.PROFILE, StorageTarget.MACHINE),
 			inWorkbench: project => workbenchEntries(project).some(entry => this.workbench?.isJoined(project, entry)),
 			workbenchActions: (project, target) => {
 				const workbench = this.workbench;
@@ -275,7 +291,7 @@ export class StudioLaunchpadView extends Disposable {
 		}
 		if (actions.profile) { this.profile = this._register(new LaunchpadProfile(t, actions.profile, actions.profile.readNotice, this.picker)); }
 		const community = element('div', 'lp-community'); community.append(icon('organization'), element('h1', '', t('Community', '社区')), element('p', '', t('Coming soon', '暂未开放')));
-		for (const [id, page] of [['home', this.home.element], ['store', this.storePage], ['library', this.library.element], ['community', community], ['profile', this.profile?.element],
+		for (const [id, page] of [['home', this.home.element], ['store', this.storePage], ['library', this.library.element], ['downloads', this.downloads.element], ['community', community], ['profile', this.profile?.element],
 			['workbench', this.workbench?.element]] as const) {
 			if (!page) { continue; }
 			page.id = `lp-page-${id}`; page.setAttribute('role', 'region'); page.setAttribute('aria-labelledby', `lp-tab-${id}`); this.panels.append(page);
@@ -494,10 +510,12 @@ export class StudioLaunchpadView extends Disposable {
 	focusSettings(): void { (this.collapsed ? this.toggle : this.settingsButton).focus({ preventScroll: true }); }
 	closePicker(): void { this.search.close(); this.picker.close(); }
 	closeBotModal(): void { this.library.closeBotModal(); }
-	projectTransfer(p: ProjectTransfer, reveal: boolean): void {
-		if (this.state?.account?.scopeKey && p.scope !== this.state.account.scopeKey) { return; }
-		if (reveal) { this.showImportedProjects(); }
-		this.library.transfers.update(p);
+	projectTransfer(p: ProjectTransfer, reveal: boolean): boolean {
+		const account = this.state?.account;
+		if (!p?.scope || account?.scopeKey && p.scope !== account.scopeKey || account?.status === 'signed-out' || account?.status === 'expired') { return false; }
+		if (!this.downloads.update(p)) { return false; }
+		if (reveal && this.active !== 'downloads') { this.select('downloads'); }
+		return true;
 	}
 	refreshLibraryActivity(): void {
 		this.workbench?.refreshActivity();
@@ -575,7 +593,7 @@ export class StudioLaunchpadView extends Disposable {
 			this.remotePending = !!this.remoteOwner();
 			if (this.remotePending) { this.remoteRefresh.schedule(0); } else { this.remoteRefresh.cancel(); }
 		}
-		this.library.transfers.setScope(state.account?.signedIn ? state.account.scopeKey : undefined);
+		this.downloads.setScope(state.account?.signedIn ? state.account.scopeKey : undefined);
 		if (this.active === 'home') {
 			const ready = !state.libraryLoading && !state.libraryPreview;
 			this.home.update(!!this.assistant(), !ready || !!state.workbenchPending, ready);

@@ -65,6 +65,7 @@ export class StudioLaunchpadView extends Disposable {
 	readonly element = element('div', 'studio-launchpad');
 	private readonly drop = element('div', 'lp-project-drop');
 	private readonly tabs = element('nav', 'lp-tabs');
+	private readonly tabButtons = new Map<Tab, HTMLButtonElement>();
 	private readonly panels = element('main', 'lp-panels');
 	private readonly commandCenter: HTMLButtonElement;
 	private readonly settingsButton: HTMLButtonElement;
@@ -164,14 +165,6 @@ export class StudioLaunchpadView extends Disposable {
 		const utilities = element('div', 'lp-utilities');
 		utilities.append(this.commandCenter, this.bell);
 		this.tabs.setAttribute('aria-label', t('Launchpad navigation', '启动台导航'));
-		let storeTab: HTMLButtonElement | undefined;
-		const downloadCount = element('span', 'lp-download-count');
-		downloadCount.hidden = true;
-		downloadCount.setAttribute('aria-hidden', 'true');
-		const downloadLabel = t('Downloads', '下载管理');
-		const libraryUpdateCount = element('span', 'lp-library-update-count');
-		libraryUpdateCount.hidden = true;
-		libraryUpdateCount.setAttribute('aria-hidden', 'true');
 		const importProjects = (fromLibrary?: () => void) => this.picker.importProject(!!this.state?.platform, actions.pickFolders, actions.addFolders,
 			(value, remote) => remote ? void this.importRemoteProject(value) : actions.importLink(value), fromLibrary);
 		if (actions.botChats) {
@@ -194,27 +187,48 @@ export class StudioLaunchpadView extends Disposable {
 		}
 		for (const [id, name, glyph] of [
 			['store', t('Store', '商店'), 'extensions'], ['library', t('Library', '仓库'), 'library'],
-			['downloads', downloadLabel, 'cloud-download'],
+			['downloads', t('Downloads', '下载管理'), 'cloud-download'],
 			['community', t('Community', '社区'), 'organization'], ['profile', t('Collaboration', '协作'), 'comment-discussion'],
 		] as const) {
 			if (id === 'profile' && !actions.profile) { continue; }
-			const b = button(name, '', () => this.select(id)); b.id = `lp-tab-${id}`; b.dataset.tab = id; b.setAttribute('aria-controls', `lp-page-${id}`); this.tabs.append(b);
+			const row = element('div', 'lp-tab-row');
+			const b = button('', glyph, () => {
+				if (id === 'library') { this.library.leaveUpdates(); }
+				this.select(id);
+			});
+			b.id = `lp-tab-${id}`; b.dataset.tab = id; b.setAttribute('aria-controls', `lp-page-${id}`);
 			b.title = name; b.ariaLabel = name;
-			b.replaceChildren(icon(glyph), element('span', 'lp-tab-caption', name));
-			if (id === 'store') { storeTab = b; }
-			if (id === 'library') { b.append(libraryUpdateCount); }
-			if (id === 'downloads') { b.append(downloadCount); }
+			b.append(element('span', 'lp-tab-caption', name));
+			this.tabButtons.set(id, b);
+			row.append(b);
+			this.tabs.append(row);
 		}
-		this.downloads = this._register(new LaunchpadTransfers(t, actions.controlTransfer, count => {
-			downloadCount.hidden = !count;
-			downloadCount.textContent = count ? String(count) : '';
-			downloadCount.parentElement!.ariaLabel = count
-				? t(`Downloads, ${count} active`, `下载管理，${count} 个下载任务`) : downloadLabel;
-		}, () => this.select('store')));
-		const navigation = Array.from(this.tabs.querySelectorAll('button'));
+		// Keep the status actionable without nesting buttons or changing the name of the destination.
+		const statusAction = (id: 'library' | 'downloads', describe: (count: number) => string, open: () => void) => {
+			const tab = this.tabButtons.get(id)!;
+			const action = button('', '', open, 'lp-tab-status');
+			const label = element('span');
+			action.hidden = true;
+			action.setAttribute('aria-controls', `lp-page-${id}`);
+			action.append(label, icon('chevron-right'));
+			tab.after(action);
+			return (count: number) => {
+				if (!count && action.ownerDocument.activeElement === action) { tab.focus({ preventScroll: true }); }
+				action.hidden = !count;
+				label.textContent = count ? describe(count) : '';
+			};
+		};
+		const showDownloads = statusAction('downloads', count => t(count === 1 ? '1 download' : `${count} downloads`, `${count} 个下载任务`),
+			() => this.select('downloads'));
+		const showUpdates = statusAction('library', count => t(count === 1 ? '1 project update' : `${count} project updates`, `${count} 个项目需要更新`), () => {
+			this.select('library');
+			this.library.showUpdates();
+		});
+		this.downloads = this._register(new LaunchpadTransfers(t, actions.controlTransfer, showDownloads, () => this.select('store')));
+		const navigation = [...this.tabButtons.values()];
 		if (this.workbench) { navigation.push(this.workbench.homeButton); }
 		this.sidebar.addEventListener('keydown', e => {
-			const i = navigation.indexOf(document.activeElement as HTMLButtonElement);
+			const i = navigation.indexOf(this.sidebar.ownerDocument.activeElement as HTMLButtonElement);
 			if (i < 0 || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) { return; }
 			e.preventDefault();
 			const next = navigation[e.key === 'Home' ? 0 : e.key === 'End' ? navigation.length - 1 : (i + (e.key === 'ArrowUp' ? -1 : 1) + navigation.length) % navigation.length];
@@ -229,12 +243,7 @@ export class StudioLaunchpadView extends Disposable {
 		}, actions.open, () => this.select('store'), () => this.workbench ? this.workbench.showHome() : this.select('library'));
 		this.library = this._register(new LaunchpadLibrary(t, {
 			...actions,
-			storeUpdateCountChanged: count => {
-				libraryUpdateCount.hidden = !count;
-				libraryUpdateCount.textContent = count ? String(count) : '';
-				libraryUpdateCount.title = libraryUpdateCount.ariaLabel = count
-					? t(`Updates available, ${count}`, `有更新，${count} 个项目`) : t('Updates available', '有更新');
-			},
+			storeUpdateCountChanged: showUpdates,
 			listView: actions.botChats?.storage.getBoolean('studio.launchpad.libraryListView', StorageScope.PROFILE),
 			setListView: list => actions.botChats?.storage.store('studio.launchpad.libraryListView', list, StorageScope.PROFILE, StorageTarget.MACHINE),
 			inWorkbench: project => workbenchEntries(project).some(entry => this.workbench?.isJoined(project, entry)),
@@ -271,7 +280,7 @@ export class StudioLaunchpadView extends Disposable {
 				const joined = entries.filter(entry => workbench.isJoined(project, entry));
 				return [action(false, entries), ...(!target && joined.length ? [action(true, joined)] : [])];
 			},
-			openStore: () => { this.select('store'); (this.collapsed ? this.toggle : storeTab)?.focus({ preventScroll: true }); },
+			openStore: () => { this.select('store'); (this.collapsed ? this.toggle : this.tabButtons.get('store'))?.focus({ preventScroll: true }); },
 			readStoreUpdate: project => this.state?.platform ? commands.executeCommand<string>('studio.internalGetStoreProjectUpdate', { uri: project.uri }) : Promise.resolve(undefined),
 			installStoreUpdate: (project, install) => commands.executeCommand('studio.upgradeStoreInstallation', { uri: project.uri, waitForInstall: true, install }),
 			project: (project, entryId) => project.remote ? this.runRemoteAction('studio.internalOpenRemoteLibraryProject', project) : actions.project(project, entryId),
@@ -289,11 +298,6 @@ export class StudioLaunchpadView extends Disposable {
 			}
 			this.updateNavigation();
 		}));
-		libraryUpdateCount.onclick = event => {
-			event.stopPropagation();
-			this.select('library');
-			this.library.showUpdates();
-		};
 		this._register(addDisposableListener(this.element.ownerDocument, 'visibilitychange', () => this.updateLibraryVisibility()));
 		this._register(addDisposableListener(mainWindow, 'focus', () => { if (this.remoteOwner()) { this.remoteRefresh.schedule(); } }));
 		this.store = this._register(new LaunchpadStore(t, actions, () => this.updateNavigation()));
@@ -435,7 +439,7 @@ export class StudioLaunchpadView extends Disposable {
 		const path = JSON.stringify([root, detail, group, store]);
 		if (path === this.navigationPath) { return; }
 		this.navigationPath = path;
-		const page = root === 'home' ? this.brand.title : root === 'workbench' ? t('Workbench', '工作台') : this.tabs.querySelector<HTMLButtonElement>(`[data-tab="${root}"]`)?.title ?? '';
+		const page = root === 'home' ? this.brand.title : root === 'workbench' ? t('Workbench', '工作台') : this.tabButtons.get(root)?.title ?? '';
 		const parent = detail && group ? group : store || detail || group ? page : t('Workbench', '工作台');
 		this.back.hidden = this.active === 'home' || this.active === 'workbench' || !(this.workbench || store || detail || group);
 		this.back.title = this.back.ariaLabel = t(`Back to ${parent}`, `返回${parent}`);
@@ -467,8 +471,8 @@ export class StudioLaunchpadView extends Disposable {
 		if (id === 'home') { this.brand.setAttribute('aria-current', 'page'); this.home.element.scrollTop = 0; }
 		else { this.brand.removeAttribute('aria-current'); }
 		if (this.compact.matches) { this.setCollapsed(true); }
-		for (const b of this.tabs.querySelectorAll('button')) {
-			if (b.dataset.tab === id && !this.workbenchDetails) { b.setAttribute('aria-current', 'page'); } else { b.removeAttribute('aria-current'); }
+		for (const [tab, b] of this.tabButtons) {
+			if (tab === id && !this.workbenchDetails) { b.setAttribute('aria-current', 'page'); } else { b.removeAttribute('aria-current'); }
 		}
 		this.element.dataset.page = id;
 		for (const page of Array.from(this.panels.children) as HTMLElement[]) { page.hidden = page.id !== `lp-page-${id}`; }
@@ -505,9 +509,9 @@ export class StudioLaunchpadView extends Disposable {
 		this.updateStoreVisibility();
 	}
 	private updateLibraryVisibility(): void {
-		this.library.setVisible(this.active === 'library' && !this.element.hidden && !this.element.ownerDocument.hidden);
+		const visible = !this.element.hidden && !this.element.ownerDocument.hidden;
+		this.library.setVisible(visible && this.active === 'library', visible);
 		if (this.state) {
-			const visible = !this.element.hidden && !this.element.ownerDocument.hidden;
 			this.workbench?.update(this.state, visible, this.active === 'workbench');
 		}
 	}
@@ -529,6 +533,7 @@ export class StudioLaunchpadView extends Disposable {
 		const account = this.state?.account;
 		if (!p?.scope || account?.scopeKey && p.scope !== account.scopeKey || account?.status === 'signed-out' || account?.status === 'expired') { return false; }
 		if (!this.downloads.update(p)) { return false; }
+		if (p.kind === 'update' && p.stage === 'complete') { this.library.refreshStoreUpdates(); }
 		if (reveal && this.active !== 'downloads') { this.select('downloads'); }
 		return true;
 	}
@@ -590,11 +595,17 @@ export class StudioLaunchpadView extends Disposable {
 
 	private updateLibrary(): void {
 		const state = this.state;
-		// Decoding all covers and building two library indexes can wait until the first visit.
-		if (!state || !this.libraryMounted && this.active !== 'library') { return; }
+		if (!state) { return; }
+		const scope = state.platform && state.account?.signedIn ? state.account.scopeKey ?? 'signed-in' : '';
+		if (!this.libraryMounted && this.active !== 'library') {
+			// Keep the sidebar current before the first visit without rendering the shelves.
+			const ready = state.platform && !state.libraryLoading && !state.libraryPreview;
+			this.library.watchStoreUpdates(ready ? [...state.windows, ...state.recent] : [], ready ? JSON.stringify([scope, state.account?.workspaceOwner]) : undefined);
+			return;
+		}
 		this.libraryMounted = true;
 		const restoringRemote = this.remotePending || !this.remoteOwner() && (state.libraryPreview || state.account?.status === 'checking');
-		this.library.update([...state.recent, ...this.remoteProjects], state.windows, state.canCreate, state.platform && state.account?.signedIn ? state.account.scopeKey ?? 'signed-in' : '',
+		this.library.update([...state.recent, ...this.remoteProjects], state.windows, state.canCreate, scope,
 			state.libraryCategory, state.builtinProjects, state.libraryLoading, state.libraryPreview, state.account?.workspaceOwner, state.libraryAppearance,
 			restoringRemote ? state.libraryAppearance?.remoteRows : undefined);
 	}

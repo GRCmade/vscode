@@ -93,16 +93,17 @@ export class LaunchpadLibrary extends Disposable {
 	private readonly search = element('input', 'lp-query');
 	private readonly filters = element('div', 'lp-filters');
 	private readonly categoryButton: HTMLButtonElement;
-	private readonly updatesButton!: HTMLButtonElement;
+	private readonly updatesButton: HTMLButtonElement;
 	private readonly quickFilter: HTMLButtonElement;
 	private readonly expansion = new Map<string, boolean>();
 	private readonly filteredExpansion = new Map<string, boolean>();
-	private readonly storeUpdateRefresh = this._register(new RunOnceScheduler(() => { const force = this.storeUpdateForce; this.storeUpdateForce = false; void this.readStoreUpdates(force); }, 0));
-	private storeUpdateTimer?: number;
+	private readonly storeUpdateRefresh = this._register(new RunOnceScheduler(() => void this.readStoreUpdates(), 100));
 	private storeUpdateRevision = 0;
-	private storeUpdateForce = false;
-	private storeUpdateSignature = '';
-	private readonly storeUpdates = new Map<string, string>();
+	private launchpadVisible = false;
+	private storeUpdateScope?: string;
+	private storeUpdateTargets = new Map<string, LaunchpadProject>();
+	private storeUpdates = new Map<string, string>();
+	private readonly updateLabels = new Map<string, HTMLElement>();
 	private readonly statusRows = new Map<HTMLButtonElement, LaunchpadProject[]>();
 	private variants = new Map<string, LibraryVariant>();
 	private category?: LibraryProjectCategory;
@@ -142,7 +143,7 @@ export class LaunchpadLibrary extends Disposable {
 	private visible = false;
 	private usage?: { key: string; view: StudioProjectUsage };
 	private runtimeDependencies?: { key: string; view: ReturnType<typeof projectRuntimeDependencyView> };
-	private readonly selectedStoreUpdate = this._register(new MutableDisposable<{ refresh(): void; dispose(): void }>());
+	private readonly selectedStoreUpdate = this._register(new MutableDisposable<ReturnType<typeof storeUpgradeControl>>());
 	private readonly botModal = this._register(new MutableDisposable<{ key: string; dispose(): void }>());
 
 	get hasBotModal(): boolean { return !!this.botModal.value; }
@@ -201,10 +202,12 @@ export class LaunchpadLibrary extends Disposable {
 			b.dataset.id = id; this.filters.append(b);
 			return b;
 		};
-		for (const [id, label] of [['all', t('All', '全部')], ['updates', t('Updates', '有更新')], ['source', t('Source', '源码')], ['installed', t('Installed', '已安装')],
+		addFilter('all', t('All', '全部'));
+		this.updatesButton = addFilter('updates', t('Updates', '有更新'));
+		this.updatesButton.hidden = true;
+		for (const [id, label] of [['source', t('Source', '源码')], ['installed', t('Installed', '已安装')],
 			['instances', t('Bot instances', 'Bot 分身')], ['folder', t('Folders', '文件夹')], ['running', t('Running', '正在运行')]]) {
-			const filter = addFilter(id, label);
-			if (id === 'updates') { this.updatesButton = filter; filter.hidden = true; }
+			addFilter(id, label);
 		}
 		this.categoryButton = addFilter('product', ''); this.categoryButton.hidden = true;
 		const heading = element('div', 'lp-library-heading'), manage = element('div', 'lp-library-actions');
@@ -246,36 +249,67 @@ export class LaunchpadLibrary extends Disposable {
 		this.element.append(rail, this.shelf);
 	}
 
-	private eligibleStoreUpdate(project: LaunchpadProject): boolean {
-		return !!this.actions.readStoreUpdate && project.storeImported === true && !!project.version && !project.missing && project.uri.startsWith('file:');
+	/** The sidebar can check installed copies without mounting the library or decoding its covers. */
+	watchStoreUpdates(projects: Iterable<LaunchpadProject>, scope: string | undefined): void {
+		const targets = new Map<string, LaunchpadProject>();
+		if (scope !== undefined && this.actions.readStoreUpdate && this.actions.storeAvailable?.() !== false) {
+			for (const p of projects) {
+				if (p.storeImported && p.version && p.uri.startsWith('file:') && !p.previewOnly && !p.builtin && !p.managed && !p.missing && !p.remote) {
+					targets.set(p.uri, p);
+				}
+			}
+		}
+		const sameCopy = (uri: string, p: LaunchpadProject) => {
+			const previous = this.storeUpdateTargets.get(uri);
+			return scope === this.storeUpdateScope && previous?.version === p.version && previous?.projectId === p.projectId;
+		};
+		if (scope === this.storeUpdateScope && targets.size === this.storeUpdateTargets.size && Array.from(targets).every(([uri, p]) => sameCopy(uri, p))) { return; }
+		const retained = new Map<string, string>();
+		for (const [uri, version] of this.storeUpdates) {
+			const project = targets.get(uri);
+			if (project && sameCopy(uri, project)) { retained.set(uri, version); }
+		}
+		this.storeUpdateScope = scope;
+		this.storeUpdateTargets = targets;
+		this.publishStoreUpdates(retained);
+		this.refreshStoreUpdates();
 	}
 
-	private publishStoreUpdateCount(): void {
-		const count = this.storeUpdates.size;
-		this.updatesButton.hidden = !count;
-		this.updatesButton.textContent = count ? this.t('Updates', '有更新') : '';
-		this.updatesButton.setAttribute('aria-label', count ? this.t(`Updates, ${count}`, `有更新，${count} 个项目`) : this.t('Updates', '有更新'));
-		this.actions.storeUpdateCountChanged?.(count);
+	private publishStoreUpdates(updates: Map<string, string>): void {
+		if (updates.size === this.storeUpdates.size && Array.from(updates).every(([uri, version]) => this.storeUpdates.get(uri) === version)) { return; }
+		this.storeUpdates = updates;
+		this.updatesButton.hidden = !updates.size && this.filter !== 'updates';
+		this.actions.storeUpdateCountChanged?.(updates.size);
+		if (this.selected) { this.selectedStoreUpdate.value?.update(updates.get(this.selected)); }
+		for (const [uri, label] of this.updateLabels) { this.updateVersionLabel(label, uri); }
 	}
 
-	private scheduleStoreUpdates(force = false): void {
-		if (force) { this.storeUpdateForce = true; }
-		if (!this.visible || this.preview || !this.loading.hidden || !this.actions.readStoreUpdate) { return; }
-		this.storeUpdateRefresh.schedule();
+	private updateVersionLabel(label: HTMLElement, uri: string): void {
+		const version = displayVersion(this.storeUpdates.get(uri));
+		label.hidden = !version;
+		label.textContent = version ? this.t(`Update available · ${version}`, `可更新至 ${version}`) : '';
 	}
 
-	private async readStoreUpdates(force = false): Promise<void> {
-		const projects = [...this.projects.values()].filter(project => this.eligibleStoreUpdate(project));
-		const signature = JSON.stringify(projects.map(project => [project.uri, project.version]));
-		if (!force && signature === this.storeUpdateSignature && this.storeUpdates.size) { return; }
-		this.storeUpdateSignature = signature;
-		const revision = ++this.storeUpdateRevision;
-		const updates = await Promise.all(projects.map(async project => [project.uri, await this.actions.readStoreUpdate!(project).catch(() => undefined)] as const));
-		if (revision !== this.storeUpdateRevision || signature !== this.storeUpdateSignature) { return; }
-		this.storeUpdates.clear();
-		for (const [uri, version] of updates) { if (version) { this.storeUpdates.set(uri, version); } }
-		this.publishStoreUpdateCount();
-		if (this.filter === 'updates') { this.render(); }
+	refreshStoreUpdates(): void {
+		++this.storeUpdateRevision;
+		if (this.launchpadVisible && this.storeUpdateTargets.size) { this.storeUpdateRefresh.schedule(); }
+		else { this.storeUpdateRefresh.cancel(); }
+	}
+
+	private async readStoreUpdates(): Promise<void> {
+		const revision = this.storeUpdateRevision;
+		const targets = this.storeUpdateTargets;
+		const read = this.actions.readStoreUpdate;
+		if (!read || !this.launchpadVisible || !targets.size) { return; }
+		const results = await Promise.all(Array.from(targets, async ([uri, project]) =>
+			[uri, await read(project).catch(() => this.storeUpdates.get(uri))] as const));
+		if (this._store.isDisposed || revision !== this.storeUpdateRevision) { return; }
+		const updates = new Map<string, string>();
+		for (const [uri, version] of results) { if (version) { updates.set(uri, version); } }
+		const membershipChanged = this.storeUpdates.size !== updates.size || Array.from(updates.keys()).some(uri => !this.storeUpdates.has(uri));
+		this.publishStoreUpdates(updates);
+		if (membershipChanged && this.filter === 'updates' && !this.detailOpen && !this.selectedGroup) { this.render(); }
+		this.storeUpdateRefresh.schedule(60_000);
 	}
 
 	update(recent: LaunchpadProject[], windows: LaunchpadProject[], canCreate: boolean, actionScope: string, category?: LibraryProjectCategory, builtinProjects: LaunchpadProject[] = [], loading = false, preview = false, workspaceOwner?: string, appearance?: LibraryAppearance, remoteRows?: LibraryAppearance['remoteRows']): void {
@@ -313,13 +347,11 @@ export class LaunchpadLibrary extends Disposable {
 			} else { this.content.removeAttribute('aria-busy'); }
 		}
 		if (loading) {
-			++this.storeUpdateRevision;
-			this.storeUpdateSignature = '';
-			this.storeUpdates.clear();
-			this.publishStoreUpdateCount();
+			this.watchStoreUpdates([], undefined);
 			this.published.update([], '', undefined, () => {}); this.originals.clear(); this.signature = ''; return;
 		}
-		const signature = JSON.stringify([recent, windows, actionScope, workspaceOwner, category, builtinProjects, preview, appearance?.key, appearance?.categoryLabel, remoteRows]); if (signature === this.signature) { this.readPublished(); this.scheduleStoreUpdates(true); return; }
+		const signature = JSON.stringify([recent, windows, actionScope, workspaceOwner, category, builtinProjects, preview, appearance?.key, appearance?.categoryLabel, remoteRows]);
+		if (signature === this.signature) { this.readPublished(); return; }
 		this.signature = signature; this.history = new Set(recent.map(p => p.uri));
 		this.category = category;
 		this.linkedProjects = new Set(category?.projectUris);
@@ -334,6 +366,7 @@ export class LaunchpadLibrary extends Disposable {
 		this.projects = new Map(recent.map(p => [p.uri, p]));
 		for (const p of windows) { if (!this.projects.has(p.uri)) { this.projects.set(p.uri, p); } }
 		for (const p of builtinProjects) { this.projects.set(p.uri, p); }
+		this.watchStoreUpdates(this.projects.values(), preview ? undefined : JSON.stringify([actionScope, workspaceOwner]));
 		this.originals = new Map(this.projects);
 		this.readPublished();
 		this.applyPublished();
@@ -349,8 +382,6 @@ export class LaunchpadLibrary extends Disposable {
 			const rail = this.index.scrollTop, shelf = this.shelf.scrollTop;
 			this.render(); this.index.scrollTop = rail; this.shelf.scrollTop = shelf;
 		}
-		this.storeUpdateSignature = '';
-		this.scheduleStoreUpdates(true);
 	}
 
 	private readPublished(): void {
@@ -396,7 +427,10 @@ export class LaunchpadLibrary extends Disposable {
 	showUpdates(): void {
 		this.search.value = '';
 		this.selectFilter('updates');
-		this.scheduleStoreUpdates();
+	}
+
+	leaveUpdates(): void {
+		if (this.filter === 'updates') { this.resetFilters(); }
 	}
 
 	private get indexExpansion(): Map<string, boolean> {
@@ -684,6 +718,12 @@ export class LaunchpadLibrary extends Disposable {
 		identity.append(name);
 		const { purpose, edition: copy, version, state } = this.projectTags(project);
 		if (version) { identity.append(element('small', 'lp-card-version', version)); }
+		if (this.storeUpdateTargets.has(project.uri)) {
+			const update = element('small', 'lp-card-update');
+			this.updateLabels.set(project.uri, update);
+			this.updateVersionLabel(update, project.uri);
+			identity.append(update);
+		}
 		if (state) { identity.append(element('small', 'lp-state', state)); }
 
 		const tags = element('span', 'lp-card-tags');
@@ -893,6 +933,7 @@ export class LaunchpadLibrary extends Disposable {
 	private render(activityOnly = false): void {
 		if (!this.pendingSelection) { this.openingDeadline.cancel(); }
 		const t = this.t, query = this.search.value.trim().toLocaleLowerCase();
+		this.updatesButton.hidden = !this.storeUpdates.size && this.filter !== 'updates';
 		for (const b of this.filters.querySelectorAll('button')) {
 			b.setAttribute('aria-pressed', String(b.dataset.id === this.filter));
 			if (b.dataset.id === this.filter) {
@@ -951,6 +992,7 @@ export class LaunchpadLibrary extends Disposable {
 		};
 		this.updateIndexStatuses();
 		if (activityOnly && (selected || group)) { restoreFocus(); return; }
+		this.updateLabels.clear();
 		this.updateWorkbenchLabels.length = 0;
 		if (selected) {
 			const showDetails = (detail: HTMLElement) => {
@@ -1095,7 +1137,8 @@ export class LaunchpadLibrary extends Disposable {
 		this.content.replaceChildren();
 		const showBuiltins = builtins.length > 0;
 		if (!group && !rows.length && !showBuiltins) {
-			const message = (!query && category?.emptyLabel) || (query || this.filter !== 'all' ? t('No matching projects.', '没有匹配的项目。') : t('No projects in your library yet.', '仓库里还没有项目。'));
+			const message = !query && filter === 'updates' ? t('No project updates available.', '暂无需要更新的项目。')
+				: (!query && category?.emptyLabel) || (query || this.filter !== 'all' ? t('No matching projects.', '没有匹配的项目。') : t('No projects in your library yet.', '仓库里还没有项目。'));
 			const empty = element('p', 'lp-empty'); empty.append(icon('library'), message); this.content.append(empty); return;
 		}
 		const gallery = (title: string, group: string, projects: LaunchpadProject[], filters?: HTMLElement) => {
@@ -1124,7 +1167,8 @@ export class LaunchpadLibrary extends Disposable {
 		const remaining = rows.filter(p => !joined.has(p));
 		const builtin = builtins.filter(p => !joined.has(p));
 		if (remaining.length) {
-			const title = joined.size ? t('Other projects', '其他项目') : t('All projects', '所有项目');
+			const title = filter === 'updates' ? t('Projects with updates', '待更新项目')
+				: joined.size ? t('Other projects', '其他项目') : t('All projects', '所有项目');
 			gallery(category?.label ?? title, category ? 'product' : 'all', remaining);
 		}
 		if (builtin.length) { gallery(t('Built-in projects', '内置项目'), 'builtins', builtin); }
@@ -1135,7 +1179,11 @@ export class LaunchpadLibrary extends Disposable {
 		if (!this.preview && this.loading.hidden) { this.render(); }
 	}
 
-	setVisible(visible: boolean): void {
+	setVisible(visible: boolean, launchpadVisible = visible): void {
+		if (this.launchpadVisible !== launchpadVisible) {
+			this.launchpadVisible = launchpadVisible;
+			this.refreshStoreUpdates();
+		}
 		if (visible && !this.visible) {
 			// Membership can change in another tab while this detail view stays mounted.
 			for (const updateLabel of this.updateWorkbenchLabels) { updateLabel(); }
@@ -1143,34 +1191,19 @@ export class LaunchpadLibrary extends Disposable {
 		}
 		this.visible = visible;
 		this.usage?.view.setVisible(visible);
-		if (visible) {
-			this.selectedStoreUpdate.value?.refresh();
-			this.scheduleStoreUpdates(true);
-			const host = this.element.ownerDocument.defaultView;
-			if (!this.storeUpdateTimer && host) { this.storeUpdateTimer = host.setInterval(() => this.scheduleStoreUpdates(true), 60_000); }
-		} else if (this.storeUpdateTimer) {
-			this.element.ownerDocument.defaultView?.clearInterval(this.storeUpdateTimer);
-			this.storeUpdateTimer = undefined;
-		}
 	}
 
 	private projectStoreUpdate(project: LaunchpadProject): HTMLElement | undefined {
-		const read = this.actions.readStoreUpdate, install = this.actions.installStoreUpdate;
-		if (!read || !install || !project.storeImported || !project.version || project.missing || !project.uri.startsWith('file:')) { return undefined; }
-		let disposed = false;
-		let pending = false;
-		const refresh = () => {
-			if (disposed || pending || !this.visible) { return; }
-			pending = true;
-			void read(project).then(version => {
-				if (!disposed) { control.update(version); }
-			}, () => undefined).finally(() => { pending = false; });
-		};
-		const control = storeUpgradeControl(this.t, project.uri, ready => !disposed && this.visible ? install(project, ready) : Promise.resolve(false));
-		const host = this.element.ownerDocument.defaultView!;
-		const timer = host.setInterval(refresh, 60_000);
-		this.selectedStoreUpdate.value = { refresh, dispose: () => { disposed = true; control.dispose(); host.clearInterval(timer); } };
-		refresh();
+		const install = this.actions.installStoreUpdate;
+		if (!install || !this.storeUpdateTargets.has(project.uri)) { return undefined; }
+		const control = storeUpgradeControl(this.t, project.uri, async ready => {
+			if (!this.visible || this.selectedStoreUpdate.value !== control) { return false; }
+			const result = await install(project, ready);
+			if (result === true) { this.refreshStoreUpdates(); }
+			return result;
+		});
+		this.selectedStoreUpdate.value = control;
+		control.update(this.storeUpdates.get(project.uri));
 		return control.element;
 	}
 

@@ -118,19 +118,25 @@
 .lp-brand img { width: 23px; aspect-ratio: 1; flex: none; object-fit: contain; }
 .lp-wordmark,.lp-account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio-launchpad .lp-tool { flex: none; width: 28px; height: 28px; padding: 0; border-radius: 7px; position: relative; }
-.lp-tabs { display: grid; gap: 2px; }
-.lp-download-count {
-	margin-inline-start: auto; min-width: 20px; padding: 0 6px; border-radius: var(--vscode-cornerRadius-circle,9999px);
-	text-align: center; font-size: var(--vscode-fontSize-label1,12px); font-weight: var(--vscode-fontWeight-semiBold,600);
-	font-variant-numeric: tabular-nums; line-height: 20px; color: var(--vscode-badge-foreground,var(--lp-bg)); background: var(--vscode-badge-background,var(--lp-accent));
+.lp-tabs { display: grid; grid-template-columns: minmax(0,1fr); gap: 2px; container-type: inline-size; }
+.lp-tab-row { display: flex; align-items: center; border-radius: var(--vscode-cornerRadius-large,8px); }
+.studio-launchpad .lp-tab-row [data-tab] { flex: 1; align-self: stretch; white-space: nowrap; }
+.studio-launchpad :is(.lp-tabs [data-tab], .lp-workbench-tab) { justify-content: start; padding: 8px 10px; gap: 10px; font-size: 14px; border-radius: 8px; }
+.studio-launchpad .lp-brand[aria-current=page],.lp-tab-row:has(> [aria-current=page]),.studio-launchpad .lp-chat-actions [aria-current=page],.studio-launchpad .lp-filters button[aria-pressed=true] { color: var(--lp-strong); background: var(--lp-active,var(--vscode-list-inactiveSelectionBackground)); }
+.studio-launchpad .lp-tab-status {
+	margin: 2px 6px 2px 0; padding: 4px 6px 4px 8px; gap: 4px; min-height: 26px; min-width: 0;
+	color: var(--lp-accent); background: color-mix(in srgb,var(--lp-accent) 8%,var(--lp-bg));
+	border: var(--vscode-strokeThickness,1px) solid var(--vscode-contrastBorder,color-mix(in srgb,var(--lp-accent) 20%,transparent));
+	border-radius: var(--vscode-cornerRadius-medium,6px); font-size: var(--vscode-fontSize-label1,12px);
+	font-variant-numeric: tabular-nums; line-height: 1.3; overflow-wrap: anywhere;
 }
-.lp-library-update-count {
-	margin-inline-start: auto; min-width: 20px; padding: 0 6px; border-radius: var(--vscode-cornerRadius-circle,9999px);
-	text-align: center; font-size: var(--vscode-fontSize-label1,12px); font-weight: var(--vscode-fontWeight-semiBold,600);
-	font-variant-numeric: tabular-nums; line-height: 20px; color: var(--vscode-badge-foreground,var(--lp-bg)); background: var(--vscode-badge-background,var(--lp-accent));
+.studio-launchpad .lp-tab-status > .codicon { color: inherit; flex: none; font-size: var(--vscode-codiconFontSize-compact,12px); }
+.studio-launchpad .lp-tab-status:hover:not(:disabled) { background: color-mix(in srgb,var(--lp-accent) 14%,var(--lp-bg)); border-color: var(--lp-accent); }
+.studio-launchpad .lp-tab-status:active { color: var(--vscode-textLink-activeForeground,var(--lp-accent)); }
+@container (max-width: 256px) {
+	.studio-launchpad .lp-tab-row [data-tab] { padding-inline-end: 4px; }
+	.studio-launchpad .lp-tab-status { margin-inline-end: 4px; padding-inline: 6px 4px; gap: 2px; }
 }
-.studio-launchpad :is(.lp-tabs button, .lp-workbench-tab) { justify-content: start; padding: 8px 10px; gap: 10px; font-size: 14px; border-radius: 8px; }
-.studio-launchpad .lp-brand[aria-current=page],.studio-launchpad :is(.lp-tabs, .lp-chat-actions) [aria-current=page],.studio-launchpad .lp-filters button[aria-pressed=true] { color: var(--lp-strong); background: var(--lp-active,var(--vscode-list-inactiveSelectionBackground)); }
 .lp-sidebar .lp-chat-rail { flex: 1; gap: 8px; border: none; padding: 0; }
 .lp-sidebar .lp-chat-actions { gap: 3px; }
 .studio-launchpad .lp-workbench-tab { flex: 1; min-width: 0; }
@@ -154,7 +160,7 @@
 @media (max-height: 580px) {
 	.lp-sidebar { overflow: auto; gap: 5px; }
 	.lp-sidebar .lp-chat-rail { min-height: 180px; }
-	.studio-launchpad :is(.lp-tabs button, .lp-workbench-tab) { padding-block: 4px; }
+	.studio-launchpad :is(.lp-tabs [data-tab], .lp-workbench-tab) { padding-block: 4px; }
 }
 .lp-has-unread::after { content: ''; position: absolute; top: 3px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--lp-accent); }
 .lp-avatar { position: relative; display: inline-grid; place-items: center; width: 32px; height: 32px; flex: none; overflow: hidden; border-radius: 5px; background: var(--lp-panel); }
@@ -303,7 +309,8 @@
 .lp-card-identity .lp-card-version,.lp-card-tags .lp-edition,.lp-card-location small { font-size: var(--vscode-fontSize-label1,12px); }
 .lp-card-tags .lp-purpose { padding: 2px 6px; border-radius: var(--vscode-cornerRadius-small,4px); background: var(--lp-hover); color: var(--lp-strong); font-size: var(--vscode-fontSize-label1,12px); }
 .lp-edition,.lp-variant-location { color: var(--lp-muted); font-size: 11px; }
-.lp-card-identity .lp-state { color: var(--lp-accent); }
+.lp-card-identity .lp-state,.lp-card-identity .lp-card-update { color: var(--lp-accent); }
+.lp-card-identity .lp-card-update { font-size: var(--vscode-fontSize-label1,12px); font-weight: var(--vscode-fontWeight-semiBold,600); }
 .lp-card-location { color: var(--lp-muted); flex-wrap: nowrap; gap: 6px; }
 .studio-launchpad .lp-card-location > .codicon { flex: none; font-size: var(--vscode-codiconFontSize-compact,12px); }
 /* Keep the end of long paths visible. The isolated text itself stays left to right. */

@@ -124,6 +124,11 @@
 	text-align: center; font-size: var(--vscode-fontSize-label1,12px); font-weight: var(--vscode-fontWeight-semiBold,600);
 	font-variant-numeric: tabular-nums; line-height: 20px; color: var(--vscode-badge-foreground,var(--lp-bg)); background: var(--vscode-badge-background,var(--lp-accent));
 }
+.lp-library-update-count {
+	margin-inline-start: auto; min-width: 20px; padding: 0 6px; border-radius: var(--vscode-cornerRadius-circle,9999px);
+	text-align: center; font-size: var(--vscode-fontSize-label1,12px); font-weight: var(--vscode-fontWeight-semiBold,600);
+	font-variant-numeric: tabular-nums; line-height: 20px; color: var(--vscode-badge-foreground,var(--lp-bg)); background: var(--vscode-badge-background,var(--lp-accent));
+}
 .studio-launchpad :is(.lp-tabs button, .lp-workbench-tab) { justify-content: start; padding: 8px 10px; gap: 10px; font-size: 14px; border-radius: 8px; }
 .studio-launchpad .lp-brand[aria-current=page],.studio-launchpad :is(.lp-tabs, .lp-chat-actions) [aria-current=page],.studio-launchpad .lp-filters button[aria-pressed=true] { color: var(--lp-strong); background: var(--lp-active,var(--vscode-list-inactiveSelectionBackground)); }
 .lp-sidebar .lp-chat-rail { flex: 1; gap: 8px; border: none; padding: 0; }

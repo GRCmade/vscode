@@ -36,6 +36,7 @@ interface DetailActionState { key: string; items: LibraryDetailAction[]; loading
 export interface LibraryActions {
 	listView?: boolean;
 	setListView?(list: boolean): void;
+	storeUpdateCountChanged?(count: number): void;
 	readPublished?: PublishedReader;
 	rememberPublished?(key: string, result: PublishedProjects, ids: readonly string[]): void;
 	storeAvailable?(): boolean;
@@ -92,9 +93,16 @@ export class LaunchpadLibrary extends Disposable {
 	private readonly search = element('input', 'lp-query');
 	private readonly filters = element('div', 'lp-filters');
 	private readonly categoryButton: HTMLButtonElement;
+	private readonly updatesButton!: HTMLButtonElement;
 	private readonly quickFilter: HTMLButtonElement;
 	private readonly expansion = new Map<string, boolean>();
 	private readonly filteredExpansion = new Map<string, boolean>();
+	private readonly storeUpdateRefresh = this._register(new RunOnceScheduler(() => { const force = this.storeUpdateForce; this.storeUpdateForce = false; void this.readStoreUpdates(force); }, 0));
+	private storeUpdateTimer?: number;
+	private storeUpdateRevision = 0;
+	private storeUpdateForce = false;
+	private storeUpdateSignature = '';
+	private readonly storeUpdates = new Map<string, string>();
 	private readonly statusRows = new Map<HTMLButtonElement, LaunchpadProject[]>();
 	private variants = new Map<string, LibraryVariant>();
 	private category?: LibraryProjectCategory;
@@ -193,9 +201,10 @@ export class LaunchpadLibrary extends Disposable {
 			b.dataset.id = id; this.filters.append(b);
 			return b;
 		};
-		for (const [id, label] of [['all', t('All', '全部')], ['source', t('Source', '源码')], ['installed', t('Installed', '已安装')],
+		for (const [id, label] of [['all', t('All', '全部')], ['updates', t('Updates', '有更新')], ['source', t('Source', '源码')], ['installed', t('Installed', '已安装')],
 			['instances', t('Bot instances', 'Bot 分身')], ['folder', t('Folders', '文件夹')], ['running', t('Running', '正在运行')]]) {
-			addFilter(id, label);
+			const filter = addFilter(id, label);
+			if (id === 'updates') { this.updatesButton = filter; filter.hidden = true; }
 		}
 		this.categoryButton = addFilter('product', ''); this.categoryButton.hidden = true;
 		const heading = element('div', 'lp-library-heading'), manage = element('div', 'lp-library-actions');
@@ -237,6 +246,38 @@ export class LaunchpadLibrary extends Disposable {
 		this.element.append(rail, this.shelf);
 	}
 
+	private eligibleStoreUpdate(project: LaunchpadProject): boolean {
+		return !!this.actions.readStoreUpdate && project.storeImported === true && !!project.version && !project.missing && project.uri.startsWith('file:');
+	}
+
+	private publishStoreUpdateCount(): void {
+		const count = this.storeUpdates.size;
+		this.updatesButton.hidden = !count;
+		this.updatesButton.textContent = count ? this.t('Updates', '有更新') : '';
+		this.updatesButton.setAttribute('aria-label', count ? this.t(`Updates, ${count}`, `有更新，${count} 个项目`) : this.t('Updates', '有更新'));
+		this.actions.storeUpdateCountChanged?.(count);
+	}
+
+	private scheduleStoreUpdates(force = false): void {
+		if (force) { this.storeUpdateForce = true; }
+		if (!this.visible || this.preview || !this.loading.hidden || !this.actions.readStoreUpdate) { return; }
+		this.storeUpdateRefresh.schedule();
+	}
+
+	private async readStoreUpdates(force = false): Promise<void> {
+		const projects = [...this.projects.values()].filter(project => this.eligibleStoreUpdate(project));
+		const signature = JSON.stringify(projects.map(project => [project.uri, project.version]));
+		if (!force && signature === this.storeUpdateSignature && this.storeUpdates.size) { return; }
+		this.storeUpdateSignature = signature;
+		const revision = ++this.storeUpdateRevision;
+		const updates = await Promise.all(projects.map(async project => [project.uri, await this.actions.readStoreUpdate!(project).catch(() => undefined)] as const));
+		if (revision !== this.storeUpdateRevision || signature !== this.storeUpdateSignature) { return; }
+		this.storeUpdates.clear();
+		for (const [uri, version] of updates) { if (version) { this.storeUpdates.set(uri, version); } }
+		this.publishStoreUpdateCount();
+		if (this.filter === 'updates') { this.render(); }
+	}
+
 	update(recent: LaunchpadProject[], windows: LaunchpadProject[], canCreate: boolean, actionScope: string, category?: LibraryProjectCategory, builtinProjects: LaunchpadProject[] = [], loading = false, preview = false, workspaceOwner?: string, appearance?: LibraryAppearance, remoteRows?: LibraryAppearance['remoteRows']): void {
 		this.createButton.disabled = loading || preview || !canCreate;
 		this.importButton.disabled = loading || preview;
@@ -271,8 +312,14 @@ export class LaunchpadLibrary extends Disposable {
 				this.render();
 			} else { this.content.removeAttribute('aria-busy'); }
 		}
-		if (loading) { this.published.update([], '', undefined, () => {}); this.originals.clear(); this.signature = ''; return; }
-		const signature = JSON.stringify([recent, windows, actionScope, workspaceOwner, category, builtinProjects, preview, appearance?.key, appearance?.categoryLabel, remoteRows]); if (signature === this.signature) { this.readPublished(); return; }
+		if (loading) {
+			++this.storeUpdateRevision;
+			this.storeUpdateSignature = '';
+			this.storeUpdates.clear();
+			this.publishStoreUpdateCount();
+			this.published.update([], '', undefined, () => {}); this.originals.clear(); this.signature = ''; return;
+		}
+		const signature = JSON.stringify([recent, windows, actionScope, workspaceOwner, category, builtinProjects, preview, appearance?.key, appearance?.categoryLabel, remoteRows]); if (signature === this.signature) { this.readPublished(); this.scheduleStoreUpdates(true); return; }
 		this.signature = signature; this.history = new Set(recent.map(p => p.uri));
 		this.category = category;
 		this.linkedProjects = new Set(category?.projectUris);
@@ -302,6 +349,8 @@ export class LaunchpadLibrary extends Disposable {
 			const rail = this.index.scrollTop, shelf = this.shelf.scrollTop;
 			this.render(); this.index.scrollTop = rail; this.shelf.scrollTop = shelf;
 		}
+		this.storeUpdateSignature = '';
+		this.scheduleStoreUpdates(true);
 	}
 
 	private readPublished(): void {
@@ -342,6 +391,12 @@ export class LaunchpadLibrary extends Disposable {
 		this.pendingSelection = this.selected = this.selectedGroup = undefined;
 		this.shelf.scrollTop = this.index.scrollTop = 0;
 		this.render();
+	}
+
+	showUpdates(): void {
+		this.search.value = '';
+		this.selectFilter('updates');
+		this.scheduleStoreUpdates();
 	}
 
 	private get indexExpansion(): Map<string, boolean> {
@@ -865,6 +920,7 @@ export class LaunchpadLibrary extends Disposable {
 		const members = category && new Set(category.projectUris);
 		const inFilter = (p: LaunchpadProject) => {
 			switch (filter) {
+				case 'updates': return this.storeUpdates.has(p.uri);
 				case 'installed': return p.distribution === 'release' || p.distribution === 'download';
 				case 'source': return p.distribution === 'source';
 				case 'instances': return !!p.managed;
@@ -1087,7 +1143,15 @@ export class LaunchpadLibrary extends Disposable {
 		}
 		this.visible = visible;
 		this.usage?.view.setVisible(visible);
-		if (visible) { this.selectedStoreUpdate.value?.refresh(); }
+		if (visible) {
+			this.selectedStoreUpdate.value?.refresh();
+			this.scheduleStoreUpdates(true);
+			const host = this.element.ownerDocument.defaultView;
+			if (!this.storeUpdateTimer && host) { this.storeUpdateTimer = host.setInterval(() => this.scheduleStoreUpdates(true), 60_000); }
+		} else if (this.storeUpdateTimer) {
+			this.element.ownerDocument.defaultView?.clearInterval(this.storeUpdateTimer);
+			this.storeUpdateTimer = undefined;
+		}
 	}
 
 	private projectStoreUpdate(project: LaunchpadProject): HTMLElement | undefined {

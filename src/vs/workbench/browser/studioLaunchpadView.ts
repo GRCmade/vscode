@@ -169,6 +169,9 @@ export class StudioLaunchpadView extends Disposable {
 		downloadCount.hidden = true;
 		downloadCount.setAttribute('aria-hidden', 'true');
 		const downloadLabel = t('Downloads', '下载管理');
+		const libraryUpdateCount = element('span', 'lp-library-update-count');
+		libraryUpdateCount.hidden = true;
+		libraryUpdateCount.setAttribute('aria-hidden', 'true');
 		const importProjects = (fromLibrary?: () => void) => this.picker.importProject(!!this.state?.platform, actions.pickFolders, actions.addFolders,
 			(value, remote) => remote ? void this.importRemoteProject(value) : actions.importLink(value), fromLibrary);
 		if (actions.botChats) {
@@ -199,6 +202,7 @@ export class StudioLaunchpadView extends Disposable {
 			b.title = name; b.ariaLabel = name;
 			b.replaceChildren(icon(glyph), element('span', 'lp-tab-caption', name));
 			if (id === 'store') { storeTab = b; }
+			if (id === 'library') { b.append(libraryUpdateCount); }
 			if (id === 'downloads') { b.append(downloadCount); }
 		}
 		this.downloads = this._register(new LaunchpadTransfers(t, actions.controlTransfer, count => {
@@ -225,6 +229,12 @@ export class StudioLaunchpadView extends Disposable {
 		}, actions.open, () => this.select('store'), () => this.workbench ? this.workbench.showHome() : this.select('library'));
 		this.library = this._register(new LaunchpadLibrary(t, {
 			...actions,
+			storeUpdateCountChanged: count => {
+				libraryUpdateCount.hidden = !count;
+				libraryUpdateCount.textContent = count ? String(count) : '';
+				libraryUpdateCount.title = libraryUpdateCount.ariaLabel = count
+					? t(`Updates available, ${count}`, `有更新，${count} 个项目`) : t('Updates available', '有更新');
+			},
 			listView: actions.botChats?.storage.getBoolean('studio.launchpad.libraryListView', StorageScope.PROFILE),
 			setListView: list => actions.botChats?.storage.store('studio.launchpad.libraryListView', list, StorageScope.PROFILE, StorageTarget.MACHINE),
 			inWorkbench: project => workbenchEntries(project).some(entry => this.workbench?.isJoined(project, entry)),
@@ -279,6 +289,11 @@ export class StudioLaunchpadView extends Disposable {
 			}
 			this.updateNavigation();
 		}));
+		libraryUpdateCount.onclick = event => {
+			event.stopPropagation();
+			this.select('library');
+			this.library.showUpdates();
+		};
 		this._register(addDisposableListener(this.element.ownerDocument, 'visibilitychange', () => this.updateLibraryVisibility()));
 		this._register(addDisposableListener(mainWindow, 'focus', () => { if (this.remoteOwner()) { this.remoteRefresh.schedule(); } }));
 		this.store = this._register(new LaunchpadStore(t, actions, () => this.updateNavigation()));

@@ -1,0 +1,78 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+/* Chromium can skip pointerleave on a direct jump to an out-of-process project frame.
+ * Keep the boundary crossing in the host only while the pointer is on the anchor or
+ * card. The frame receives input again immediately, not after the dismissal delay. */
+.monaco-workbench.studio-usage-hovered iframe { pointer-events: none !important; }
+.lp-account.studio-usage-pending .lp-avatar, .studio-profile-item.studio-usage-pending .accounts-avatar {
+	outline: 2px solid var(--vscode-progressBar-background, var(--vscode-focusBorder)); outline-offset: 1px;
+}
+.studio-account-usage {
+	position: fixed; inset: auto; box-sizing: border-box; margin: 0; padding: 0;
+	width: min(336px, calc(100vw - 16px)); max-height: min(490px, calc(100vh - 16px));
+	pointer-events: auto; -webkit-app-region: no-drag; -webkit-user-select: text; user-select: text;
+	font-family: inherit; font-size: var(--vscode-fontSize-body1, 13px); line-height: 1.45; font-variant-numeric: tabular-nums; letter-spacing: normal;
+	color: var(--vscode-menu-foreground, var(--vscode-foreground));
+	background: var(--vscode-menu-background, var(--vscode-editorWidget-background, var(--vscode-editor-background, Canvas)));
+	border: 1px solid var(--vscode-contrastBorder, var(--vscode-widget-border, var(--vscode-panel-border, #8883)));
+	border-radius: var(--vscode-cornerRadius-xLarge, 12px); overflow: hidden;
+	box-shadow: 0 5px 22px var(--vscode-widget-shadow, #0002); overflow-wrap: anywhere;
+}
+.studio-account-usage:popover-open { display: flex; flex-direction: column; }
+.studio-usage-header, .studio-usage-row, .studio-account-usage button {
+	display: flex; align-items: center; gap: 8px;
+}
+.studio-usage-header { padding: 10px 10px 6px 16px; }
+.studio-usage-header > .codicon { color: var(--vscode-textLink-foreground); }
+.studio-account-usage strong { font-weight: var(--vscode-fontWeight-semiBold, 600); }
+.studio-account-usage button {
+	flex: none; padding: 0; border: none; background: transparent; color: inherit; font: inherit;
+	cursor: pointer; justify-content: center; border-radius: var(--vscode-cornerRadius-medium, 6px);
+}
+.studio-account-usage button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -2px; }
+.studio-account-usage button:hover { background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground)); }
+.studio-account-usage button[aria-disabled="true"] { cursor: default; opacity: .7; }
+.studio-account-usage .studio-usage-refresh { width: 28px; height: 28px; margin-inline-start: auto; color: var(--vscode-descriptionForeground); }
+.studio-account-usage .studio-usage-account {
+	padding: 10px 16px; border-top: 1px solid var(--vscode-menu-separatorBackground, var(--vscode-panel-border, #8883)); border-radius: 0;
+	flex-direction: row-reverse; justify-content: space-between; font-size: var(--vscode-fontSize-label1, 12px);
+}
+.studio-usage-content {
+	overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: transparent transparent;
+	max-height: 400px; padding-inline: 16px;
+}
+.studio-usage-content:hover { scrollbar-color: var(--vscode-scrollbarSlider-background) transparent; }
+.studio-usage-content p { margin: 6px 0 16px; }
+.studio-usage-balance {
+	display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px;
+	padding: 8px 12px; margin: 2px 0 12px; border-radius: var(--vscode-cornerRadius-large, 8px);
+	background: color-mix(in srgb, var(--vscode-textLink-foreground, var(--vscode-focusBorder)) 8%, transparent);
+}
+.studio-usage-balance > strong { font-size: 21px; line-height: 1.25; grid-column: 1; grid-row: 2; }
+.studio-usage-balance > span { font-size: var(--vscode-fontSize-label1, 12px); color: var(--vscode-descriptionForeground); }
+.studio-usage-balance > span:first-child { grid-column: 1 / -1; }
+.studio-usage-balance > .studio-usage-detail { grid-column: 2; grid-row: 2; font-size: var(--vscode-fontSize-label2, 11px); text-align: right; }
+.studio-usage-plan { padding-bottom: 12px; }
+.studio-usage-plan + .studio-usage-plan { border-top: 1px solid var(--vscode-menu-separatorBackground, var(--vscode-panel-border, #8883)); padding-top: 12px; }
+.studio-usage-row { justify-content: space-between; }
+.studio-usage-kind {
+	flex: none; padding: 2px 6px; border-radius: var(--vscode-cornerRadius-medium, 6px); font-size: var(--vscode-fontSize-label2, 11px); color: var(--vscode-textLink-foreground);
+	background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+}
+.studio-usage-detail, .studio-usage-warning { font-size: var(--vscode-fontSize-label2, 11px); color: var(--vscode-descriptionForeground); }
+.studio-usage-meter { margin-top: 8px; font-size: var(--vscode-fontSize-label1, 12px); }
+.studio-usage-amount { text-align: end; font-weight: var(--vscode-fontWeight-semiBold, 600); }
+.studio-usage-warning { color: var(--vscode-editorWarning-foreground); }
+.studio-usage-meter progress {
+	display: block; width: 100%; height: 5px; margin: 4px 0; appearance: none; border: none;
+	border-radius: var(--vscode-cornerRadius-small, 4px); overflow: hidden; color: var(--vscode-progressBar-background, var(--vscode-focusBorder));
+}
+.studio-usage-meter progress.studio-usage-warning { color: var(--vscode-editorWarning-foreground); }
+.studio-usage-meter progress::-webkit-progress-bar { background: color-mix(in srgb, var(--vscode-foreground, var(--vscode-menu-foreground)) 12%, transparent); }
+.studio-usage-meter progress::-webkit-progress-value { background: currentColor; border-radius: inherit; }
+@media (max-width: 320px) {
+	.studio-usage-balance { display: flex; flex-direction: column; align-items: start; }
+}

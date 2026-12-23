@@ -19,6 +19,7 @@ import { IContextViewService, IOpenContextView } from '../../../platform/context
 import { INotificationService } from '../../../platform/notification/common/notification.js';
 
 interface AccountMenuState {
+	billingScope?: string;
 	status: 'signed-out' | 'checking' | 'authenticated' | 'expired' | 'error';
 	statusLabel: string;
 	name: string;

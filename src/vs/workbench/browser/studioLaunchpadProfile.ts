@@ -16,6 +16,7 @@ import { button, element, icon, LaunchpadLabel, LaunchpadOption, LaunchpadPicker
 const botBadgeMask = studioProjectGlyphMask('bot');
 
 export interface LaunchpadMenuAccount {
+	billingScope?: string;
 	name: string; email?: string | null; avatarUrl?: string; scopeKey?: string; workspaceOwner?: string; storeScopeKey?: string;
 	status: 'signed-out' | 'checking' | 'authenticated' | 'expired' | 'error'; statusLabel?: string; hasAccount: boolean;
 }
@@ -26,6 +27,7 @@ export function launchpadAccount(state: LaunchpadMenuAccount | undefined): Launc
 	const { workspaceOwner, storeScopeKey, status, statusLabel } = state;
 	const hasAccount = state.hasAccount && status !== 'signed-out' && status !== 'expired';
 	return {
+		billingScope: hasAccount && status === 'authenticated' ? state.billingScope : undefined,
 		name: hasAccount ? state.name : '', email: hasAccount ? state.email : undefined, avatarUrl: hasAccount ? state.avatarUrl : undefined,
 		scopeKey: hasAccount ? state.scopeKey : undefined, workspaceOwner, storeScopeKey, status, statusLabel, hasAccount, signedIn: status === 'authenticated' && hasAccount,
 	};

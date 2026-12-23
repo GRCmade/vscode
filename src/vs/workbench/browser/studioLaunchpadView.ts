@@ -25,6 +25,7 @@ import { avatar, InboxAction, LaunchpadAccount, LaunchpadInbox, LaunchpadProfile
 import { LaunchpadStore, StoreActions } from './studioLaunchpadStore.js';
 import { StudioLaunchpadStoreFrame } from './studioLaunchpadStoreFrame.js';
 import { StudioLaunchpadUpdate, type LaunchpadVersion } from './studioLaunchpadUpdate.js';
+import { StudioAccountUsage } from './studioAccountUsage.js';
 import { projectAvatarSource } from './studioProjectDetails.js';
 import type { LibraryAppearance } from './studioPublishedProjects.js';
 
@@ -67,6 +68,7 @@ export class StudioLaunchpadView extends Disposable {
 	private readonly panels = element('main', 'lp-panels');
 	private readonly commandCenter: HTMLButtonElement;
 	private readonly settingsButton: HTMLButtonElement;
+	private readonly accountUsage: StudioAccountUsage;
 	private readonly accountName = element('span', 'lp-account-name');
 	private readonly sidebar = element('aside', 'lp-sidebar');
 	private readonly toggle: HTMLButtonElement;
@@ -159,6 +161,7 @@ export class StudioLaunchpadView extends Disposable {
 		this.bell.hidden = !actions.profile;
 		this.settingsButton = button('', '', actions.settings, 'lp-account');
 		this.settingsButton.title = this.settingsButton.ariaLabel = t('Account and settings', '账号与设置');
+		this.accountUsage = this._register(new StudioAccountUsage(this.settingsButton, commands, language));
 		const utilities = element('div', 'lp-utilities');
 		utilities.append(this.commandCenter, this.bell);
 		this.tabs.setAttribute('aria-label', t('Launchpad navigation', '启动台导航'));
@@ -370,6 +373,7 @@ export class StudioLaunchpadView extends Disposable {
 	}
 
 	private setCollapsed(value: boolean): void {
+		if (value) { this.accountUsage.hide(); }
 		this.collapsed = value;
 		this.saveSplashWidth();
 		this.sidebar.hidden = value;
@@ -467,7 +471,7 @@ export class StudioLaunchpadView extends Disposable {
 	get canDropProject(): boolean { return !this.element.hidden && !this.state?.libraryLoading && !this.state?.libraryPreview && !this.picker.dialog.open && !this.search.isOpen && !this.library.hasBotModal; }
 	setProjectDropActive(active: boolean): void { this.drop.hidden = !active; }
 	setVisible(visible: boolean): void {
-		if (!visible) { this.library.closeBotModal(); }
+		if (!visible) { this.accountUsage.hide(); this.library.closeBotModal(); }
 		this.element.hidden = !visible;
 		this.drop.hidden = true;
 		this.updateLibraryVisibility();
@@ -583,6 +587,8 @@ export class StudioLaunchpadView extends Disposable {
 		if (state.libraryLoading || state.libraryPreview) { this.setProjectDropActive(false); }
 		// The preview avatar's name is only an initial, not the account's display name.
 		const accountLabel = !state.toolbar || state.toolbar.key === state.account?.scopeKey ? state.account?.name : undefined;
+		this.accountUsage.update(state.platform && accountLabel && state.account?.signedIn ? state.account.billingScope : undefined);
+		this.settingsButton.title = this.accountUsage.enabled ? '' : this.settingsButton.ariaLabel!;
 		this.accountName.textContent = accountLabel || this.t('Settings', '设置');
 		if (previous?.account?.scopeKey !== state.account?.scopeKey || previous?.account?.workspaceOwner !== state.account?.workspaceOwner || previous?.account?.signedIn !== state.account?.signedIn) { this.closePicker(); }
 		const toolbar = state.toolbar ?? { key: state.account?.scopeKey, avatar: state.account, unread: state.notificationUnread };

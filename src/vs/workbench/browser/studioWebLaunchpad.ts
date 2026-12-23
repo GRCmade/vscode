@@ -698,7 +698,7 @@ export class StudioWebLaunchpad extends Disposable {
 			if (workspace && !workspace.query && !workspace.fragment && workspace.path.endsWith('.code-workspace')) {
 				if (action !== 'open-folder-bot') {
 					this.projectRefresh.schedule(0);
-					this.view.addProjects([result.workspace], true, action === 'create-folder-bot' ? uri.toString() : undefined);
+					this.view.addProjects([result.workspace]);
 				} else if (conversationId) { await this.host.openWindow([{ workspaceUri: workspace }], { forceNewWindow: true, studioProjectEntry: { conversationId } }); }
 				else { await this.host.openWorkspaceInNewTab({ workspaceUri: workspace }, current); }
 			}

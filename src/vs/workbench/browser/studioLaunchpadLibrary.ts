@@ -773,9 +773,9 @@ export class LaunchpadLibrary extends Disposable {
 	}
 
 	static indexRow(p: LaunchpadProject, t: LaunchpadLabel, layout: 'root' | 'child' | 'shortcut' | 'instance', select: (event: MouseEvent) => void,
-		parent?: LaunchpadProject, variant?: LibraryVariant, location?: string): HTMLButtonElement {
+		{ parent, variant, location, showType = true }: { parent?: LaunchpadProject; variant?: LibraryVariant; location?: string; showType?: boolean } = {}): HTMLButtonElement {
 		const child = layout === 'child', shortcut = layout === 'shortcut';
-		const purpose = projectPurpose(p, t), copy = edition(p, t), version = displayVersion(p.version);
+		const copy = edition(p, t), version = displayVersion(p.version);
 		const prefix = parent ? parent.name + ' · ' : '';
 		const shortName = prefix && p.name.startsWith(prefix) ? p.name.slice(prefix.length) || p.name : p.name;
 		const name = child && !p.managed ? copy : shortName;
@@ -788,16 +788,18 @@ export class LaunchpadLibrary extends Disposable {
 			row.append(glyph && !p.managed ? icon(glyph) : projectMark(p));
 			if (!p.managed) { label.classList.add('lp-edition'); }
 			if (location) { caption.append(element('small', 'lp-variant-location lp-ellipsis', location)); }
-			if (p.managed) { caption.append(element('small', 'lp-purpose lp-ellipsis', t('Instance', '分身'))); }
-			else if (version) { caption.append(element('small', 'lp-card-version lp-ellipsis', version)); }
+			if (p.managed && showType) { caption.append(element('small', 'lp-purpose lp-ellipsis', t('Instance', '分身'))); }
+			if (!p.managed && version) { caption.append(element('small', 'lp-card-version lp-ellipsis', version)); }
 		} else {
 			row.append(projectMark(p));
 			if (layout === 'instance' || shortcut && p.managed) {
 				caption.classList.add('lp-instance-context');
 				caption.append(element('small', 'lp-ellipsis', parent?.name ?? p.path));
-			} else {
-				const hint = shortcut && variant ? [copy, version, location].filter(Boolean).join(' · ') : purpose;
-				caption.append(element('small', 'lp-purpose lp-ellipsis', hint));
+			} else if (shortcut && variant) {
+				const hint = [showType || p.distribution ? copy : undefined, version, location].filter(Boolean).join(' · ');
+				if (hint) { caption.append(element('small', 'lp-purpose lp-ellipsis', hint)); }
+			} else if (showType) {
+				caption.append(element('small', 'lp-purpose lp-ellipsis', projectPurpose(p, t)));
 			}
 		}
 		row.append(caption);
@@ -810,7 +812,7 @@ export class LaunchpadLibrary extends Disposable {
 
 	private indexLine(p: LaunchpadProject, layout: 'root' | 'child' | 'shortcut' | 'instance', location?: string): HTMLElement {
 		const shortcut = layout === 'shortcut';
-		const row = LaunchpadLibrary.indexRow(p, this.t, layout, () => this.show(p.uri), this.parentProject(p), this.variants.get(p.uri), location);
+		const row = LaunchpadLibrary.indexRow(p, this.t, layout, () => this.show(p.uri), { parent: this.parentProject(p), variant: this.variants.get(p.uri), location });
 		const line = element('div', 'lp-index-line'); line.append(row);
 		row.dataset.key = (shortcut ? 'shortcut:' : 'index:') + p.uri;
 		if (p.uri === this.selected) { row.setAttribute('aria-current', 'page'); }

@@ -27,7 +27,6 @@ import { StudioLoading } from './studioLoading.js';
 import { newTaskLabel, WorkbenchHome, type WorkbenchHomeItem } from './studioLaunchpadHome.js';
 import { LaunchpadLibrary } from './studioLaunchpadLibrary.js';
 import { compareLibraryRows, displayVersion, libraryGroups, libraryVariants, type LibraryGroup, type LibraryVariant } from './studioLaunchpadVariants.js';
-import { projectPurpose } from './studioProjectDetailsView.js';
 import { button, element, icon, LaunchpadLabel, LaunchpadPicker, type LaunchpadSearch, type LaunchpadSearchOption, type HistoryHit } from './studioLaunchpadPicker.js';
 import { onDidChangeStoreUpgrade, projectAvatarSource, storeInstallation } from './studioProjectDetails.js';
 import type { LaunchpadState } from './studioLaunchpadView.js';
@@ -561,7 +560,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const positions = new Map(rows.map((item, index) => [item, index]));
 		const entry = (item: PreviewEntry) => {
 			const line = element('div', 'lp-index-line');
-			const row = LaunchpadLibrary.indexRow(project(item), t, item.workbenchPinnedAt ? 'shortcut' : 'root', () => this.previewAction(item));
+			const row = LaunchpadLibrary.indexRow(project(item), t, item.workbenchPinnedAt ? 'shortcut' : 'root', () => this.previewAction(item), { showType: false });
 			row.classList.add('lp-preview-row');
 			row.dataset.previewIndex = String(positions.get(item));
 			line.append(row);
@@ -1236,7 +1235,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			this.tips.hide();
 			if (this.expandedProjects.has(key)) { this.expandedProjects.delete(key); } else { this.expandedProjects.add(key); }
 			updateHistory();
-		}, parent, variant, location);
+		}, { parent, variant, location, showType: false });
 		if (collapsible) {
 			// Repeated clicks toggle the list. Keep ordinary drag selection available for copying.
 			row.addEventListener('mousedown', event => {
@@ -1283,7 +1282,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const branch = element('div', 'lp-index-branch'), header = element('div', 'lp-index-header');
 		const children = element('div', 'lp-index-children');
 		const title = button('', '', () => toggle.click(), 'lp-variants-toggle');
-		title.append(projectMark(first), element('span', 'lp-project-name lp-ellipsis', group.title), element('small', 'lp-purpose lp-ellipsis', projectPurpose(first, this.t)));
+		title.append(projectMark(first), element('span', 'lp-project-name lp-ellipsis', group.title));
 		title.title = group.title; title.ariaLabel = group.title; title.dataset.chatFocus = key;
 		const selected = members.some(p => this.isSelected(p));
 		const highlight = selected && !members.some(p => this.isSelected(p) && p.group.sessions.some(chat => chat.id === this.selected?.id));

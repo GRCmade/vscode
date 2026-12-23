@@ -113,7 +113,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	get hasStartupContent(): boolean { return !!this.preview.length || this.visible && this.projects.size > 0; }
 	private get loaded(): boolean { return [...this.sources.values()].every(source => source.loaded); }
 	readonly element = element('div', 'lp-chats');
-	private readonly tree = element('div', 'lp-chat-tree lp-index lp-scroll');
+	private readonly tree = element('div', 'lp-chat-tree lp-index');
 	private readonly body = element('div', 'lp-chat-body');
 	private readonly placeholder = element('div', 'lp-chat-placeholder');
 	private readonly transition = new StudioLoading();
@@ -175,7 +175,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private readonly imports = new Map<string, { added: number; reveal: boolean }>();
 	private readonly retryImports = this._register(new RunOnceScheduler(() => this.applyImports(), 0));
 
-	constructor(private readonly t: LaunchpadLabel, private readonly commands: ICommandService, private readonly picker: LaunchpadPicker, private readonly commandCenter: LaunchpadSearch, private readonly contextMenu: IContextMenuService,
+	constructor(private readonly t: LaunchpadLabel, sidebarScroll: HTMLElement, private readonly commands: ICommandService, private readonly picker: LaunchpadPicker, private readonly commandCenter: LaunchpadSearch, private readonly contextMenu: IContextMenuService,
 		private readonly actions: BotChatActions, private readonly notifications: INotificationService, private readonly activate: () => void, private readonly library: (uri?: string) => void, private readonly reveal: ((p: LaunchpadProject) => void) | undefined,
 		private readonly copyPath: (p: LaunchpadProject) => void, private readonly membershipChanged: () => void,
 		importProjects: (fromLibrary: () => void) => void,
@@ -218,16 +218,15 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.folderBot.hidden = true;
 		const importToWorkbench = () => importProjects(() => this.showAdd());
 		this.home = this._register(new WorkbenchHome(t, importToWorkbench, origin => this.showAdd(origin), commands));
-		this.homeButton = button(t('Workbench', '工作台'), 'layout', () => this.showHome(), 'lp-workbench-tab');
+		this.homeButton = button(t('New task', '新任务'), 'new-session', () => this.showHome(true), 'lp-workbench-new');
 		this.homeButton.id = 'lp-tab-workbench';
 		this.homeButton.setAttribute('aria-controls', 'lp-page-workbench');
-		const task = this.tool(t('New task', '新建任务'), 'new-session', () => this.showHome(true));
-		task.classList.add('lp-workbench-new');
 		this.addButton = this.tool(t('Import to Workbench', '导入到工作台'), 'folder-opened', importToWorkbench);
 		this.addButton.classList.add('lp-chat-add');
 		this.addButton.setAttribute('aria-haspopup', 'dialog');
-		tools.append(this.homeButton, task, this.addButton);
-		rail.append(tools, this.tree);
+		tools.append(this.homeButton, this.addButton);
+		sidebarScroll.append(this.tree);
+		rail.append(tools, sidebarScroll);
 		this.transition.element.classList.add('lp-workbench-transition');
 		this.body.append(this.placeholder);
 		this.area.append(this.body);

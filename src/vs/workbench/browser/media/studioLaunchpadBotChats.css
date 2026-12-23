@@ -53,6 +53,7 @@
 .lp-index-pinned-chats .lp-chat-link > img { flex: none; width: 18px; height: 18px; border-radius: 3px; }
 .lp-index-pinned-chats .lp-chat-text { line-height: 1.3; }
 .lp-chat-tree {
+	scrollbar-gutter: stable;
 	--sh-history-muted: var(--lp-muted);
 	--sh-history-inset: var(--lp-row-inset);
 	--sh-history-hover: var(--lp-hover);

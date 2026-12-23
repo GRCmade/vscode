@@ -28,7 +28,7 @@ export function icon(name: string): HTMLElement {
 	return node;
 }
 
-export function button(text: string, glyph: string, action: () => void, className = ''): HTMLButtonElement {
+export function button(text: string, glyph: string, action: (event: MouseEvent) => void, className = ''): HTMLButtonElement {
 	const node = element('button', className);
 	node.type = 'button';
 	if (glyph) { node.append(icon(glyph)); }

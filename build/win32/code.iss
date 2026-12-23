@@ -1554,10 +1554,29 @@ begin
   Result := FileExists(ExpandConstant('{param:cancel}'))
 end;
 
+var
+  BackgroundUpdateSucceeded: Boolean;
+  RestartPage: TOutputMarqueeProgressWizardPage;
+
+// Ordinary exits stay silent. On an explicit restart, setup owns a single visible
+// progress page from shutdown through the in-place file replacement.
+procedure ShowRestartProgress();
+begin
+  if (RestartPage <> nil) or LockFileExists() or SessionEndFileExists() or CancelFileExists() then
+    Exit;
+
+  CreateMutex('{#AppMutex}-restarting');
+  RestartPage := CreateOutputMarqueeProgressPage(ExpandConstant('{cm:UpdatingApplication,{#NameLong}}'),
+    ExpandConstant('{cm:UpdateWillReopen,{#NameLong}}'));
+  RestartPage.Show;
+  WizardForm.Show;
+  RestartPage.Animate;
+end;
+
 function ShouldRunAfterUpdate(): Boolean;
 begin
   if IsBackgroundUpdate() then
-    Result := not LockFileExists()
+    Result := BackgroundUpdateSucceeded and not LockFileExists() and not SessionEndFileExists() and not CancelFileExists()
   else
     Result := True;
 end;
@@ -1839,10 +1858,76 @@ end;
 #include AddBackslash(SourcePath) + "copilot.iss"
 #endif
 
+procedure WaitForApplicationExit();
+var
+  WaitMs: Integer;
+begin
+  Log('Checking whether application is still running...');
+  WaitMs := 0;
+  while CheckForMutexes('{#AppMutex}') do begin
+    if CancelFileExists() or SessionEndFileExists() then begin
+      Log('Update cancelled or session ending while waiting for the application to exit.');
+      DeleteFile(ExpandConstant('{app}\updating_version'));
+      Abort;
+    end;
+    ShowRestartProgress();
+    if RestartPage = nil then begin
+      Sleep(500);
+      Continue;
+    end;
+
+    // Pump window messages while waiting, even if another Studio instance is still running.
+    RestartPage.Animate;
+    Sleep(100);
+    WaitMs := WaitMs + 100;
+    if (WaitMs >= 30000) and CheckForMutexes('{#AppMutex}') then begin
+      if MsgBox(ExpandConstant('{cm:UpdateWaitingForExit,{#NameLong}}'), mbInformation, MB_RETRYCANCEL) = IDCANCEL then begin
+        Log('User cancelled while waiting for the application to exit.');
+        DeleteFile(ExpandConstant('{app}\updating_version'));
+        Abort;
+      end;
+      WaitMs := 0;
+    end;
+  end;
+  Log('Application appears not to be running.');
+end;
+
+procedure InstallStagedUpdate();
+var
+  UpdaterStarted: Boolean;
+  UpdateResultCode: Integer;
+begin
+  ShowRestartProgress();
+  StopTunnelServiceIfNeeded();
+  Log('Invoking inno_updater for background update');
+  // Setup owns the progress page. Do not also open the helper's progress window.
+  UpdaterStarted := Exec(ExpandConstant('{app}\{#VersionedResourcesFolder}\tools\inno_updater.exe'),
+    '"' + GetExtendedLengthPath(ExpandConstant('{app}\{#ExeBasename}.exe')) + '" true "' + ExpandConstant('{cm:UpdatingApplication,{#NameLong}}') + '"',
+    '', SW_SHOW, ewWaitUntilTerminated, UpdateResultCode);
+  BackgroundUpdateSucceeded := UpdaterStarted and (UpdateResultCode = 0) and FileExists(ExpandConstant('{app}\{#ExeBasename}.exe'));
+  if not BackgroundUpdateSucceeded then begin
+    Log('inno_updater failed: started=' + BoolToStr(UpdaterStarted) + ', code=' + IntToStr(UpdateResultCode));
+    // Exit code 1 is reported by the helper with a link to its diagnostic log.
+    if not UpdaterStarted or (UpdateResultCode <> 1) then
+      MsgBox(ExpandConstant('{cm:UpdateInstallFailed,{#NameLong}}'), mbError, MB_OK);
+    Exit;
+  end;
+  DeleteFile(ExpandConstant('{app}\updating_version'));
+  CreateMutex('{#AppMutex}-installed');
+  Log('inno_updater completed successfully');
+end;
+
+// Exceptions in ssPostInstall are non-fatal to setup. A failed swap must not report success.
+function GetCustomSetupExitCode(): Integer;
+begin
+  Result := 0;
+  if IsBackgroundUpdate() and not BackgroundUpdateSucceeded then
+    Result := 1;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  UpdateResultCode: Integer;
-	StartServiceResultCode: Integer;
+  UpdateResultCode, StartServiceResultCode: Integer;
 begin
   if CurStep = ssPostInstall then
   begin
@@ -1867,35 +1952,27 @@ begin
       CreateMutex('{#AppMutex}-ready');
       DeleteFile(GetUpdateProgressFilePath());
 
-      Log('Checking whether application is still running...');
-      while (CheckForMutexes('{#AppMutex}')) do
-      begin
-        if CancelFileExists() then
-        begin
-          Log('Cancel file detected, aborting background update.');
-          DeleteFile(ExpandConstant('{app}\updating_version'));
-          Abort;
+      try
+        WaitForApplicationExit();
+        if not SessionEndFileExists() and not CancelFileExists() then begin
+          InstallStagedUpdate();
+          #if "system" == InstallTarget
+            if BackgroundUpdateSucceeded and IsVersionedUpdate() then begin
+              KillContextMenuComSurrogate();
+              Log('Invoking inno_updater to remove previous installation folder');
+              Exec(ExpandConstant('{app}\{#VersionedResourcesFolder}\tools\inno_updater.exe'), ExpandConstant('"--gc" "{app}\{#ExeBasename}.exe" "{#VersionedResourcesFolder}" "{#ExeBasename}.exe"'), '', SW_SHOW, ewWaitUntilTerminated, UpdateResultCode);
+              Log('inno_updater completed gc successfully');
+            end;
+          #endif
+        end else begin
+          Log('Skipping inno_updater.exe call because OS session is ending or cancel was requested');
         end;
-        Sleep(1000)
-      end;
-      Log('Application appears not to be running.');
-
-      if not SessionEndFileExists() and not CancelFileExists() then begin
-        StopTunnelServiceIfNeeded();
-        Log('Invoking inno_updater for background update');
-        Exec(ExpandConstant('{app}\{#VersionedResourcesFolder}\tools\inno_updater.exe'), '"' + GetExtendedLengthPath(ExpandConstant('{app}\{#ExeBasename}.exe')) + '" ' + BoolToStr(LockFileExists()) + ' "' + ExpandConstant('{cm:UpdatingApplication,{#NameLong}}') + '"', '', SW_SHOW, ewWaitUntilTerminated, UpdateResultCode);
-        DeleteFile(ExpandConstant('{app}\updating_version'));
-        Log('inno_updater completed successfully');
-        #if "system" == InstallTarget
-          if IsVersionedUpdate() then begin
-            KillContextMenuComSurrogate();
-            Log('Invoking inno_updater to remove previous installation folder');
-            Exec(ExpandConstant('{app}\{#VersionedResourcesFolder}\tools\inno_updater.exe'), ExpandConstant('"--gc" "{app}\{#ExeBasename}.exe" "{#VersionedResourcesFolder}" "{#ExeBasename}.exe"'), '', SW_SHOW, ewWaitUntilTerminated, UpdateResultCode);
-            Log('inno_updater completed gc successfully');
-          end;
-        #endif
-      end else begin
-        Log('Skipping inno_updater.exe call because OS session is ending or cancel was requested');
+      finally
+        // Restore the installing page before setup advances to the post-install Run entries.
+        if RestartPage <> nil then begin
+          WizardForm.Hide;
+          RestartPage.Hide;
+        end;
       end;
     end else begin
       if IsVersionedUpdate() then begin
@@ -1917,7 +1994,7 @@ begin
 
 #ifdef CopilotShim
     // Background updates publish the shim only after inno_updater has applied the update.
-    if IsNotBackgroundUpdate() or (not SessionEndFileExists() and not CancelFileExists()) then
+    if IsNotBackgroundUpdate() or BackgroundUpdateSucceeded then
       CopilotPostInstall();
 #endif
   end;

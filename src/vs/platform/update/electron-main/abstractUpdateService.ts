@@ -588,6 +588,7 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 			return undefined;
 		}
 
+		const readyState = this.state;
 		if (this.supportsUpdateOverwrite && !this._hasCheckedForOverwriteOnQuit) {
 			this._hasCheckedForOverwriteOnQuit = true;
 			const didOverwrite = await this.checkForOverwriteUpdates(!options?.unattended);
@@ -603,10 +604,12 @@ export abstract class AbstractUpdateService extends Disposable implements IUpdat
 			return;
 		}
 
-		// Remember the Ready state so we can restore it if the quit is vetoed
-		const readyState = this.state;
+		// The installer can exit or another window can start a restart during the asynchronous check.
+		if (this.state !== readyState) {
+			return;
+		}
 
-		this.setState(State.Restarting(this.state.update));
+		this.setState(State.Restarting(readyState.update));
 		this.logService.trace('update#quitAndInstall(): before lifecycle quit()');
 
 		this.lifecycleMainService.quit(true /* will restart */).then(vetod => {

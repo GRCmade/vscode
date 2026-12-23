@@ -13,9 +13,11 @@ import { VSBuffer } from '../../../base/common/buffer.js';
 import { CancellationTokenSource } from '../../../base/common/cancellation.js';
 import { memoize } from '../../../base/common/decorators.js';
 import { isCancellationError } from '../../../base/common/errors.js';
+import { Event } from '../../../base/common/event.js';
 import { hash } from '../../../base/common/hash.js';
 import * as path from '../../../base/common/path.js';
 import { basename } from '../../../base/common/path.js';
+import { language } from '../../../base/common/platform.js';
 import { transform } from '../../../base/common/stream.js';
 import { URI } from '../../../base/common/uri.js';
 import { checksum } from '../../../base/node/crypto.js';
@@ -25,7 +27,7 @@ import { getWindowsRelease } from '../../../base/node/windowsVersion.js';
 import { IConfigurationService } from '../../configuration/common/configuration.js';
 import { IEnvironmentMainService } from '../../environment/electron-main/environmentMainService.js';
 import { IFileService } from '../../files/common/files.js';
-import { ILifecycleMainService, IRelaunchHandler, IRelaunchOptions } from '../../lifecycle/electron-main/lifecycleMainService.js';
+import { ILifecycleMainService, IRelaunchHandler, IRelaunchOptions, ShutdownReason } from '../../lifecycle/electron-main/lifecycleMainService.js';
 import { ILogService } from '../../log/common/log.js';
 import { IMeteredConnectionService } from '../../meteredConnection/common/meteredConnection.js';
 import { INativeHostMainService } from '../../native/electron-main/nativeHostMainService.js';
@@ -33,7 +35,7 @@ import { IProductService } from '../../product/common/productService.js';
 import { asJson, IRequestService } from '../../request/common/request.js';
 import { IApplicationStorageMainService } from '../../storage/electron-main/storageMainService.js';
 import { ITelemetryService } from '../../telemetry/common/telemetry.js';
-import { AvailableForDownload, DisablementReason, IUpdate, State, StateType, UpdateType } from '../common/update.js';
+import { AvailableForDownload, DisablementReason, IQuitAndInstallOptions, IUpdate, State, StateType, UpdateType } from '../common/update.js';
 import { AbstractUpdateService, createUpdateURL, getUpdateRequestHeaders, IUpdateURLOptions, UpdateErrorClassification, UpdateErrorEvent } from './abstractUpdateService.js';
 import { getRelaunchArguments } from './updateRelaunchArguments.js';
 import { getWin32UpdateType } from './win32UpdateType.js';
@@ -98,6 +100,15 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 		this.setupMutexName = `${productService.win32MutexName}setup`;
 
 		lifecycleMainService.setRelaunchHandler(this);
+		if (productService.studioVersion && !productService.win32VersionedUpdate) {
+			// This is the first veto-free point. Signal setup before the app mutex is released,
+			// not in a quit() continuation which can race the installer or process termination.
+			this._register(Event.once(lifecycleMainService.onWillShutdown)(event => {
+				if (event.reason === ShutdownReason.QUIT && this.state.type === StateType.Restarting && this.availableUpdate?.updateFilePath) {
+					this.doQuitAndInstall();
+				}
+			}));
+		}
 	}
 
 	handleRelaunch(options?: IRelaunchOptions): boolean {
@@ -486,6 +497,10 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 				'/mergetasks=runcode,!desktopicon,!quicklaunchicon'
 			];
 
+			if (this.productService.studioVersion) {
+				installerArgs.push(language === 'zh-cn' ? '/lang=simplifiedChinese' : language === 'zh-tw' ? '/lang=traditionalChinese' : '/lang=english');
+			}
+
 			// The restarting instance populates this file immediately before releasing the installer.
 			const relaunchArgsFilePath = this.getRelaunchArgumentsFilePath(cachePath, update.version);
 			installerArgs.push(`/relaunchargs="${relaunchArgsFilePath}"`);
@@ -503,10 +518,16 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 			// Track the process so we can cancel it if needed
 			this.availableUpdate.updateProcess = child;
 
-			child.once('exit', () => {
+			const installerStopped = (error: Error | number | null) => {
+				if (this.availableUpdate?.updateProcess !== child) {
+					return;
+				}
+				this.logService.error('update#doApplyUpdate: installer stopped before handoff', error);
 				this.availableUpdate = undefined;
-				this.setState(State.Idle(this.getUpdateType()));
-			});
+				this.setState(State.Idle(this.getUpdateType(), 'Installer stopped before restart'));
+			};
+			child.once('error', installerStopped);
+			child.once('exit', installerStopped);
 		}
 
 		this.updateCancellationTokenSource?.dispose(true);
@@ -660,6 +681,26 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 		this.availableUpdate = undefined;
 	}
 
+	override async quitAndInstall(options?: IQuitAndInstallOptions): Promise<void> {
+		const ready = this.state;
+		if (this.productService.studioVersion && ready.type === StateType.Ready) {
+			// Setup may have been started by a different instance, or removed since the ready notification.
+			const pending = this.availableUpdate;
+			const canInstall = pending?.updateFilePath
+				? (await this.mutex).isActive(this.readyMutexName) && await pfs.Promises.exists(pending.updateFilePath)
+				: pending && await pfs.Promises.exists(pending.packagePath);
+			if (this.state !== ready) {
+				return;
+			}
+			if (!canInstall) {
+				this.logService.warn('update#quitAndInstall: installer no longer ready, keeping Studio open');
+				this.setState(State.Idle(this.getUpdateType(), 'Installer no longer ready'));
+				return;
+			}
+		}
+		return super.quitAndInstall(options);
+	}
+
 	protected override doQuitAndInstall(): void {
 		if ((this.state.type !== StateType.Ready && this.state.type !== StateType.Restarting) || !this.availableUpdate) {
 			return;
@@ -672,8 +713,9 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 			try {
 				// eslint-disable-next-line local/code-no-sync-fs -- The synchronous quit-and-install hook cannot await cleanup; remove the marker before transferring control to the installer.
 				unlinkSync(this.availableUpdate.updateFilePath);
-			} catch {
-				// ignore
+				this.availableUpdate = undefined; // the later quit() continuation must not signal setup twice
+			} catch (error) {
+				this.logService.error('update#quitAndInstall: failed to signal installer restart', error);
 			}
 		} else {
 			const installerArgs = ['/silent', '/log', '/mergetasks=runcode,!desktopicon,!quicklaunchicon'];

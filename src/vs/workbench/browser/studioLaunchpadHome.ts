@@ -4,10 +4,14 @@
  *--------------------------------------------------------------------------------------------*/
 
 import './media/studioLaunchpadHome.css';
+import { IntervalTimer } from '../../base/common/async.js';
+import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
+import type { ICommandService } from '../../platform/commands/common/commands.js';
 import { STEAMHARNESS_ICON_DATA_URI } from '../common/studioBranding.js';
 import { studioBotIcon } from '../common/studioProjectIcons.js';
 import { loadingStatus, setActionLoading } from './studioLoading.js';
 import { projectMark, type LaunchpadProject } from './studioLaunchpadCards.js';
+import { storeUpgradeControl } from './studioProjectDetails.js';
 import { button, element, icon, picture, type StudioLabel } from './studioUiElements.js';
 
 export class LaunchpadHome {
@@ -83,7 +87,7 @@ export interface WorkbenchHomeItem {
 	bindMenu(row: HTMLButtonElement): void;
 }
 
-export class WorkbenchHome {
+export class WorkbenchHome extends Disposable {
 	readonly element = element('div', 'lp-workbench-home lp-scroll');
 	private readonly title = element('h1');
 	private readonly heading = element('h2');
@@ -91,8 +95,12 @@ export class WorkbenchHome {
 	private readonly add: HTMLButtonElement;
 	private readonly importButton: HTMLButtonElement;
 	private rendered?: { items: WorkbenchHomeItem[]; newTask: boolean; ready: boolean; restoring: boolean };
+	private readonly updateRows = new Map<string, HTMLElement[]>();
+	private readonly updateScope = this._register(new MutableDisposable<DisposableStore>());
+	private updatesEnabled = false;
 
-	constructor(private readonly t: StudioLabel, importProjects: () => void, add: (origin: HTMLButtonElement) => void) {
+	constructor(private readonly t: StudioLabel, importProjects: () => void, add: (origin: HTMLButtonElement) => void, private readonly commands: ICommandService) {
+		super();
 		const content = element('div', 'lp-home-content');
 		const header = element('header');
 		const actions = element('div', 'lp-workbench-actions');
@@ -108,9 +116,55 @@ export class WorkbenchHome {
 	}
 
 	hide(): void {
+		this.updateScope.clear();
+		this.updateRows.clear();
 		this.element.hidden = true;
 		this.rendered = undefined;
 		this.list.replaceChildren();
+	}
+
+	setStoreUpdatesEnabled(enabled: boolean): void {
+		if (this.updatesEnabled === enabled) { return; }
+		this.updatesEnabled = enabled;
+		this.watchStoreUpdates();
+	}
+
+	/** Entries from one installation share a lookup, but different copies of a project never do. */
+	private watchStoreUpdates(): void {
+		this.updateScope.clear();
+		if (!this.updatesEnabled || !this.updateRows.size) { return; }
+		const scope = this.updateScope.value = new DisposableStore();
+		const checks = Array.from(this.updateRows, ([uri, rows]) => {
+			let pending = false;
+			let installed = false;
+			const install = async (ready: boolean) => {
+				if (scope.isDisposed || installed) { return false; }
+				const result = await this.commands.executeCommand('studio.upgradeStoreInstallation', { uri, waitForInstall: true, install: ready });
+				if (result === true && !scope.isDisposed) {
+					installed = true;
+					for (const control of controls) { control.update(undefined); }
+				}
+				return result;
+			};
+			const controls = rows.map(row => {
+				const control = scope.add(storeUpgradeControl(this.t, uri, install));
+				row.append(control.element);
+				scope.add(toDisposable(() => control.element.remove()));
+				return control;
+			});
+			return () => {
+				if (pending || installed || scope.isDisposed) { return; }
+				pending = true;
+				void this.commands.executeCommand<string>('studio.internalGetStoreProjectUpdate', { uri }).then(version => {
+					if (!scope.isDisposed && !installed) {
+						for (const control of controls) { control.update(version); }
+					}
+				}, () => undefined).finally(() => { pending = false; });
+			};
+		});
+		const refresh = () => { for (const check of checks) { check(); } };
+		scope.add(new IntervalTimer()).cancelAndSet(refresh, 60_000);
+		refresh();
 	}
 
 	focusProject(key: string, preventScroll = false): void {
@@ -123,7 +177,8 @@ export class WorkbenchHome {
 		if (previous && previous.ready === ready && previous.restoring === restoring && previous.newTask === newTask && previous.items.length === items.length && items.every((item, i) => {
 			const old = previous.items[i];
 			return item.key === old.key && item.detail === old.detail && item.pinnedAt === old.pinnedAt && item.blocked === old.blocked &&
-				item.project.name === old.project.name && item.project.avatarUrl === old.project.avatarUrl && item.project.path === old.project.path;
+				item.project.name === old.project.name && item.project.avatarUrl === old.project.avatarUrl && item.project.path === old.project.path &&
+				item.project.storeImported === old.project.storeImported && item.project.version === old.project.version;
 		})) { return; }
 		this.rendered = { items, newTask, ready, restoring };
 		const t = this.t;
@@ -133,6 +188,7 @@ export class WorkbenchHome {
 		const focused = this.list.ownerDocument.activeElement;
 		const key = focused instanceof HTMLElement && this.list.contains(focused) ? focused.dataset.project : undefined;
 		const rows = document.createDocumentFragment();
+		this.updateRows.clear();
 		for (const item of items) {
 			const { project, detail } = item;
 			const row = button('', '', item.open, 'lp-workbench-project');
@@ -152,7 +208,19 @@ export class WorkbenchHome {
 			row.title = [project.name, detail, project.path, action].filter(Boolean).join('\n');
 			row.setAttribute('aria-label', [project.name, detail, action].join(' · '));
 			row.append(projectMark(project), caption, icon(item.blocked ? 'lock' : start ? 'new-session' : 'chevron-right'));
-			rows.append(row);
+			if (ready && !newTask && !item.blocked && project.storeImported && project.version && project.uri.startsWith('file:') &&
+				!project.builtin && !project.managed && !project.missing && !project.remote && !project.previewOnly) {
+				const group = element('div', 'lp-workbench-project-row');
+				group.setAttribute('role', 'group');
+				group.setAttribute('aria-label', project.name);
+				group.append(row);
+				const copies = this.updateRows.get(project.uri) ?? [];
+				copies.push(group);
+				this.updateRows.set(project.uri, copies);
+				rows.append(group);
+			} else {
+				rows.append(row);
+			}
 		}
 		if (!items.length) {
 			const status = element('p');
@@ -161,6 +229,7 @@ export class WorkbenchHome {
 			rows.append(status);
 		}
 		this.list.replaceChildren(rows);
+		this.watchStoreUpdates();
 		if (key) { this.focusProject(key, true); }
 	}
 }

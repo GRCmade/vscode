@@ -286,8 +286,11 @@ export class CodeApplication extends Disposable {
 					const zh = getNLSLanguage()?.toLowerCase() === 'zh-cn';
 					const options: Electron.MessageBoxOptions = {
 						type: 'question', defaultId: 1, cancelId: 1,
+						// allow-any-unicode-next-line
 						message: zh ? '允许此项目的 Web 应用使用麦克风？' : localize('studio.webApp.microphone', "Allow this project's Web application to use your microphone?"),
+						// allow-any-unicode-next-line
 						detail: zh ? '录制语音消息时，音频会发送到此应用配置的服务。' : localize('studio.webApp.microphone.detail', "Audio is sent to this application's configured service when you record a voice message."),
+						// allow-any-unicode-next-line
 						buttons: [zh ? '允许使用麦克风' : localize('studio.webApp.microphone.allow', "Allow Microphone"), zh ? '不允许' : localize('studio.webApp.microphone.deny', "Don't Allow")]
 					};
 					const owner = webContents && BrowserWindow.fromWebContents(webContents);
@@ -1865,7 +1868,12 @@ export class CodeApplication extends Disposable {
 			try {
 				const WindowsMutex = await import('@vscode/windows-mutex');
 				const mutex = new WindowsMutex.Mutex(win32MutexName);
-				Event.once(this.lifecycleMainService.onWillShutdown)(() => mutex.release());
+				if (this.productService.studioVersion && !this.productService.win32VersionedUpdate) {
+					// The in-place updater must not touch the running installation while shutdown joiners are still using it.
+					app.once('quit', () => mutex.release());
+				} else {
+					Event.once(this.lifecycleMainService.onWillShutdown)(() => mutex.release());
+				}
 			} catch (error) {
 				this.logService.error(error);
 			}

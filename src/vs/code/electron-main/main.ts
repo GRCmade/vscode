@@ -366,6 +366,10 @@ class CodeMain {
 				releasedServerForUpdate = true;
 			});
 			if (innoSetupActive) {
+				if (!productService.win32VersionedUpdate) {
+					// Waiting in the old executable would lock the very files setup is replacing.
+					throw new ExpectedError('Studio setup will relaunch the application after installation.');
+				}
 				throw new Error(localize('innoSetupActive', "{0} is currently being updated. Please wait for the update to complete before launching.", productService.nameShort));
 			}
 			if (releasedServerForUpdate) {
@@ -558,13 +562,22 @@ class CodeMain {
 	}
 
 	private async checkInnoSetupMutex(productService: IProductService, logService: ILogService, onActive: () => void): Promise<boolean> {
-		if (!(isWindows && productService.win32MutexName && productService.win32VersionedUpdate && isInnoSetupInstall(productService.target))) {
+		if (!(isWindows && productService.win32MutexName && (productService.win32VersionedUpdate || productService.studioVersion) && isInnoSetupInstall(productService.target))) {
 			return false;
 		}
 
 		try {
 			const updatingMutexName = `${productService.win32MutexName}-updating`;
 			const mutex = await import('@vscode/windows-mutex');
+
+			if (!productService.win32VersionedUpdate) {
+				// Only defer to an explicit restart. A staged update may wait for ordinary use to end for hours.
+				if (mutex.isActive(`${productService.win32MutexName}-restarting`) && !mutex.isActive(`${productService.win32MutexName}-installed`)) {
+					onActive();
+					return true;
+				}
+				return false;
+			}
 
 			if (!mutex.isActive(updatingMutexName)) {
 				return false;

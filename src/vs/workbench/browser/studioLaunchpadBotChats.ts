@@ -5,7 +5,7 @@
 
 import './media/studioHistoryRow.css';
 import './media/studioLaunchpadBotChats.css';
-import { bindHistoryMenu, createHistoryRow, historyBusy, historyLimitFor, historyPager, historyPageSize, renderHistoryResult } from './studioHistoryRow.js';
+import { bindHistoryMenu, createHistoryRow, historyBusy, historyLimitFor, historyPager, historyPageSize, historyResult, renderHistoryResult } from './studioHistoryRow.js';
 import { type IAction, Separator, toAction } from '../../base/common/actions.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
 import { Disposable, DisposableMap } from '../../base/common/lifecycle.js';
@@ -590,10 +590,18 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			open.dataset.previewIndex = String(positions.get(item));
 			open.dataset.previewId = chat.id;
 			open.dataset.previewShortcut = 'true';
+			const title = chat.title || item.name;
 			const text = element('span', 'lp-chat-text');
-			text.append(element('span', '', chat.title || item.name), element('small', '', item.name));
+			text.append(element('span', '', title));
 			open.append(projectMark(project(item)), text);
-			renderHistoryResult(open, chat.result, t);
+			if (chat.pinnedAt) {
+				text.append(element('small', '', item.name));
+				renderHistoryResult(open, chat.result, t);
+			} else {
+				const details = [item.name, historyResult(chat.result, t)].filter(Boolean).join(' · ');
+				open.title = `${title} · ${details}`;
+				open.setAttribute('aria-description', details);
+			}
 			const row = createHistoryRow(open, text);
 			row.classList.add('lp-chat-row');
 			return row;
@@ -1481,6 +1489,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private row(copy: EntryCopy, chat: Chat, shortcut = false): HTMLElement {
 		const group = copy.group;
 		const workflow = group.kind === 'workflow';
+		const recent = shortcut && !chat.pinnedAt;
 		const t = this.t;
 		const clicked = this.selected?.clickedCopy;
 		const selectedUri = clicked?.id === chat.id ? clicked.uri : this.selected?.uri;
@@ -1494,20 +1503,27 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.watchIntent(open, copy);
 		open.setAttribute('aria-current', String(selected)); open.title = shortcut ? `${title} · ${copy.name}` : title;
 		open.setAttribute('aria-haspopup', 'menu');
+		const readOnly = chat.im ? t('IM · Read-only', 'IM · 只读') : undefined;
+		const projectLabel = readOnly ? `${copy.name} · ${readOnly}` : copy.name;
 		const text = element('span', 'lp-chat-text');
 		text.append(element('span', '', title));
 		if (shortcut) {
 			open.append(projectMark(copy));
-			text.append(element('small', '', chat.im ? `${copy.name} · ${t('IM · Read-only', 'IM · 只读')}` : copy.name));
+			if (!recent) { text.append(element('small', '', projectLabel)); }
 		}
 		open.append(text);
-		if (chat.im && !shortcut) { open.append(element('small', '', t('IM · Read-only', 'IM · 只读'))); }
-		renderHistoryResult(open, chat.status, t);
+		if (readOnly && !shortcut) { open.append(element('small', '', readOnly)); }
+		const details = recent ? [projectLabel, historyResult(chat.status, t)].filter(Boolean).join(' · ') : copy.name;
+		if (recent) {
+			open.setAttribute('aria-description', details);
+		} else {
+			renderHistoryResult(open, chat.status, t);
+		}
 		const controls = chat.im ? undefined : element('div', 'lp-row-tools');
 		const row = createHistoryRow(open, text, controls);
 		row.classList.add('lp-chat-row');
 		this.tips.bind(open, card => {
-			card.append(tipLine(workflow ? 'history' : 'comment-discussion', title), tipLine('folder', copy.name));
+			card.append(tipLine(workflow ? 'history' : 'comment-discussion', title), tipLine('folder', details));
 		});
 		const membership = this.sources;
 		const invoke = (id: ChatAction) => {

@@ -187,6 +187,11 @@
 .studio-launchpad .lp-library-views [aria-pressed=true] { background: var(--lp-active,var(--vscode-list-inactiveSelectionBackground)); outline: 1px solid var(--vscode-contrastBorder,transparent); }
 .studio-launchpad .lp-library-views [aria-pressed=true] > .codicon { color: var(--lp-strong); }
 .studio-launchpad .lp-library .lp-filter-btn { border-radius: 16px; padding: 6px 11px; }
+.studio-launchpad .lp-library .lp-filter-btn .lp-filter-count {
+	display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding-inline: 5px;
+	margin-inline-start: 2px; border-radius: 999px; background: var(--vscode-badge-background,var(--lp-accent)); color: var(--vscode-badge-foreground,#fff);
+	font-size: var(--vscode-fontSize-label1,11px); font-variant-numeric: tabular-nums; line-height: 1; font-weight: 600;
+}
 .lp-library .lp-project-details { max-width: 920px; }
 .lp-rail { display: flex; flex-direction: column; gap: 14px; min-height: 0; min-width: 0; padding: 20px 12px; background: var(--lp-side); border-inline-end: 1px solid var(--lp-line); }
 .lp-rail .lp-search-field { padding-inline-end: 2px; gap: 3px; }

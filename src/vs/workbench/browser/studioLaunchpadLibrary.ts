@@ -94,6 +94,9 @@ export class LaunchpadLibrary extends Disposable {
 	private readonly filters = element('div', 'lp-filters');
 	private readonly categoryButton: HTMLButtonElement;
 	private readonly updatesButton: HTMLButtonElement;
+	private readonly updateCount: HTMLElement;
+	private updateAllButton?: HTMLButtonElement;
+	private updatingAll = false;
 	private readonly quickFilter: HTMLButtonElement;
 	private readonly expansion = new Map<string, boolean>();
 	private readonly filteredExpansion = new Map<string, boolean>();
@@ -199,11 +202,15 @@ export class LaunchpadLibrary extends Disposable {
 		rail.append(railHeading, this.index);
 		const addFilter = (id: string, label: string) => {
 			const b = button(label, '', () => this.selectFilter(id), 'lp-filter-btn');
-			b.dataset.id = id; this.filters.append(b);
+			b.dataset.id = id; b.dataset.label = label; this.filters.append(b);
 			return b;
 		};
 		addFilter('all', t('All', '全部'));
 		this.updatesButton = addFilter('updates', t('Updates', '有更新'));
+		this.updateCount = element('span', 'lp-filter-count');
+		this.updateCount.hidden = true;
+		this.updateCount.setAttribute('aria-hidden', 'true');
+		this.updatesButton.append(this.updateCount);
 		this.updatesButton.hidden = true;
 		for (const [id, label] of [['source', t('Source', '源码')], ['installed', t('Installed', '已安装')],
 			['instances', t('Bot instances', 'Bot 分身')], ['folder', t('Folders', '文件夹')], ['running', t('Running', '正在运行')]]) {
@@ -279,9 +286,29 @@ export class LaunchpadLibrary extends Disposable {
 		if (updates.size === this.storeUpdates.size && Array.from(updates).every(([uri, version]) => this.storeUpdates.get(uri) === version)) { return; }
 		this.storeUpdates = updates;
 		this.updatesButton.hidden = !updates.size && this.filter !== 'updates';
+		this.updateCount.textContent = updates.size > 99 ? '99+' : String(updates.size);
+		this.updateCount.hidden = !updates.size;
+		const label = this.t(updates.size === 1 ? 'Updates, 1 project' : `Updates, ${updates.size} projects`, updates.size === 1 ? '有更新，1 个项目' : `有更新，${updates.size} 个项目`);
+		this.updatesButton.setAttribute('aria-label', label);
+		this.updatesButton.title = label;
 		this.actions.storeUpdateCountChanged?.(updates.size);
 		if (this.selected) { this.selectedStoreUpdate.value?.update(updates.get(this.selected)); }
 		for (const [uri, label] of this.updateLabels) { this.updateVersionLabel(label, uri); }
+	}
+
+	private async updateAll(): Promise<void> {
+		const install = this.actions.installStoreUpdate;
+		if (!install || this.updatingAll) { return; }
+		const projects = Array.from(this.storeUpdateTargets).filter(([uri]) => this.storeUpdates.has(uri));
+		if (!projects.length) { return; }
+		this.updatingAll = true;
+		if (this.updateAllButton) { this.updateAllButton.disabled = true; setActionLoading(this.updateAllButton, true); }
+		try { await Promise.all(projects.map(([, project]) => install(project, false).catch(() => undefined))); }
+		finally {
+			this.updatingAll = false;
+			if (this.updateAllButton) { this.updateAllButton.disabled = false; setActionLoading(this.updateAllButton, false); }
+			this.refreshStoreUpdates();
+		}
 	}
 
 	private updateVersionLabel(label: HTMLElement, uri: string): void {
@@ -937,7 +964,7 @@ export class LaunchpadLibrary extends Disposable {
 		for (const b of this.filters.querySelectorAll('button')) {
 			b.setAttribute('aria-pressed', String(b.dataset.id === this.filter));
 			if (b.dataset.id === this.filter) {
-				this.quickFilter.title = `${t('Filter projects', '筛选项目')}: ${b.textContent}`;
+				this.quickFilter.title = `${t('Filter projects', '筛选项目')}: ${b.dataset.label ?? b.textContent}`;
 				this.quickFilter.setAttribute('aria-label', this.quickFilter.title);
 			}
 		}
@@ -979,7 +1006,12 @@ export class LaunchpadLibrary extends Disposable {
 		const builtins = [...this.projects.values()].filter(p => p.builtin && (filter === 'installed' || inFilter(p)) && matching(p));
 		const rows = library.filter(p => inFilter(p) && matching(p));
 		const focus = document.activeElement instanceof HTMLElement && this.element.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
-		const heading = (title: string, count?: number) => { const h = element('header', 'lp-shelf-head'); h.append(element('h2', '', title)); if (count !== undefined) { h.append(element('small', '', String(count))); } return h; };
+		const heading = (title: string, count?: number, action?: HTMLElement) => {
+			const h = element('header', 'lp-shelf-head'); h.append(element('h2', '', title));
+			if (count !== undefined) { h.append(element('small', '', String(count))); }
+			if (action) { h.append(action); }
+			return h;
+		};
 		this.renderIndex(groups, rows, builtins, group);
 		this.toolbar.hidden = this.detailOpen;
 		this.navigationChanged?.();
@@ -1153,7 +1185,10 @@ export class LaunchpadLibrary extends Disposable {
 				this.bindMenu(b, p);
 				item.append(b, more); grid.append(item);
 			}
-			section.append(heading(title, projects.length));
+			const updateAll = this.filter === 'updates' && projects.length
+				? (this.updateAllButton ??= button(this.t('Update all', '全部更新'), 'cloud-download', () => void this.updateAll(), 'lp-primary')) : undefined;
+			if (updateAll) { updateAll.hidden = false; updateAll.setAttribute('aria-label', this.t('Update all projects', '全部更新项目')); }
+			section.append(heading(title, projects.length, updateAll));
 			if (filters) { section.append(filters); }
 			section.append(grid); this.content.append(section);
 		};

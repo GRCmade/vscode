@@ -26,6 +26,7 @@ export interface BotChatActions {
 	keys: IContextKeyService;
 	localUri(project: LaunchpadProject): string | undefined;
 	workspace(project: LaunchpadProject, entryId?: string, conversationId?: string): void;
+	openFolder(directory: string): void;
 }
 
 export const entryWorkbenches = {

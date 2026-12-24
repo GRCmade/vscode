@@ -145,6 +145,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private linked = new Set<string>();
 	private readonly projects = new Map<string, LaunchpadProject>();
 	readonly workspace: HTMLButtonElement;
+	readonly workingFolder: HTMLButtonElement;
 	readonly folderBot: HTMLButtonElement;
 	private folderBotsAvailable = false;
 	readonly currentName = button('', '', () => this.showCurrentMenu(), 'lp-current-project');
@@ -211,6 +212,12 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		});
 		this.workspace.classList.add('lp-chat-workspace');
 		this.workspace.hidden = true;
+		this.workingFolder = this.tool(t('Open working folder', '打开工作文件夹'), 'folder', () => {
+			const folder = this.selectedFolderPath();
+			if (folder) { this.actions.openFolder(folder); }
+		});
+		this.workingFolder.classList.add('lp-chat-working-folder');
+		this.workingFolder.hidden = true;
 		const label = t('Open folder with Bot', '用 Bot 打开文件夹');
 		this.folderBot = button('', studioBotIcon, () => this.chooseFolderBot(), 'lp-open-folder-bot');
 		this.folderBot.append(element('span', '', label));
@@ -1058,6 +1065,20 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.currentName.ariaLabel = preview ? name : `${name} · ${this.t('Project actions', '项目操作')}`;
 	}
 
+	private selectedFolderPath(): string | undefined {
+		const target = this.selected;
+		if (target?.kind !== 'bot') { return; }
+		const project = this.projects.get(target.uri);
+		const group = this.groups.find(group => group.key === target.key);
+		if (!project || !group?.uris.includes(target.uri)) { return; }
+		return this.chatFolderPath(project, group.sessions.find(item => item.id === target.id));
+	}
+
+	private chatFolderPath(project: LaunchpadProject, chat?: Chat): string | undefined {
+		if (!this.actions.localUri(project)) { return; }
+		return chat?.workdir ?? (project.managed ? project.path : undefined);
+	}
+
 	private showCurrentMenu(): void {
 		const target = this.selected;
 		if (!target || this.currentName.disabled || !this.projects.has(target.uri)) { return; }
@@ -1378,7 +1399,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.tips.hide();
 		if (!this.home.element.hidden) { this.renderHome(); }
 		if (this.preview.length && (this.incomplete || !this.loaded || this.suspended)) {
-			this.folderBot.hidden = this.workspace.hidden = true;
+			this.folderBot.hidden = this.workspace.hidden = this.workingFolder.hidden = true;
 			this.renderPreview();
 			return;
 		}
@@ -1393,6 +1414,12 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const copies = this.copies();
 		const selection = copies.find(p => this.isSelected(p));
 		this.workspace.hidden = !selection;
+		const folder = this.selectedFolderPath();
+		this.workingFolder.hidden = !folder;
+		if (folder) {
+			const label = this.t('Open working folder', '打开工作文件夹');
+			this.workingFolder.title = this.workingFolder.ariaLabel = `${label} · ${folder}`;
+		}
 		this.updateFolderBot();
 		this.updateCurrentName(selection?.name);
 		this.element.dataset.kind = selection?.group.kind ?? '';
@@ -1503,10 +1530,13 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		open.setAttribute('aria-haspopup', 'menu');
 		const readOnly = chat.im ? t('IM · Read-only', 'IM · 只读') : undefined;
 		const projectLabel = readOnly ? `${copy.name} · ${readOnly}` : copy.name;
+		const folderPath = workflow ? undefined : this.chatFolderPath(copy, chat);
 		const text = element('span', 'lp-chat-text');
 		text.append(element('span', '', title));
 		if (shortcut) {
-			open.append(projectMark(copy));
+			const mark = projectMark(copy);
+			mark.classList.add('lp-chat-project-mark');
+			open.append(mark);
 			if (!recent) { text.append(element('small', '', projectLabel)); }
 		}
 		open.append(text);
@@ -1520,6 +1550,13 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const controls = chat.im ? undefined : element('div', 'lp-row-tools');
 		const row = createHistoryRow(open, text, controls);
 		row.classList.add('lp-chat-row');
+		if (folderPath) {
+			const folder = this.tool(`${t('Open working folder', '打开工作文件夹')} · ${folderPath}`, 'folder', () => this.actions.openFolder(folderPath));
+			folder.classList.add('lp-folder-link');
+			folder.dataset.chatFocus = `folder:${open.dataset.chatFocus}`;
+			row.classList.toggle('lp-chat-shortcut', shortcut);
+			open.after(folder);
+		}
 		this.tips.bind(open, card => {
 			card.append(tipLine(workflow ? 'history' : 'comment-discussion', title), tipLine('folder', details));
 		});

@@ -187,6 +187,7 @@ export class StudioLaunchpad extends Disposable {
 			workspace: () => run(dialogs.pickWorkspaceAndOpen({ forceNewWindow: true })),
 			create: () => run(commands.executeCommand('studio.createProject')),
 			botChats: { storage, instantiation, webviews, views: webviewViews, keys: contextKeys, localUri: p => p.uri.startsWith('file:') ? p.uri : undefined,
+				openFolder: directory => run(this.openWorkingFolder(directory, opener)),
 				workspace: (project, entryId, conversationId) => run(this.openChatWorkspace(project, entryId, conversationId)) },
 			controlTransfer: (id, scope, action, source) => commands.executeCommand(source === 'server' ? 'studio.internalControlSourceDownload' : 'studio.internalControlProjectTransfer', id, scope, action).catch(error => notifications.error(error)),
 			importLink: value => run(commands.executeCommand('studio.importProjectFromLink', value)),
@@ -690,6 +691,17 @@ export class StudioLaunchpad extends Disposable {
 			await this.openProject({ uri: target.uri, kind: 'folder', path: uri.fsPath, name: uri.path.split('/').pop() || '' }, { conversationId: target.conversationId });
 		}
 		return true;
+	}
+
+	private async openWorkingFolder(directory: string, opener: IOpenerService): Promise<void> {
+		if (!this.projectScopeReady()) { return; }
+		const owner = this.account?.workspaceOwner;
+		const uri = URI.file(directory);
+		const stat = await this.files.stat(uri).catch(() => undefined);
+		if (this._store.isDisposed || !this.projectScopeReady() || owner !== this.account?.workspaceOwner) { return; }
+		if (!stat?.isDirectory || !await opener.open(uri, { openExternal: true })) {
+			throw new Error(this.language.startsWith('zh') ? '无法打开工作文件夹。' : 'Unable to open the working folder.');
+		}
 	}
 
 	private async openChatWorkspace(project: LaunchpadProject, entryId?: string, conversationId?: string): Promise<void> {

@@ -50,7 +50,13 @@
 .lp-index-children .lp-chat-history { margin-inline-start: 14px; }
 .lp-chat-history .lp-chat-none { padding: 6px; }
 .lp-chat-tree .lp-index-dot-waiting { color: var(--vscode-editorWarning-foreground); }
-.lp-index-pinned-chats .lp-chat-link > img { flex: none; width: 18px; height: 18px; border-radius: 3px; }
+.lp-chat-link > :is(img,.lp-chat-project-mark) { flex: none; width: 18px; height: 18px; border-radius: 3px; }
+.studio-launchpad .lp-chat-row > .lp-folder-link {
+	position: absolute; inset-inline-start: var(--sh-history-inset); z-index: 1;
+	width: 22px; height: 24px; color: var(--lp-muted);
+}
+.studio-launchpad .lp-chat-shortcut > .lp-folder-link { inset-inline-start: calc(var(--sh-history-inset) + 25px); }
+.lp-chat-row:has(> .lp-folder-link) .lp-chat-text { margin-inline-start: 25px; }
 .lp-index-pinned-chats .lp-chat-text { line-height: 1.3; }
 .lp-chat-tree {
 	--sh-history-muted: var(--lp-muted);

@@ -14,6 +14,7 @@ export interface WorkbenchEntry { type: EntryKind; entryId?: string; name: strin
 export interface Chat {
 	id: string; title: string; im: boolean; protected?: boolean; updatedAt: number; pinnedAt: number;
 	status?: 'running' | 'waiting' | 'background' | 'failed' | 'success' | 'aborted' | 'timed_out' | 'interrupted'; executingUri?: string;
+	workdir?: string;
 }
 interface History { key: string; archivedCount?: number; uris: string[]; projectId: string; entryId: string; sessions: Chat[]; unavailable?: boolean }
 export interface Group extends History { kind: EntryKind; historyKey?: string }

@@ -14,7 +14,7 @@ import type { IInstantiationService, ServicesAccessor } from '../../platform/ins
 import type { IStorageService } from '../../platform/storage/common/storage.js';
 import type { IWebviewElement, IWebviewService } from '../contrib/webview/browser/webview.js';
 import type { IWebviewViewService } from '../contrib/webviewView/browser/webviewViewService.js';
-import { BotChatTools, type BotChatPreview, type BotChatToolsContext, type LaunchpadToolId } from './studioLaunchpadBotChatTools.js';
+import { BotChatTools, type BotChatPreview, type BotChatToolsContext, type BotChatToolsFolder, type LaunchpadToolId } from './studioLaunchpadBotChatTools.js';
 import type { LaunchpadProject } from './studioLaunchpadCards.js';
 
 export interface BotChatActions {
@@ -117,6 +117,11 @@ export class BotChatFrame extends Disposable {
 	openTool(accessor: ServicesAccessor, area: HTMLElement, id: LaunchpadToolId): Promise<void> {
 		if (this.surface.inert || this._store.isDisposed) { return Promise.resolve(); }
 		return this.ensureTools(accessor, area)?.openTool(id) ?? Promise.resolve();
+	}
+
+	openFolder(accessor: ServicesAccessor, area: HTMLElement, folder: BotChatToolsFolder): Promise<void> {
+		if (this.surface.inert || this._store.isDisposed) { return Promise.resolve(); }
+		return this.ensureTools(accessor, area)?.openFolder(folder) ?? Promise.resolve();
 	}
 
 	refreshTools(): void {

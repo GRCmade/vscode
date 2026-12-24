@@ -9,6 +9,7 @@ import { bindHistoryMenu, createHistoryRow, historyBusy, historyLimitFor, histor
 import { type IAction, Separator, toAction } from '../../base/common/actions.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
 import { Disposable, DisposableMap } from '../../base/common/lifecycle.js';
+import { Schemas } from '../../base/common/network.js';
 import { basename } from '../../base/common/resources.js';
 import { URI } from '../../base/common/uri.js';
 import { CommandsRegistry, type ICommandService } from '../../platform/commands/common/commands.js';
@@ -262,7 +263,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.toolsToggle.hidden = true;
 		this.workingFolder = this.tool(t('Open working folder', '打开工作文件夹'), 'folder', () => {
 			const folder = this.selectedFolderPath();
-			if (folder) { this.actions.openFolder(folder); }
+			if (folder) { this.openFolderInTools(folder); }
 		});
 		this.workingFolder.classList.add('lp-chat-working-folder');
 		this.workingFolder.append(this.workingFolderName);
@@ -1665,7 +1666,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const row = createHistoryRow(open, text, controls);
 		row.classList.add('lp-chat-row');
 		if (folderPath) {
-			const folder = this.tool(`${t('Open working folder', '打开工作文件夹')} · ${folderPath}`, 'folder', () => this.actions.openFolder(folderPath));
+			const folder = this.tool(`${t('Open working folder', '打开工作文件夹')} · ${folderPath}`, 'folder', () => this.openFolderInTools(folderPath));
 			folder.removeAttribute('title');
 			open.removeAttribute('title');
 			folder.classList.add('lp-folder-link');
@@ -1982,6 +1983,27 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			frame.toggleTools();
 		} else {
 			this.actions.instantiation.invokeFunction(accessor => frame.toggleTools(accessor, this.area));
+		}
+		this.updateToolsToggle();
+	}
+
+	private openFolderInTools(directory: string): void {
+		const target = this.selected;
+		const frame = this.contentVisible && this.home.element.hidden && target ? this.frames.get(target) : undefined;
+		if (!frame) {
+			this.actions.openFolder(directory);
+			return;
+		}
+		const project = this.projects.get(target!.uri);
+		const baseUri = project ? URI.parse(project.uri) : undefined;
+		const uri = baseUri?.scheme === Schemas.vscodeRemote
+			? baseUri.with({ path: directory, query: '', fragment: '' })
+			: URI.file(directory);
+		const folder: BotChatToolsFolder = { uri, name: basename(uri) || directory, fsPath: directory };
+		if (frame instanceof LaunchpadFolderFrame) {
+			void frame.openFolder(folder);
+		} else {
+			void this.actions.instantiation.invokeFunction(accessor => frame.openFolder(accessor, this.area, folder));
 		}
 		this.updateToolsToggle();
 	}

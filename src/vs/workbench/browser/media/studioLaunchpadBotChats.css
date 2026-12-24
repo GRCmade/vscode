@@ -171,6 +171,7 @@
 	width: clamp(190px,38%,280px); flex: none; min-width: 0; min-height: 0;
 	border-inline-start: 1px solid var(--lp-line); display: flex; flex-direction: column; overflow: hidden;
 }
+.lp-tools-files-pane.lp-tools-files-full { width: 100%; border-inline-start: none; }
 .lp-tools-files-pane > .studio-folder { flex: 1; min-height: 0; }
 .studio-launchpad .lp-tools-files-pane .sf-toolbar { padding: 6px 8px; }
 .studio-launchpad .lp-tools-files-pane .sf-crumbs button { display: block; justify-content: flex-start; text-align: start; min-width: 0; }

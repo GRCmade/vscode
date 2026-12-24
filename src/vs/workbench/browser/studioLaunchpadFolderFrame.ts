@@ -8,7 +8,7 @@ import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
 import { URI } from '../../base/common/uri.js';
 import type { IInstantiationService, ServicesAccessor } from '../../platform/instantiation/common/instantiation.js';
 import { FolderBrowser } from './studioFolderBrowser.js';
-import { BotChatTools, type BotChatToolsContext, type LaunchpadToolId } from './studioLaunchpadBotChatTools.js';
+import { BotChatTools, type BotChatToolsContext, type BotChatToolsFolder, type LaunchpadToolId } from './studioLaunchpadBotChatTools.js';
 import type { LaunchpadProject } from './studioLaunchpadCards.js';
 import { element, type LaunchpadLabel } from './studioLaunchpadPicker.js';
 
@@ -76,6 +76,11 @@ export class LaunchpadFolderFrame extends Disposable {
 	openTool(id: LaunchpadToolId): Promise<void> {
 		if (this.surface.inert || this._store.isDisposed) { return Promise.resolve(); }
 		return this.instantiation.invokeFunction(accessor => this.ensureTools(accessor).openTool(id));
+	}
+
+	openFolder(folder: BotChatToolsFolder): Promise<void> {
+		if (this.surface.inert || this._store.isDisposed) { return Promise.resolve(); }
+		return this.instantiation.invokeFunction(accessor => this.ensureTools(accessor).openFolder(folder));
 	}
 
 	refreshTools(): void {

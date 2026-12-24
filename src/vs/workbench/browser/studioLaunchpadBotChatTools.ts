@@ -115,6 +115,8 @@ export class BotChatTools extends Disposable {
 	private readonly sync = this._register(new RunOnceScheduler(() => this.syncParts(), 0));
 	private readonly workbenchHost: HTMLElement;
 	private folderBrowser?: { uri: string; instance: FolderBrowser; resize: ResizeObserver };
+	private folderOverride?: BotChatToolsFolder;
+	private lastDefaultFolderUri?: string;
 	private active?: LaunchpadToolId;
 	private visible = true;
 	private paneOpen = false;
@@ -193,6 +195,7 @@ export class BotChatTools extends Disposable {
 		}));
 
 		this._register(registerEditorOpenTarget((editor, preferred) => this.routeEditorTarget(editor, preferred)));
+		this.lastDefaultFolderUri = ctx.folderTarget()?.uri.toString();
 		this.renderHome();
 		this.renderTabs();
 	}
@@ -227,11 +230,40 @@ export class BotChatTools extends Disposable {
 	}
 
 	refreshContext(): void {
+		const nextDefault = this.ctx.folderTarget()?.uri.toString();
+		if (nextDefault !== this.lastDefaultFolderUri) {
+			this.lastDefaultFolderUri = nextDefault;
+			this.folderOverride = undefined;
+		}
 		this.renderHome();
 		if (this.paneOpen && this.visible) {
-			this.syncFileBrowser();
-			this.updateFilesButton();
+			this.layout();
 		}
+	}
+
+	async openFolder(folder: BotChatToolsFolder): Promise<void> {
+		if (this._store.isDisposed) { return; }
+		const defaultFolder = this.ctx.folderTarget();
+		this.lastDefaultFolderUri = defaultFolder?.uri.toString();
+		this.folderOverride = defaultFolder && defaultFolder.uri.toString() === folder.uri.toString() ? undefined : folder;
+		this.paneOpen = true;
+		this.tools.add('editor');
+		this.active = 'editor';
+		const entry = this.ensurePart('editor');
+		await entry.part.whenReady;
+		if (this._store.isDisposed) { return; }
+		if (!entry.part.activeGroup.editors.length) {
+			this.emptyEditor = true;
+		}
+		this.filesOpen = true;
+		this.filesRequested = true;
+		this.renderHome();
+		this.renderTabs();
+		this.layout();
+	}
+
+	private activeFolder(): BotChatToolsFolder | undefined {
+		return this.folderOverride ?? this.ctx.folderTarget();
 	}
 
 	private toolTitle(id: LaunchpadToolId): string {
@@ -271,7 +303,7 @@ export class BotChatTools extends Disposable {
 			case 'login':
 				return this.ctx.isPlatform();
 			case 'assistant':
-				return !!CommandsRegistry.getCommand('studio.createToolInstance') && !!this.ctx.folderTarget()?.fsPath;
+				return !!CommandsRegistry.getCommand('studio.createToolInstance') && !!this.activeFolder()?.fsPath;
 			case 'trace':
 				return (this.ctx.kind === 'bot' || this.ctx.kind === 'workflow') && !!CommandsRegistry.getCommand('studio.createToolInstance');
 			case 'terminal':
@@ -282,7 +314,7 @@ export class BotChatTools extends Disposable {
 	}
 
 	private canShowFiles(): boolean {
-		return this.ctx.kind !== 'folder' && !!this.ctx.folderTarget();
+		return (this.ctx.kind !== 'folder' || !!this.folderOverride) && !!this.activeFolder();
 	}
 
 	private partLabel(id: LaunchpadToolId): string {
@@ -493,11 +525,10 @@ export class BotChatTools extends Disposable {
 		this.filesButton.setAttribute('aria-pressed', String(show && this.filesOpen));
 	}
 
-	private syncFileBrowser(): void {
-		const show = this.visible && this.paneOpen && this.active === 'editor' && this.filesOpen && this.canShowFiles();
+	private syncFileBrowser(show: boolean): void {
 		this.filesPane.hidden = !show;
 		if (!show) { return; }
-		const folder = this.ctx.folderTarget();
+		const folder = this.activeFolder();
 		if (!folder) { this.filesPane.hidden = true; return; }
 		const uriKey = folder.uri.toString();
 		if (this.folderBrowser?.uri !== uriKey) {
@@ -614,7 +645,7 @@ export class BotChatTools extends Disposable {
 			this.layout();
 			this.openingTool = 'terminal';
 			try {
-				await this.ctx.commands.executeCommand('studio.internalCreateLaunchpadTerminal', entry.part.activeGroup.id, this.ctx.folderTarget()?.fsPath);
+				await this.ctx.commands.executeCommand('studio.internalCreateLaunchpadTerminal', entry.part.activeGroup.id, this.activeFolder()?.fsPath);
 			} finally {
 				if (this.openingTool === 'terminal') { this.openingTool = undefined; }
 			}
@@ -652,7 +683,7 @@ export class BotChatTools extends Disposable {
 			return;
 		}
 		if (id === 'assistant') {
-			const folder = this.ctx.folderTarget();
+			const folder = this.activeFolder();
 			if (!folder?.fsPath) { return; }
 			const entry = this.ensurePart('assistant');
 			await entry.part.whenReady;
@@ -704,7 +735,7 @@ export class BotChatTools extends Disposable {
 	}
 
 	private async pickAndOpenFile(): Promise<void> {
-		const folder = this.ctx.folderTarget();
+		const folder = this.activeFolder();
 		const picked = await this.ctx.instantiation.invokeFunction(async accessor => {
 			const dialogs = tryGetService<IFileDialogService>(accessor, IFileDialogService);
 			if (!dialogs) { return undefined; }
@@ -855,15 +886,18 @@ export class BotChatTools extends Disposable {
 		const activePart = active ? this.parts.get(active) : undefined;
 		const hasInput = !!activePart && activePart.part.activeGroup.editors.length > 0;
 		const showHome = !hidden && !active;
-		const showEmpty = !hidden && active === 'editor' && !hasInput;
+		const showFiles = !hidden && active === 'editor' && this.filesOpen && this.canShowFiles();
+		const showEmpty = !hidden && active === 'editor' && !hasInput && !showFiles;
 		this.home.hidden = !showHome;
 		this.stage.hidden = hidden || showHome;
+		this.editorSlot.hidden = !showEmpty && !(!!active && hasInput);
 		this.empty.hidden = !showEmpty;
 		if (showEmpty && this.empty.parentElement !== this.editorSlot) {
 			this.editorSlot.append(this.empty);
 		}
+		this.filesPane.classList.toggle('lp-tools-files-full', showFiles && !hasInput);
 		this.updateFilesButton();
-		this.syncFileBrowser();
+		this.syncFileBrowser(showFiles);
 		for (const [id, entry] of this.parts) {
 			const partVisible = !hidden && id === active && hasInput;
 			if (entry.host.hidden !== !partVisible) {

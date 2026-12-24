@@ -74,7 +74,6 @@ function workbenchLabels(kind: WorkbenchKind, t: LaunchpadLabel) {
 			preview: t('Chat preview', '对话预览'), retry: t('Retry loading conversations', '重新加载对话'),
 			check: t('Check the Bot, its dependencies and folder trust.', '请检查 Bot、运行依赖和目录信任状态。'),
 			blocked: t('Open workspace to check folder trust and Bot availability', '打开工作区检查目录信任和 Bot 可用性'),
-			busy: t('Wait for the Bot to finish and save any edits before removing it.', '请等待 Bot 运行结束并保存修改后再移除。'),
 			failed: t('Cannot open this conversation. Check the Bot, folder trust and runtime.', '无法打开对话，请检查 Bot、目录信任和运行依赖。'),
 		};
 		case 'workflow': return {
@@ -82,7 +81,6 @@ function workbenchLabels(kind: WorkbenchKind, t: LaunchpadLabel) {
 			preview: t('Workflow preview', 'Workflow 预览'), retry: t('Retry loading runs', '重新加载运行记录'),
 			check: t('Check the workflow, its dependencies and folder trust.', '请检查 Workflow、运行依赖和目录信任状态。'),
 			blocked: t('Open workspace to check folder trust and workflow availability', '打开工作区检查目录信任和 Workflow 可用性'),
-			busy: t('Wait for the workflow to finish and save any edits before removing it.', '请等待 Workflow 运行结束并保存修改后再移除。'),
 			failed: t('Cannot open this workflow. Check the entry, folder trust and runtime.', '无法打开 Workflow，请检查入口、目录信任和运行依赖。'),
 		};
 		case 'kanban': return {
@@ -90,7 +88,6 @@ function workbenchLabels(kind: WorkbenchKind, t: LaunchpadLabel) {
 			preview: t('Kanban preview', '看板预览'), retry: t('Retry loading boards', '重新加载看板'),
 			check: t('Check the board, its dependencies and folder trust.', '请检查看板、运行依赖和目录信任状态。'),
 			blocked: t('Open workspace to check folder trust and board availability', '打开工作区检查目录信任和看板可用性'),
-			busy: t('Wait for the board to load and save any edits before removing it.', '请等待看板加载完成并保存修改后再移除。'),
 			failed: t('Cannot open this board. Check the entry, folder trust and runtime.', '无法打开看板，请检查入口、目录信任和运行依赖。'),
 		};
 	}
@@ -1034,28 +1031,73 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const uri = this.actions.localUri(expected);
 		const source = this.sources.get(kind);
 		if (!source || !uri) { return; }
-		const project = this.projects.get(uri);
-		if (!this.visible || !project || project.projectId !== expected.projectId || !source.isJoined(uri, project, entryId)) { return; }
-		const group = source.groups.find(g => g.uris.includes(uri) && (!entryId || g.entryId === entryId));
-		const target = group && this.cached(group, uri);
-		const frame = target && this.frames.get(target);
-		if (frame) {
-			const inUse = () => !frame.connected || frame.dirty || group?.unavailable || group?.sessions.some(s => active(s) && (!s.executingUri || s.executingUri === uri));
-			const saved = !inUse() && await frame.flush();
-			// The flush receipt can be the first notification that a run started.
-			if (inUse()) {
-				this.notifications.warn(kind === 'folder' ? this.t('Save your edits before removing this folder.', '请先保存修改再移除此文件夹。') : workbenchLabels(kind, this.t).busy); return;
+		const currentProject = () => this.projects.get(uri);
+		const stillJoined = () => {
+			const current = currentProject();
+			return this.visible && !this._store.isDisposed && this.sources.get(kind) === source
+				&& !!current && current.projectId === expected.projectId && source.isJoined(uri, current, entryId);
+		};
+		const project = currentProject();
+		if (!project || !stillJoined()) { return; }
+		const name = this.entryName(project, kind, entryId);
+		const confirmRemove = await this.picker.message({
+			message: this.t(`Remove “${name}” from Workbench?`, `将「${name}」从工作台移除？`),
+			detail: this.t('This removes only the Workbench entry, not the files on disk.', '仅从工作台移除，不会删除本机文件。'),
+			buttons: [this.t('Remove', '移除'), this.t('Cancel', '取消')],
+			cancelId: 1, defaultId: 1,
+		});
+		if (confirmRemove.response !== 0 || !stillJoined()) { return; }
+
+		const findLive = () => {
+			const group = source.groups.find(g => g.uris.includes(uri) && (!entryId || g.entryId === entryId));
+			const targets = [...this.frames.keys()].filter(item => item.kind === kind && item.uri === uri && (group ? item.key === group.key : !entryId));
+			const target = group && this.cached(group, uri);
+			if (target && !targets.includes(target)) { targets.push(target); }
+			return { group, targets };
+		};
+		const isRunning = ({ group, targets }: ReturnType<typeof findLive>) =>
+			!!group?.sessions.some(s => active(s) && (!s.executingUri || s.executingUri === uri))
+			|| targets.some(item => {
+				const frame = this.frames.get(item);
+				return frame instanceof BotChatFrame && frame.running;
+			});
+
+		let live = findLive();
+		if (!isRunning(live)) {
+			// Best-effort draft save on connected frames; a flush receipt can also reveal a run that just started.
+			for (const item of live.targets) {
+				const frame = this.frames.get(item);
+				if (frame instanceof BotChatFrame && frame.connected) {
+					await frame.flush().catch(() => false);
+					if (!stillJoined()) { return; }
+				}
 			}
-			if (!saved) { this.notifications.warn(this.t('The draft is not saved yet. Try again.', '草稿尚未保存，请稍后重试。')); return; }
+			live = findLive();
 		}
-		if (!this.visible || this.sources.get(kind) !== source || this.projects.get(uri)?.projectId !== project.projectId || !source.isJoined(uri, project, entryId)) { return; }
-		source.setJoined(uri, project, entryId, false);
-		if (kind === 'folder') { this.actions.storage.remove(this.folderPromptKey(project), StorageScope.PROFILE); }
+		if (isRunning(live)) {
+			const confirmClose = await this.picker.message({
+				message: this.t(`“${name}” has running tasks. Close and remove it from Workbench?`, `「${name}」有正在运行中的任务，确认关闭并从工作台移除？`),
+				detail: this.t('Active Workbench views will be closed before removing. Files on disk will not be deleted.', '确认后将先关闭工作台中的运行视图再移除，不会删除本机文件。'),
+				buttons: [this.t('Close and remove', '关闭并移除'), this.t('Cancel', '取消')],
+				cancelId: 1, defaultId: 1,
+			});
+			if (confirmClose.response !== 0 || !stillJoined()) { return; }
+			live = findLive();
+		}
+
+		const latest = currentProject()!;
+		for (const item of live.targets) {
+			this.frames.deleteAndDispose(item);
+			if (this.selected === item) { this.selected = undefined; this.navigation++; }
+		}
+		if (this.selected && this.selected.kind === kind && this.selected.uri === uri && (live.group ? this.selected.key === live.group.key : !entryId)) {
+			this.selected = undefined; this.navigation++;
+		}
+		source.setJoined(uri, latest, entryId, false);
+		if (kind === 'folder') { this.actions.storage.remove(this.folderPromptKey(latest), StorageScope.PROFILE); }
 		if (this.pending?.uri === uri && this.pending.kind === kind && this.pending.entryId === entryId) { this.pending = undefined; }
 		this.membershipChanged();
 		this.updateTargets(source);
-		if (target) { this.frames.deleteAndDispose(target); }
-		if (target && this.selected === target) { this.selected = undefined; this.navigation++; }
 		this.reconcile();
 		this.refresh(source);
 	}

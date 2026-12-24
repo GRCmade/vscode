@@ -50,6 +50,7 @@ export class BotChatFrame extends Disposable {
 	private busy = false;
 	private tools?: BotChatTools;
 	get connected(): boolean { return this.ready; }
+	get running(): boolean { return this.busy; }
 	get dirty(): boolean { return this.busy || !!this.tools?.dirty; }
 
 	constructor(private readonly kind: WorkbenchKind, actions: BotChatActions, body: HTMLElement, title: string, target: BotChatTarget, selected: (id?: string) => void, error: (reason: string) => void, standby = false) {

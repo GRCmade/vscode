@@ -50,6 +50,46 @@ const maxIdleFrames = 3;
 const recentHistoryCount = 10;
 const hasHistory = (kind: EntryKind) => kind === 'bot' || kind === 'workflow';
 
+function validTimestamp(value: number | undefined): value is number {
+	return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+function formatHoverTimestamp(timestamp: number, t: LaunchpadLabel): string {
+	const date = new Date(timestamp);
+	const sameYear = date.getFullYear() === new Date().getFullYear();
+	return date.toLocaleString(t('en', 'zh-CN'), {
+		...(sameYear ? {} : { year: 'numeric' }),
+		month: '2-digit',
+		day: '2-digit',
+		hour: '2-digit',
+		minute: '2-digit',
+		second: '2-digit',
+		hour12: false,
+	});
+}
+
+function formatHoverDuration(ms: number, t: LaunchpadLabel): string {
+	const clamped = Math.max(0, ms);
+	if (clamped < 1000) {
+		return clamped === 0 ? t('0s', '0秒') : t('< 1s', '< 1秒');
+	}
+	const totalSeconds = Math.round(clamped / 1000);
+	const hours = Math.floor(totalSeconds / 3600);
+	const minutes = Math.floor((totalSeconds % 3600) / 60);
+	const seconds = totalSeconds % 60;
+	if (hours > 0) {
+		return minutes > 0 ? t(`${hours}h ${minutes}m`, `${hours}小时 ${minutes}分`) : t(`${hours}h`, `${hours}小时`);
+	}
+	if (minutes > 0) {
+		return seconds > 0 ? t(`${minutes}m ${seconds}s`, `${minutes}分 ${seconds}秒`) : t(`${minutes}m`, `${minutes}分`);
+	}
+	return t(`${seconds}s`, `${seconds}秒`);
+}
+
+function hoverStatusLabel(status: Chat['status'], t: LaunchpadLabel): string | undefined {
+	return historyResult(status, t) ?? (status === 'success' ? t('Completed', '已完成') : undefined);
+}
+
 function historyKey(entry: Pick<WorkbenchLocation, 'kind' | 'projectId' | 'entryId'>, uri: string): string {
 	return JSON.stringify([entry.kind, entry.projectId, entry.entryId, uri]);
 }
@@ -1608,6 +1648,37 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.tips.bind(folderPath ? row : open, card => {
 			card.append(tipLine(workflow ? 'history' : 'comment-discussion', title), tipLine(folderPath ? 'project' : 'folder', details));
 			if (folderPath) { card.append(tipLine('folder', folderPath)); }
+			const isActive = active(chat);
+			const startedAt = validTimestamp(chat.createdAt) ? chat.createdAt : undefined;
+			const endedAt = !isActive && validTimestamp(chat.endedAt) ? chat.endedAt
+				: !isActive && validTimestamp(chat.updatedAt) ? chat.updatedAt : undefined;
+			const baseDuration = typeof chat.durationMs === 'number' && Number.isFinite(chat.durationMs) && chat.durationMs >= 0 ? chat.durationMs : undefined;
+			const liveAnchor = isActive ? (validTimestamp(chat.activeSince) ? chat.activeSince : validTimestamp(chat.updatedAt) ? chat.updatedAt : startedAt) : undefined;
+			const durationMs = isActive
+				? (liveAnchor !== undefined ? (baseDuration ?? 0) + Math.max(0, Date.now() - liveAnchor) : baseDuration)
+				: baseDuration ?? (startedAt !== undefined && endedAt !== undefined && endedAt >= startedAt ? endedAt - startedAt : undefined);
+			const rows: [string, string][] = [];
+			const statusLabel = !recent ? hoverStatusLabel(chat.status, t) : undefined;
+			if (statusLabel) { rows.push([t('Status', '状态'), statusLabel]); }
+			if (startedAt !== undefined) { rows.push([t('Started', '开始时间'), formatHoverTimestamp(startedAt, t)]); }
+			if (isActive) {
+				rows.push([t('Ended', '结束时间'), t('In progress', '进行中')]);
+			} else if (endedAt !== undefined) {
+				rows.push([startedAt !== undefined ? t('Ended', '结束时间') : t('Updated', '更新时间'), formatHoverTimestamp(endedAt, t)]);
+			}
+			if (durationMs !== undefined) { rows.push([t('Duration', '运行时长'), formatHoverDuration(durationMs, t)]); }
+			if (!workflow && typeof chat.messageCount === 'number' && Number.isFinite(chat.messageCount) && chat.messageCount > 0) {
+				rows.push([t('Messages', '消息数'), t(`${chat.messageCount}`, `${chat.messageCount} 条`)]);
+			}
+			if (rows.length) {
+				const meta = element('dl', 'lp-tip-meta');
+				for (const [label, value] of rows) {
+					const item = element('div', 'lp-tip-meta-row');
+					item.append(element('dt', '', label), element('dd', '', value));
+					meta.append(item);
+				}
+				card.append(meta);
+			}
 		});
 		const membership = this.sources;
 		const invoke = (id: ChatAction) => {

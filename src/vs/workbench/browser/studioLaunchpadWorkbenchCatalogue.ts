@@ -13,6 +13,7 @@ export const entryKinds = ['bot', 'workflow', 'kanban', 'folder'] as const;
 export interface WorkbenchEntry { type: EntryKind; entryId?: string; name: string; primary?: boolean }
 export interface Chat {
 	id: string; title: string; im: boolean; protected?: boolean; updatedAt: number; pinnedAt: number;
+	createdAt?: number; endedAt?: number; durationMs?: number; activeSince?: number; messageCount?: number;
 	status?: 'running' | 'waiting' | 'background' | 'failed' | 'success' | 'aborted' | 'timed_out' | 'interrupted'; executingUri?: string;
 	workdir?: string;
 }

@@ -20,6 +20,7 @@ import { IHostService } from '../../../services/host/browser/host.js';
 import './media/studioProjectCreateDialog.css';
 
 type ProjectCreationInput = { templateId: string; name: string; parentDirectory: string; dependencyMode: 'studio' | 'fixed' | 'npm' };
+export type ProjectNameIssue = 'empty' | 'leading-dot' | 'trailing-dot' | 'invalid-chars' | 'reserved' | 'too-long';
 export interface ProjectCreationDialogRequest {
 	templates: { id: string; projectType: string; kind: string; name: string; description: string }[];
 	labels: Record<string, string>;
@@ -28,20 +29,53 @@ export interface ProjectCreationDialogRequest {
 	projectType?: string;
 }
 
+const INVALID_NAME_CHARS = /[<>:"/\\|?*\x00-\x1f\x7f]/;
+const WINDOWS_RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+const UTF8_ENCODER = new TextEncoder();
+const VALIDATION_DEBOUNCE_MS = 150;
+const VALIDATING_INDICATOR_DELAY_MS = 180;
+
+export function validateProjectNameLocally(rawValue: string): ProjectNameIssue | undefined {
+	const name = rawValue.trim();
+	if (!name) { return 'empty'; }
+	if (INVALID_NAME_CHARS.test(name)) { return 'invalid-chars'; }
+	if (name.startsWith('.')) { return 'leading-dot'; }
+	if (name.endsWith('.')) { return 'trailing-dot'; }
+	if (WINDOWS_RESERVED_NAME.test(name)) { return 'reserved'; }
+	if (name.length > 120 || UTF8_ENCODER.encode(name).length > 240) { return 'too-long'; }
+	return undefined;
+}
+
+export function joinProjectDestination(parentDirectory: string, name: string): string {
+	const sep = parentDirectory.includes('\\') && !parentDirectory.includes('/') ? '\\' : '/';
+	if (parentDirectory === '/' || parentDirectory === '\\') { return `${parentDirectory}${name}`; }
+	const base = parentDirectory.replace(/[\\/]+$/, '');
+	return `${base}${sep}${name}`;
+}
+
 /** Native form used by project creation commands. */
 export class StudioProjectCreateDialog extends Disposable {
 	private readonly dialog: Dialog;
 	private readonly choices = this._register(new DisposableStore());
 	private form!: HTMLElement;
+	private nameField!: HTMLElement;
+	private parentField!: HTMLElement;
 	private name!: InputBox;
 	private parent!: InputBox;
+	private modeHint!: HTMLElement;
 	private error!: HTMLElement;
+	private preview!: HTMLElement;
 	private createButton: IButton | undefined;
 	private templateId: string;
 	private projectType: string;
 	private dependencyMode: ProjectCreationInput['dependencyMode'] = 'studio';
 	private revision = 0;
 	private timer: ReturnType<typeof setTimeout> | undefined;
+	private loadingTimer: ReturnType<typeof setTimeout> | undefined;
+	private lastValidated: { key: string; error?: string; code?: string } | undefined;
+	private nameDirty = false;
+	private parentDirty = false;
+	private composing = false;
 	private closed = false;
 	private browsing = false;
 
@@ -68,30 +102,44 @@ export class StudioProjectCreateDialog extends Disposable {
 			}, keybindings, layout, host)));
 	}
 
+	private label(key: string): string | undefined { return this.request.labels[key]; }
 	private text(key: string): string { return this.request.labels[key] ?? key; }
 
-	private input(parent: HTMLElement, key: string, value = ''): InputBox {
+	private input(parent: HTMLElement, key: string, options: { value?: string; placeholder?: string; onInput: () => void }): { field: HTMLElement; control: InputBox } {
 		const field = append(parent, $('.studio-create-field'));
 		const id = generateUuid();
 		append(field, $('label', { for: id }, this.text(key)));
-		const control = this._register(new InputBox(field, undefined, { ariaLabel: this.text(key), inputBoxStyles: defaultInputBoxStyles }));
+		const control = this._register(new InputBox(field, undefined, {
+			ariaLabel: this.text(key),
+			placeholder: options.placeholder,
+			inputBoxStyles: defaultInputBoxStyles,
+		}));
 		control.inputElement.id = id;
 		control.inputElement.dataset.field = key;
-		control.value = value;
-		this._register(control.onDidChange(() => this.validate()));
-		return control;
+		control.value = options.value ?? '';
+		this._register(addDisposableListener(control.inputElement, 'compositionstart', () => { this.composing = true; }));
+		this._register(addDisposableListener(control.inputElement, 'compositionend', () => {
+			this.composing = false;
+			options.onInput();
+		}));
+		this._register(control.onDidChange(() => {
+			if (this.composing) { return; }
+			options.onInput();
+		}));
+		return { field, control };
 	}
 
 	private render(container: HTMLElement): void {
 		this.form = append(container, $('.studio-create-form'));
 		const types = append(this.form, $('fieldset.studio-create-types'));
 		append(types, $('legend', undefined, this.text('projectType')));
+		const typeTrack = append(types, $('.studio-create-segmented'));
 		const fields = append(this.form, $('.studio-create-local'));
 		const templates = append(fields, $('fieldset.studio-create-templates'));
 		append(templates, $('legend', undefined, this.text('template')));
 		const options = append(templates, $('.studio-create-options'));
 		for (const type of ['workflow', 'bot', 'kanban']) {
-			const label = append(types, $('label.studio-create-type'));
+			const label = append(typeTrack, $('label.studio-create-type'));
 			const radio = append(label, $<HTMLInputElement>('input', { type: 'radio', name: 'projectType', value: type }));
 			radio.checked = this.projectType === type;
 			radio.tabIndex = radio.checked ? 0 : -1;
@@ -108,8 +156,10 @@ export class StudioProjectCreateDialog extends Disposable {
 		this.renderTemplates(options);
 		const modes = append(fields, $('fieldset.studio-create-types.studio-create-modes'));
 		append(modes, $('legend', undefined, this.text('dependencyMode')));
+		const modeTrack = append(modes, $('.studio-create-segmented'));
 		for (const mode of ['studio', 'fixed', 'npm'] as const) {
-			const label = append(modes, $('label.studio-create-type', { title: this.text(`dependencyHint.${mode}`) }));
+			const hint = this.label(`dependencyHint.${mode}`);
+			const label = append(modeTrack, $('label.studio-create-type', hint ? { title: hint } : undefined));
 			const radio = append(label, $<HTMLInputElement>('input', { type: 'radio', name: 'dependencyMode', value: mode }));
 			radio.checked = this.dependencyMode === mode;
 			radio.tabIndex = radio.checked ? 0 : -1;
@@ -118,12 +168,35 @@ export class StudioProjectCreateDialog extends Disposable {
 				if (!radio.checked) { return; }
 				this.dependencyMode = mode;
 				for (const input of modes.querySelectorAll<HTMLInputElement>('input')) { input.tabIndex = input.checked ? 0 : -1; }
+				this.updateModeHint();
 				this.validate();
 			}));
 		}
-		this.name = this.input(fields, 'projectName');
+		this.modeHint = append(modes, $('p.studio-create-mode-hint'));
+		this.updateModeHint();
+
+		const nameEntry = this.input(fields, 'projectName', {
+			placeholder: this.label('projectNamePlaceholder'),
+			onInput: () => {
+				this.nameDirty = true;
+				this.validate();
+			},
+		});
+		this.nameField = nameEntry.field;
+		this.name = nameEntry.control;
+
 		const directory = append(fields, $('.studio-create-directory'));
-		this.parent = this.input(directory, 'parentDirectory', this.request.parentDirectory);
+		const parentEntry = this.input(directory, 'parentDirectory', {
+			value: this.request.parentDirectory,
+			placeholder: this.label('parentDirectoryPlaceholder'),
+			onInput: () => {
+				this.parentDirty = true;
+				this.validate();
+			},
+		});
+		this.parentField = parentEntry.field;
+		this.parent = parentEntry.control;
+
 		const browse = append(directory, $<HTMLButtonElement>('button.studio-create-browse', { type: 'button', title: this.text('browse'), 'aria-label': this.text('browse') }));
 		append(browse, $('span.codicon.codicon-folder-opened')).setAttribute('aria-hidden', 'true');
 		this._register(addDisposableListener(browse, 'click', async () => {
@@ -133,9 +206,13 @@ export class StudioProjectCreateDialog extends Disposable {
 			setActionLoading(browse, true);
 			try {
 				const selected = await this.commands.executeCommand<string | undefined>('studio.internalChooseProjectParent', this.parent.value);
-				if (!this.closed && selected) { this.parent.value = selected; this.validate(); }
+				if (!this.closed && selected) {
+					this.parentDirty = true;
+					this.parent.value = selected;
+					this.validate({ immediate: true });
+				}
 			} catch (error) {
-				if (!this.closed) { this.error.textContent = String(error); }
+				if (!this.closed) { this.setFeedback({ error: String(error), invalidField: 'parent' }); }
 			} finally {
 				this.browsing = false;
 				browse.disabled = false;
@@ -143,13 +220,26 @@ export class StudioProjectCreateDialog extends Disposable {
 				if (!this.closed) { this.parent.focus(); }
 			}
 		}));
-		this.error = append(this.form, $('p.studio-create-error', { role: 'status', 'aria-live': 'polite' }));
+
+		const feedback = append(this.form, $('.studio-create-feedback'));
+		this.error = append(feedback, $('p.studio-create-error', { role: 'status', 'aria-live': 'polite' }));
+		this.preview = append(feedback, $('p.studio-create-preview'));
+		this.preview.hidden = true;
+
 		this._register(addDisposableListener(this.form, 'keydown', event => {
-			if (event.key === 'Enter' && !event.isComposing && (event.target === this.name.inputElement || event.target === this.parent.inputElement)) {
-				event.preventDefault(); event.stopPropagation();
-				if (this.createButton?.enabled) { this.createButton.element.click(); }
+			if (event.key === 'Enter' && !event.isComposing && !this.composing
+				&& (event.target === this.name.inputElement || event.target === this.parent.inputElement)) {
+				event.preventDefault();
+				event.stopPropagation();
+				this.handleEnterSubmit();
 			}
 		}));
+	}
+
+	private updateModeHint(): void {
+		const hint = this.label(`dependencyHint.${this.dependencyMode}`) ?? '';
+		this.modeHint.textContent = hint;
+		this.modeHint.hidden = !hint;
 	}
 
 	private renderTemplates(container: HTMLElement): void {
@@ -161,6 +251,7 @@ export class StudioProjectCreateDialog extends Disposable {
 			const radio = append(label, $<HTMLInputElement>('input', { type: 'radio', name: 'templateId', value: template.id }));
 			radio.checked = template.id === this.templateId;
 			radio.tabIndex = radio.checked ? 0 : -1;
+			append(label, $('span.studio-create-template-radio')).setAttribute('aria-hidden', 'true');
 			const details = append(label, $('span.studio-create-template-details'));
 			append(details, $('span.studio-create-template-name', undefined, template.name));
 			append(details, $('span.studio-create-template-kind', undefined, this.text(template.kind === 'starter' ? 'starter' : 'examples')));
@@ -179,22 +270,162 @@ export class StudioProjectCreateDialog extends Disposable {
 		return { templateId: this.templateId, name: this.name.value.trim(), parentDirectory: this.parent.value.trim(), dependencyMode: this.dependencyMode };
 	}
 
-	private validate(): void {
-		clearTimeout(this.timer);
-		const revision = ++this.revision;
-		if (this.createButton) { this.createButton.enabled = false; }
-		const input = this.inputValue();
-		this.error.textContent = !input.name ? this.text('requiredName') : !input.parentDirectory ? this.text('requiredParent') : '';
-		if (!input.name || !input.parentDirectory || !input.templateId) { return; }
-		this.timer = setTimeout(async () => {
+	private validationKey(input: ProjectCreationInput): string {
+		return `${input.parentDirectory}\0${input.name}`;
+	}
+
+	private localNameErrorMessage(issue: ProjectNameIssue): string {
+		switch (issue) {
+			case 'empty': return this.text('requiredName');
+			case 'leading-dot': return this.label('nameLeadingDot') ?? this.label('invalidName') ?? 'Project name cannot start with a dot (.).';
+			case 'trailing-dot': return this.label('nameTrailingDot') ?? this.label('invalidName') ?? 'Project name cannot end with a dot (.).';
+			case 'invalid-chars': return this.label('nameInvalidChars') ?? this.label('invalidName') ?? 'Project name cannot contain path separators or reserved characters (<>:"/\\|?*).';
+			case 'reserved': return this.label('nameReserved') ?? this.label('invalidName') ?? 'Project name cannot use a reserved system name.';
+			case 'too-long': return this.label('nameTooLong') ?? this.label('invalidName') ?? 'Project name is too long (maximum 120 characters).';
+		}
+	}
+
+	private setFeedback(state: { error?: string; validating?: boolean; invalidField?: 'name' | 'parent'; previewPath?: string }): void {
+		this.nameField.classList.toggle('is-invalid', state.invalidField === 'name');
+		this.parentField.classList.toggle('is-invalid', state.invalidField === 'parent');
+		this.name.inputElement.setAttribute('aria-invalid', String(state.invalidField === 'name'));
+		this.parent.inputElement.setAttribute('aria-invalid', String(state.invalidField === 'parent'));
+		this.error.classList.toggle('is-validating', state.validating === true);
+		if (state.validating) {
 			this.error.replaceChildren(loadingStatus(this.text('validating')));
+			this.preview.textContent = '';
+			this.preview.hidden = true;
+			return;
+		}
+		this.error.textContent = state.error ?? '';
+		if (!state.error && state.previewPath) {
+			const template = this.label('createLocation');
+			this.preview.textContent = template ? template.replace('{0}', state.previewPath) : state.previewPath;
+			this.preview.title = state.previewPath;
+			this.preview.hidden = false;
+		} else {
+			this.preview.textContent = '';
+			this.preview.removeAttribute('title');
+			this.preview.hidden = true;
+		}
+	}
+
+	private handleEnterSubmit(): void {
+		if (this.createButton?.enabled) {
+			this.createButton.element.click();
+			return;
+		}
+		const input = this.inputValue();
+		if (!input.name) {
+			this.nameDirty = true;
+			this.validate();
+			this.name.focus();
+			return;
+		}
+		if (!input.parentDirectory) {
+			this.parentDirty = true;
+			this.validate();
+			this.parent.focus();
+			return;
+		}
+		if (validateProjectNameLocally(input.name)) {
+			this.nameDirty = true;
+			this.validate();
+			this.name.focus();
+			return;
+		}
+		if (this.lastValidated?.key === this.validationKey(input)) {
+			if (!this.lastValidated.error && input.templateId && this.createButton) {
+				this.createButton.enabled = true;
+				this.createButton.element.click();
+			}
+			return;
+		}
+		this.validate({ immediate: true, submitOnSuccess: true });
+	}
+
+	private validate(options?: { immediate?: boolean; submitOnSuccess?: boolean }): void {
+		clearTimeout(this.timer);
+		clearTimeout(this.loadingTimer);
+		const revision = ++this.revision;
+		const input = this.inputValue();
+		const nameIssue = validateProjectNameLocally(input.name);
+		if (nameIssue === 'empty') {
+			if (this.createButton) { this.createButton.enabled = false; }
+			if (this.nameDirty) {
+				this.setFeedback({ error: this.localNameErrorMessage('empty'), invalidField: 'name' });
+			} else if (!input.parentDirectory && this.parentDirty) {
+				this.setFeedback({ error: this.text('requiredParent'), invalidField: 'parent' });
+			} else {
+				this.setFeedback({});
+			}
+			return;
+		}
+		if (nameIssue) {
+			if (this.createButton) { this.createButton.enabled = false; }
+			this.setFeedback({ error: this.localNameErrorMessage(nameIssue), invalidField: 'name' });
+			return;
+		}
+		if (!input.parentDirectory) {
+			if (this.createButton) { this.createButton.enabled = false; }
+			this.setFeedback({ error: this.text('requiredParent'), invalidField: 'parent' });
+			return;
+		}
+		if (!input.templateId) {
+			if (this.createButton) { this.createButton.enabled = false; }
+			this.setFeedback({});
+			return;
+		}
+		const key = this.validationKey(input);
+		const previewPath = joinProjectDestination(input.parentDirectory, input.name);
+		if (!options?.immediate && this.lastValidated?.key === key) {
+			const cached = this.lastValidated;
+			this.setFeedback(cached.error
+				? { error: cached.error, invalidField: cached.code === 'invalid-parent' ? 'parent' : 'name' }
+				: { previewPath });
+			if (this.createButton) { this.createButton.enabled = !cached.error; }
+			if (options?.submitOnSuccess && !cached.error && this.createButton?.enabled) {
+				this.createButton.element.click();
+			}
+			return;
+		}
+
+		if (this.createButton) { this.createButton.enabled = false; }
+		this.setFeedback({ previewPath });
+
+		const run = async () => {
+			this.loadingTimer = setTimeout(() => {
+				if (!this.closed && revision === this.revision) {
+					this.setFeedback({ validating: true });
+				}
+			}, VALIDATING_INDICATOR_DELAY_MS);
 			let error: string | undefined;
-			try { error = (await this.commands.executeCommand<{ error?: string }>('studio.internalValidateProjectCreation', input))?.error; }
-			catch (reason) { error = String(reason); }
+			let code: string | undefined;
+			try {
+				const result = await this.commands.executeCommand<{ error?: string; code?: string }>('studio.internalValidateProjectCreation', input);
+				error = result?.error;
+				code = result?.code;
+			} catch (reason) {
+				error = String(reason);
+			} finally {
+				clearTimeout(this.loadingTimer);
+			}
 			if (this.closed || revision !== this.revision) { return; }
-			this.error.textContent = error ?? '';
+			this.lastValidated = { key, error, code };
+			this.setFeedback(error
+				? { error, invalidField: code === 'invalid-parent' ? 'parent' : 'name' }
+				: { previewPath });
 			if (this.createButton) { this.createButton.enabled = !error; }
-		}, 250);
+			if (options?.submitOnSuccess && !error && this.createButton?.enabled) {
+				this.createButton.element.click();
+			}
+		};
+
+		if (options?.immediate) {
+			void run();
+		} else {
+			this.timer = setTimeout(() => { void run(); }, VALIDATION_DEBOUNCE_MS);
+		}
 	}
 
 	async show(): Promise<ProjectCreationInput | undefined> {
@@ -205,7 +436,7 @@ export class StudioProjectCreateDialog extends Disposable {
 	}
 
 	override dispose(): void {
-		this.closed = true; ++this.revision; clearTimeout(this.timer);
+		this.closed = true; ++this.revision; clearTimeout(this.timer); clearTimeout(this.loadingTimer);
 		super.dispose();
 	}
 }

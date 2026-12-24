@@ -110,12 +110,13 @@
 .lp-titlebar .lp-release-version { display: none; }
 .lp-sidebar {
 	grid-row: 2; grid-column: 1; position: relative; background: var(--lp-side); pointer-events: auto;
-	display: flex; flex-direction: column; min-height: 0; min-width: 0; padding: 10px 10px 8px; gap: 12px;
+	display: flex; flex-direction: column; min-height: 0; min-width: 0; padding: 10px 0 8px; gap: 12px;
 	border-inline-end: 1px solid var(--lp-line); z-index: 2;
 }
-.lp-sidebar-resize { position: absolute; inset: 0 -3px 0 auto; width: 6px; cursor: col-resize; touch-action: none; }
+.lp-sidebar-resize { position: absolute; inset: 0 -4px 0 auto; width: 6px; cursor: col-resize; touch-action: none; }
 .lp-sidebar-resize:is(:hover,:focus-visible,:active) { background: var(--vscode-sash-hoverBorder,var(--lp-accent)); }
 .lp-utilities { min-width: 0; gap: 2px; }
+.lp-sidebar > .lp-utilities { margin-inline: 10px; }
 .lp-window-actions > .lp-utilities { margin-inline-start: 4px; }
 .studio-launchpad .lp-window-controls .lp-brand { font-size: 14px; border-radius: 6px; padding: 3px 6px; gap: 6px; }
 .lp-window-controls .lp-brand img { width: 21px; }
@@ -143,7 +144,7 @@
 	.studio-launchpad .lp-tab-status { margin-inline-end: 4px; padding-inline: 6px 4px; gap: 2px; }
 }
 .lp-sidebar .lp-chat-rail { flex: 1; gap: 8px; border: none; padding: 0; }
-.lp-sidebar .lp-chat-actions { flex: none; gap: 3px; }
+.lp-sidebar .lp-chat-actions { flex: none; gap: 3px; margin-inline: 10px; }
 .studio-launchpad .lp-workbench-new { flex: 1; min-width: 0; }
 .studio-launchpad .lp-import-library { margin-inline-end: auto; padding: 6px 8px; border-radius: 6px; }
 .lp-library-actions .lp-search-field { border-radius: 10px; min-width: 0; }
@@ -151,7 +152,7 @@
 .lp-sidebar .lp-chat-row,.studio-launchpad .lp-sidebar :is(.lp-index-row,.lp-section-toggle) { border-radius: 8px; }
 .lp-sidebar .lp-chat-row:has([aria-current=true]),.studio-launchpad .lp-sidebar .lp-index-row[aria-current=page] { background: var(--lp-active,var(--vscode-list-inactiveSelectionBackground)); }
 .lp-index-recent .lp-chat-link > img { width: 18px; height: 18px; border-radius: 4px; }
-.lp-sidebar-footer { display: grid; flex: none; gap: 3px; }
+.lp-sidebar-footer { display: grid; flex: none; gap: 3px; margin-inline: 10px; }
 .studio-launchpad .lp-sidebar-footer .lp-latest-notice { width: 100%; max-width: 100%; font-size: 12px; }
 .studio-launchpad .lp-account { justify-content: start; padding: 7px; border-radius: 8px; min-width: 0; gap: 9px; }
 .lp-account .lp-avatar { border-radius: 50%; width: 26px; height: 26px; }
@@ -181,7 +182,7 @@
 .lp-scroll:hover { scrollbar-color: var(--vscode-scrollbarSlider-background) transparent; }
 .lp-sidebar-scroll {
 	display: flex; flex: 1; flex-direction: column; min-height: 0; gap: var(--vscode-spacing-size120,12px);
-	overflow-x: hidden; scrollbar-gutter: stable; overscroll-behavior-y: contain;
+	padding-inline: 10px 0; overflow-x: hidden; scrollbar-gutter: stable; overscroll-behavior-y: contain;
 }
 .lp-sidebar-scroll > :is(.lp-tabs,.lp-chat-tree) { flex: none; }
 .studio-launchpad .lp-library,.studio-launchpad .lp-chats { position: relative; display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); }

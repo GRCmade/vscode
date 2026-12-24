@@ -6,11 +6,9 @@
 import { mainWindow } from '../../base/browser/window.js';
 import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
 import { URI } from '../../base/common/uri.js';
-import { generateUuid } from '../../base/common/uuid.js';
-import type { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
-import { IEditorGroupsService } from '../services/editor/common/editorGroupsService.js';
+import type { IInstantiationService, ServicesAccessor } from '../../platform/instantiation/common/instantiation.js';
 import { FolderBrowser } from './studioFolderBrowser.js';
-import { BotChatTools } from './studioLaunchpadBotChatTools.js';
+import { BotChatTools, type BotChatToolsContext, type LaunchpadToolId } from './studioLaunchpadBotChatTools.js';
 import type { LaunchpadProject } from './studioLaunchpadCards.js';
 import { element, type LaunchpadLabel } from './studioLaunchpadPicker.js';
 
@@ -23,8 +21,10 @@ export class LaunchpadFolderFrame extends Disposable {
 	get connected(): boolean { return this.mounted; }
 	get ready(): Promise<void> { return this.browser.ready; }
 	get dirty(): boolean { return !!this.tools?.dirty; }
+	get toolsOpen(): boolean { return !!this.tools?.isOpen; }
 
-	constructor(instantiation: IInstantiationService, area: HTMLElement, body: HTMLElement, project: LaunchpadProject, owner: string | null, t: LaunchpadLabel) {
+	constructor(private readonly instantiation: IInstantiationService, private readonly area: HTMLElement, body: HTMLElement, project: LaunchpadProject, owner: string | null, t: LaunchpadLabel,
+		private readonly createTools: (accessor: ServicesAccessor) => BotChatToolsContext) {
 		super();
 		body.prepend(this.surface);
 		// The host reads file: URIs, but the Web file service needs the original vscode-remote: URI.
@@ -47,10 +47,7 @@ export class LaunchpadFolderFrame extends Disposable {
 			},
 			openFile: async (uri, view, original) => {
 				if (this.surface.inert || this._store.isDisposed) { return; }
-				await instantiation.invokeFunction(accessor => {
-					this.tools ??= this._register(new BotChatTools(area, t('File preview', '文件预览'), generateUuid(), accessor.get(IEditorGroupsService)));
-					return this.tools.open(accessor, { kind: 'file', uri, view, original });
-				});
+				await instantiation.invokeFunction(accessor => this.ensureTools(accessor).open(accessor, { kind: 'file', uri, view, original }));
 			},
 		}));
 		const resize = new mainWindow.ResizeObserver(() => {
@@ -59,6 +56,30 @@ export class LaunchpadFolderFrame extends Disposable {
 		resize.observe(this.surface);
 		void this.ready.then(() => { this.mounted = true; });
 		this._register(toDisposable(() => { resize.disconnect(); this.surface.remove(); }));
+	}
+
+	private ensureTools(accessor: ServicesAccessor): BotChatTools {
+		if (!this.tools) {
+			this.tools = this._register(new BotChatTools(this.area, this.createTools(accessor)));
+			this.tools.setVisible(!this.surface.inert);
+		}
+		return this.tools;
+	}
+
+	toggleTools(open?: boolean): void {
+		if (this.surface.inert || this._store.isDisposed) { return; }
+		const next = open ?? !this.toolsOpen;
+		if (!next && !this.tools) { return; }
+		this.instantiation.invokeFunction(accessor => this.ensureTools(accessor).setOpen(next));
+	}
+
+	openTool(id: LaunchpadToolId): Promise<void> {
+		if (this.surface.inert || this._store.isDisposed) { return Promise.resolve(); }
+		return this.instantiation.invokeFunction(accessor => this.ensureTools(accessor).openTool(id));
+	}
+
+	refreshTools(): void {
+		this.tools?.refreshContext();
 	}
 
 	setVisible(visible: boolean): void {

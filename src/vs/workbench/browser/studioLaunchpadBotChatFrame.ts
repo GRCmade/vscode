@@ -14,8 +14,7 @@ import type { IInstantiationService, ServicesAccessor } from '../../platform/ins
 import type { IStorageService } from '../../platform/storage/common/storage.js';
 import type { IWebviewElement, IWebviewService } from '../contrib/webview/browser/webview.js';
 import type { IWebviewViewService } from '../contrib/webviewView/browser/webviewViewService.js';
-import { IEditorGroupsService } from '../services/editor/common/editorGroupsService.js';
-import { BotChatTools, type BotChatPreview } from './studioLaunchpadBotChatTools.js';
+import { BotChatTools, type BotChatPreview, type BotChatToolsContext, type LaunchpadToolId } from './studioLaunchpadBotChatTools.js';
 import type { LaunchpadProject } from './studioLaunchpadCards.js';
 
 export interface BotChatActions {
@@ -52,8 +51,10 @@ export class BotChatFrame extends Disposable {
 	get connected(): boolean { return this.ready; }
 	get running(): boolean { return this.busy; }
 	get dirty(): boolean { return this.busy || !!this.tools?.dirty; }
+	get toolsOpen(): boolean { return !!this.tools?.isOpen; }
 
-	constructor(private readonly kind: WorkbenchKind, actions: BotChatActions, body: HTMLElement, title: string, target: BotChatTarget, selected: (id?: string) => void, error: (reason: string) => void, standby = false) {
+	constructor(private readonly kind: WorkbenchKind, actions: BotChatActions, body: HTMLElement, title: string, target: BotChatTarget, selected: (id?: string) => void, error: (reason: string) => void, standby = false,
+		private readonly createTools?: (accessor: ServicesAccessor) => BotChatToolsContext) {
 		super();
 		const viewType = entryWorkbenches[kind].view;
 		this.surface.className = 'lp-chat-surface';
@@ -93,10 +94,33 @@ export class BotChatFrame extends Disposable {
 		}, () => fail('failed'));
 	}
 
-	preview(accessor: ServicesAccessor, target: BotChatPreview, area: HTMLElement, label: string) {
+	private ensureTools(accessor: ServicesAccessor, area: HTMLElement): BotChatTools | undefined {
+		if (!this.tools && this.createTools) {
+			this.tools = this._register(new BotChatTools(area, this.createTools(accessor)));
+			this.tools.setVisible(!this.surface.inert);
+		}
+		return this.tools;
+	}
+
+	preview(accessor: ServicesAccessor, target: BotChatPreview, area: HTMLElement) {
 		if (!this.ready || this.surface.inert || this._store.isDisposed) { return undefined; }
-		this.tools ??= this._register(new BotChatTools(area, label, this.request, accessor.get(IEditorGroupsService)));
-		return this.tools.open(accessor, target);
+		return this.ensureTools(accessor, area)?.open(accessor, target);
+	}
+
+	toggleTools(accessor: ServicesAccessor, area: HTMLElement, open?: boolean): void {
+		if (this.surface.inert || this._store.isDisposed) { return; }
+		const next = open ?? !this.toolsOpen;
+		if (!next && !this.tools) { return; }
+		this.ensureTools(accessor, area)?.setOpen(next);
+	}
+
+	openTool(accessor: ServicesAccessor, area: HTMLElement, id: LaunchpadToolId): Promise<void> {
+		if (this.surface.inert || this._store.isDisposed) { return Promise.resolve(); }
+		return this.ensureTools(accessor, area)?.openTool(id) ?? Promise.resolve();
+	}
+
+	refreshTools(): void {
+		this.tools?.refreshContext();
 	}
 
 	setVisible(visible: boolean): void {

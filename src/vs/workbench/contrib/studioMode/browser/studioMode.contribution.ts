@@ -28,7 +28,16 @@ import { EditorGroupLayout, GroupsArrangement, GroupsOrder, IEditorGroup, IEdito
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
 import { IViewsService } from '../../../services/views/common/viewsService.js';
+import { ITerminalService } from '../../terminal/browser/terminal.js';
 import { StudioSteamWorkspace } from './studioSteamWorkspace.js';
+
+CommandsRegistry.registerCommand('studio.internalCreateLaunchpadTerminal', async (accessor, groupId: number, cwd?: string) => {
+	const terminals = accessor.get(ITerminalService);
+	await terminals.createTerminal({
+		location: { viewColumn: groupId },
+		...(typeof cwd === 'string' && cwd ? { cwd } : {}),
+	});
+});
 
 const TOOLS_CONTAINER = 'studio-steam-tools';
 const TOOLS_VIEW = 'studio.steamTools';

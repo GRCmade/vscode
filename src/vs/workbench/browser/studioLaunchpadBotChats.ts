@@ -13,12 +13,14 @@ import { basename } from '../../base/common/resources.js';
 import { URI } from '../../base/common/uri.js';
 import { CommandsRegistry, type ICommandService } from '../../platform/commands/common/commands.js';
 import type { IContextMenuService } from '../../platform/contextview/browser/contextView.js';
+import type { ServicesAccessor } from '../../platform/instantiation/common/instantiation.js';
 import { StorageScope, StorageTarget } from '../../platform/storage/common/storage.js';
 import type { INotificationService } from '../../platform/notification/common/notification.js';
+import { IEditorGroupsService } from '../services/editor/common/editorGroupsService.js';
 import { entryKinds, workbenchEntries, WorkbenchCatalogue, type Chat, type EntryKind, type Group, type WorkbenchEntry } from './studioLaunchpadWorkbenchCatalogue.js';
 import { LaunchpadFolderFrame } from './studioLaunchpadFolderFrame.js';
 import { BotChatActions, BotChatFrame, entryWorkbenches, type BotChatRequest, type WorkbenchKind } from './studioLaunchpadBotChatFrame.js';
-import type { BotChatPreview } from './studioLaunchpadBotChatTools.js';
+import type { BotChatPreview, BotChatToolsContext, BotChatToolsFolder } from './studioLaunchpadBotChatTools.js';
 import { edition, LaunchpadProject, projectMark, typeLabel } from './studioLaunchpadCards.js';
 import { STEAMHARNESS_ICON_DATA_URI } from '../common/studioBranding.js';
 import { studioBotIcon } from '../common/studioProjectIcons.js';
@@ -182,10 +184,13 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private linked = new Set<string>();
 	private readonly projects = new Map<string, LaunchpadProject>();
 	readonly workspace: HTMLButtonElement;
+	readonly toolsToggle: HTMLButtonElement;
+	private readonly toolsToggleIcon = icon('layout-sidebar-right-off');
 	readonly workingFolder: HTMLButtonElement;
 	private readonly workingFolderName = element('span', 'lp-chat-working-folder-name');
 	readonly folderBot: HTMLButtonElement;
 	private folderBotsAvailable = false;
+	private platform = false;
 	readonly currentName = button('', '', () => this.showCurrentMenu(), 'lp-current-project');
 	private readonly currentLabel = element('span');
 	private readonly home: WorkbenchHome;
@@ -250,6 +255,11 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		});
 		this.workspace.classList.add('lp-chat-workspace');
 		this.workspace.hidden = true;
+		this.toolsToggle = button('', '', () => this.toggleActiveTools(), 'lp-tool lp-chat-tools-toggle');
+		this.toolsToggle.append(this.toolsToggleIcon);
+		this.toolsToggle.title = this.toolsToggle.ariaLabel = t('Show Tools', '显示工具');
+		this.toolsToggle.setAttribute('aria-expanded', 'false');
+		this.toolsToggle.hidden = true;
 		this.workingFolder = this.tool(t('Open working folder', '打开工作文件夹'), 'folder', () => {
 			const folder = this.selectedFolderPath();
 			if (folder) { this.actions.openFolder(folder); }
@@ -282,7 +292,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			const config = entryWorkbenches[kind];
 			this._register(CommandsRegistry.registerCommand(config.preview, (accessor, id: string, target: BotChatPreview) => {
 				const frame = this.contentVisible && this.selected?.kind === kind ? this.frames.get(this.selected) : undefined;
-				if (frame instanceof BotChatFrame && frame.request === id) { return frame.preview(accessor, target, this.area, workbenchLabels(kind, t).preview); }
+				if (frame instanceof BotChatFrame && frame.request === id) { return frame.preview(accessor, target, this.area); }
 				return undefined;
 			}));
 			this._register(CommandsRegistry.registerCommand(config.failed, (_accessor, id: string, reason: string) => {
@@ -291,6 +301,16 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				}
 			}));
 		}
+		this._register(CommandsRegistry.registerCommand('studio.internalOpenLaunchpadTrace', (accessor, projectKey?: string) => {
+			if (!this.contentVisible || !this.selected || !this.home.element.hidden) { return false; }
+			const frame = this.frames.get(this.selected);
+			if (!(frame instanceof BotChatFrame) || (this.selected.kind !== 'bot' && this.selected.kind !== 'workflow')) { return false; }
+			const group = this.groups.find(g => g.key === this.selected?.key);
+			const activeKey = group?.entryId ? `${this.selected.uri}#entry=${group.entryId}` : this.selected.uri;
+			if (projectKey && projectKey !== activeKey && projectKey !== this.selected.uri) { return false; }
+			void frame.openTool(accessor, this.area, 'trace');
+			return true;
+		}));
 		this.empty();
 	}
 
@@ -301,9 +321,14 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	update(state: LaunchpadState, visible: boolean, active = visible): void {
 		const owner = state.account?.workspaceOwner ?? null;
 		const suspended = !!(state.libraryPreview || state.libraryLoading);
+		const platformChanged = this.platform !== state.platform;
+		this.platform = state.platform;
 		this.addButton.disabled = suspended;
 		this.folderBotsAvailable = state.platform && !suspended;
 		this.updateFolderBot();
+		if (platformChanged) {
+			for (const frame of this.frames.values()) { frame.refreshTools(); }
+		}
 		if ((!visible || owner !== this.owner || suspended) && this.commandCenter.isOpen) { this.commandCenter.close(); }
 		const scopeChanged = state.workbenchScope !== this.scope;
 		const completeChanged = this.incomplete !== !!state.workbenchPending;
@@ -835,6 +860,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.restoring = false;
 		this.navigation++;
 		if (this.selected) { this.park(this.selected); this.selected = undefined; }
+		this.updateToolsToggle();
 	}
 
 	// Hide the old page as soon as an explicit switch needs to wait for metadata or history.
@@ -1483,7 +1509,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.tips.hide();
 		if (!this.home.element.hidden) { this.renderHome(); }
 		if (this.preview.length && (this.incomplete || !this.loaded || this.suspended)) {
-			this.folderBot.hidden = this.workspace.hidden = this.workingFolder.hidden = true;
+			this.folderBot.hidden = this.workspace.hidden = this.workingFolder.hidden = this.toolsToggle.hidden = true;
 			this.renderPreview();
 			return;
 		}
@@ -1498,6 +1524,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const copies = this.copies();
 		const selection = copies.find(p => this.isSelected(p));
 		this.workspace.hidden = !selection;
+		this.updateToolsToggle(!!selection);
 		const folder = this.selectedFolderPath();
 		this.workingFolder.hidden = !folder;
 		if (folder) {
@@ -1505,6 +1532,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			this.workingFolderName.textContent = basename(URI.file(folder)) || folder;
 			this.workingFolder.title = this.workingFolder.ariaLabel = `${label} · ${folder}`;
 		}
+		if (this.selected) { this.frames.get(this.selected)?.refreshTools(); }
 		this.updateFolderBot();
 		this.updateCurrentName(selection?.name);
 		this.element.dataset.kind = selection?.group.kind ?? '';
@@ -1934,25 +1962,98 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.mount(target, group);
 	}
 
+	private updateToolsToggle(hasSelection?: boolean): void {
+		const selected = this.selected;
+		const frame = selected ? this.frames.get(selected) : undefined;
+		const visible = (hasSelection ?? (!!selected && this.projects.has(selected.uri))) && this.home.element.hidden && !!frame;
+		const open = visible && frame.toolsOpen;
+		this.toolsToggle.hidden = !visible;
+		this.toolsToggle.setAttribute('aria-expanded', String(open));
+		const label = open ? this.t('Hide Tools', '隐藏工具') : this.t('Show Tools', '显示工具');
+		this.toolsToggle.title = this.toolsToggle.ariaLabel = label;
+		this.toolsToggleIcon.className = `codicon codicon-layout-sidebar-right${open ? '' : '-off'}`;
+	}
+
+	private toggleActiveTools(): void {
+		if (!this.contentVisible || !this.selected || !this.home.element.hidden) { return; }
+		const frame = this.frames.get(this.selected);
+		if (!frame) { return; }
+		if (frame instanceof LaunchpadFolderFrame) {
+			frame.toggleTools();
+		} else {
+			this.actions.instantiation.invokeFunction(accessor => frame.toggleTools(accessor, this.area));
+		}
+		this.updateToolsToggle();
+	}
+
+	private toolsFolderTarget(target: Selection): BotChatToolsFolder | undefined {
+		const project = this.projects.get(target.uri);
+		if (!project) { return undefined; }
+		if (target.kind === 'bot') {
+			const group = this.groups.find(g => g.key === target.key);
+			const chat = group?.sessions.find(item => item.id === target.id);
+			const folderPath = this.chatFolderPath(project, chat);
+			if (folderPath) {
+				const uri = URI.file(folderPath);
+				return { uri, name: basename(uri) || folderPath, fsPath: folderPath };
+			}
+		}
+		if (project.kind === 'folder' && !project.builtin) {
+			const uri = URI.parse(project.uri);
+			return { uri, name: project.name, fsPath: uri.scheme === 'file' ? uri.fsPath : project.path };
+		}
+		if (project.managed && project.path) {
+			const uri = URI.file(project.path);
+			return { uri, name: project.name, fsPath: project.path };
+		}
+		return undefined;
+	}
+
+	private makeToolsContext(target: Selection, kind: EntryKind, id: string, label: string, entryId?: string): (accessor: ServicesAccessor) => BotChatToolsContext {
+		return accessor => ({
+			t: this.t,
+			kind,
+			label,
+			id,
+			projectUri: target.uri,
+			entryId,
+			isPlatform: () => this.platform,
+			folderTarget: () => this.toolsFolderTarget(target),
+			owner: () => this.owner,
+			instantiation: this.actions.instantiation,
+			contextMenu: this.contextMenu,
+			notifications: this.notifications,
+			commands: this.commands,
+			groups: accessor.get(IEditorGroupsService),
+			onDidChangeOpen: () => { if (this.selected === target) { this.updateToolsToggle(); } },
+		});
+	}
+
 	private mount(target: Selection, group: Group): void {
 		const { uri } = target;
 		const project = this.projects.get(uri)!;
 		if (group.kind === 'folder') {
-			const folder = new LaunchpadFolderFrame(this.actions.instantiation, this.area, this.body, project, this.owner, this.t);
+			const folder = new LaunchpadFolderFrame(this.actions.instantiation, this.area, this.body, project, this.owner, this.t,
+				this.makeToolsContext(target, 'folder', target.uri, this.t('File preview', '文件预览')));
 			this.frames.set(target, folder);
 			folder.setVisible(false);
+			if (target === this.selected) { this.updateToolsToggle(); }
 			void folder.ready.then(() => {
 				if (this._store.isDisposed || this.frames.get(target) !== folder) { return; }
 				if (target === this.selected) {
 					this.placeholder.hidden = true; this.remember(target, group);
 					folder.setVisible(this.contentVisible);
+					this.updateToolsToggle();
 				}
 				if (this.visible) { this.prepare.schedule(); }
 			});
 			return;
 		}
-		this.frames.set(target, new BotChatFrame(group.kind, this.actions, this.body, this.entryName(project, group.kind, group.entryId), {
-			owner: this.owner, uri, projectId: group.projectId, entryId: group.entryId, conversationId: group.kind === 'bot' ? target.id : undefined,
+		const kind = group.kind;
+		const requestContext = (frame: BotChatFrame) => this.makeToolsContext(target, kind, frame.request, workbenchLabels(kind, this.t).preview, group.entryId);
+		let created!: BotChatFrame;
+		created = new BotChatFrame(kind, this.actions, this.body, this.entryName(project, kind, group.entryId), {
+			owner: this.owner, uri, projectId: group.projectId, entryId: group.entryId, conversationId: kind === 'bot' ? target.id : undefined,
 		}, id => {
 			if (target.waitingForInstall) { return; }
 			const changed = target.id !== id;
@@ -1970,12 +2071,15 @@ export class LaunchpadEntryWorkbench extends Disposable {
 					target.revealRecord = firstRecord && !pending && this.contentVisible;
 					this.render();
 				}
+				this.updateToolsToggle();
 			}
 			if (this.visible && !this.prepare.isScheduled() && (changed || target.standby || this.selected === target)) { this.prepare.schedule(); }
 			// Pinning from the rail can update an already warm page without activating it.
 			if ((!target.standby || target.pinPending) && hasHistory(group.kind) && this.visible) { this.reload.schedule(); }
 			target.pinPending = false;
-		}, reason => this.failed(target, reason), !!target.standby));
+		}, reason => this.failed(target, reason), !!target.standby, accessor => requestContext(created)(accessor));
+		this.frames.set(target, created);
+		if (target === this.selected) { this.updateToolsToggle(); }
 	}
 
 	private failed(target: Selection, reason: string): void {

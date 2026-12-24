@@ -90,9 +90,90 @@
 }
 .lp-chat-area { display: flex; position: relative; min-width: 0; min-height: 0; container: lp-chat-area / size; }
 .lp-chat-body { flex: 1; display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); min-height: 0; min-width: 0; }
-.lp-chat-tools { position: relative; width: clamp(300px,var(--preview-width,46%),100% - 360px); min-width: 0; min-height: 0; margin-inline-start: 1px; box-shadow: -1px 0 var(--lp-line); }
+.lp-chat-tools {
+	position: relative; display: flex; flex-direction: column;
+	width: clamp(320px,var(--preview-width,46%),100% - 360px); min-width: 0; min-height: 0;
+	margin-inline-start: 1px; background: var(--lp-bg); box-shadow: -1px 0 var(--lp-line);
+}
 /* Keep the entire hit area on the chat side of the fixed editor, including in floating-panel mode. */
-.lp-chat-tools > .monaco-sash.vertical { transform: none !important; }
+.lp-chat-tools > .monaco-sash.vertical { transform: none !important; z-index: 4; }
+.lp-tools-header {
+	display: flex; align-items: center; gap: 6px; flex: none; min-height: 40px; padding: 5px 8px;
+	background: var(--lp-side); border-bottom: 1px solid var(--lp-line);
+}
+.lp-tools-tabs {
+	display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none;
+}
+.lp-tools-tabs:hover { scrollbar-width: thin; }
+.lp-tools-tab {
+	display: inline-flex; align-items: center; gap: 2px; height: 28px; max-width: 168px; padding-inline-end: 3px;
+	border-radius: 7px; color: var(--lp-muted); flex-shrink: 0; transition: background-color 120ms ease, color 120ms ease;
+}
+.lp-tools-tab:not(.active):hover { background: var(--lp-hover); color: var(--lp-text); }
+.lp-tools-tab.active { background: var(--lp-active,var(--vscode-list-inactiveSelectionBackground)); color: var(--lp-strong); }
+.studio-launchpad .lp-tools-tab-select {
+	display: inline-flex; align-items: center; gap: 6px; height: 100%; min-width: 0; padding: 0 4px 0 8px; border-radius: 7px;
+}
+.studio-launchpad .lp-tools-tab-select:hover { background: transparent; }
+.lp-tools-tab-select > .codicon { flex: none; color: inherit; }
+.lp-tools-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.lp-tools-tab.active .lp-tools-tab-label { font-weight: 550; }
+.studio-launchpad .lp-tools-tab-close {
+	width: 20px; height: 20px; padding: 0; border-radius: 5px; opacity: 0; flex: none;
+}
+.lp-tools-tab.active .lp-tools-tab-close { opacity: .75; }
+.lp-tools-tab:is(:hover,:focus-within,.dirty) .lp-tools-tab-close { opacity: 1; }
+.lp-tools-tab.dirty:not(:hover):not(:focus-within) .lp-tools-tab-close .codicon { display: none; }
+.lp-tools-tab.dirty:not(:hover):not(:focus-within) .lp-tools-tab-close::before {
+	content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor;
+}
+.lp-tools-actions { display: flex; align-items: center; gap: 2px; flex: none; }
+.studio-launchpad .lp-tools-add {
+	background: color-mix(in srgb,var(--lp-text) 6%,transparent);
+}
+.studio-launchpad .lp-tools-files[aria-pressed=true] {
+	color: var(--lp-strong); background: var(--lp-active,var(--vscode-list-inactiveSelectionBackground));
+}
+.lp-tools-body { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.lp-tools-home {
+	flex: 1; min-height: 0; display: flex; align-items: safe center; justify-content: center;
+	padding: 24px 20px; overflow: auto; container-type: inline-size;
+}
+.lp-tools-home-content { width: 100%; max-width: 520px; text-align: center; }
+.lp-tools-emblem { color: var(--lp-muted); font-size: 26px; }
+.lp-tools-home h2 { margin: 14px 0 6px; font-size: 20px; font-weight: 600; color: var(--lp-strong); }
+.lp-tools-home p { margin: 0 0 24px; color: var(--lp-muted); line-height: 1.55; }
+.lp-tools-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.studio-launchpad .lp-tools-card {
+	display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+	min-width: 0; min-height: 104px; padding: 16px 10px; text-align: center;
+	border: 1px solid var(--lp-edge); border-radius: 10px;
+	background: color-mix(in srgb,var(--lp-text) 4%,var(--lp-side)); color: var(--lp-text);
+	transition: transform 160ms ease, background-color 160ms ease, border-color 160ms ease;
+}
+.studio-launchpad .lp-tools-card:hover {
+	transform: translateY(-2px); background: var(--lp-hover); border-color: var(--vscode-focusBorder,var(--lp-accent));
+}
+.lp-tools-card > .codicon { font-size: 22px; color: var(--lp-accent); }
+.lp-tools-card-label { font-weight: 550; color: var(--lp-strong); }
+.lp-tools-card-hint { color: var(--lp-muted); font-size: 11px; line-height: 1.45; }
+@container (min-width: 460px) { .lp-tools-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (max-width: 240px) { .lp-tools-grid { grid-template-columns: minmax(0, 1fr); } }
+.lp-tools-stage { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.lp-tools-editor-slot { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; }
+.lp-tools-empty {
+	flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+	gap: 12px; padding: 24px; text-align: center; color: var(--lp-muted);
+}
+.lp-tools-empty > .codicon { font-size: 28px; color: var(--lp-muted); }
+.lp-tools-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.lp-tools-files-pane {
+	width: clamp(190px,38%,280px); flex: none; min-width: 0; min-height: 0;
+	border-inline-start: 1px solid var(--lp-line); display: flex; flex-direction: column; overflow: hidden;
+}
+.lp-tools-files-pane > .studio-folder { flex: 1; min-height: 0; }
+.studio-launchpad .lp-tools-files-pane .sf-toolbar { padding: 6px 8px; }
+.studio-launchpad .lp-tools-files-pane .sf-crumbs button { display: block; justify-content: flex-start; text-align: start; min-width: 0; }
 .monaco-workbench.studio-launchpad-window .part.editor.lp-chat-editors { visibility: visible; }
 .monaco-workbench .part.lp-chat-editors[hidden] { display: none !important; }
 @container lp-chat-area (width < 720px) {

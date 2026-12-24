@@ -333,7 +333,7 @@ export class StudioLaunchpadView extends Disposable {
 		foot.append(this.latestNotice, this.settingsButton);
 		if (this.workbench) {
 			location.append(icon('chevron-right'), this.workbench.currentName);
-			commandsBar.append(this.workbench.folderBot, this.workbench.workingFolder, this.workbench.workspace);
+			commandsBar.append(this.workbench.folderBot, this.workbench.workingFolder, this.workbench.workspace, this.workbench.toolsToggle);
 		}
 		chrome.append(commandsBar);
 		this.sidebar.append(this.workbench?.rail ?? sidebarScroll, foot);

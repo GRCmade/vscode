@@ -89,7 +89,12 @@
 	.studio-launchpad .lp-window-actions .lp-open-folder-bot { width: 28px; padding: 0; }
 	.lp-window-actions .lp-open-folder-bot > span:last-child { display: none; }
 }
-.studio-launchpad .lp-window-actions :is(.lp-chat-workspace,.lp-chat-working-folder) { width: 28px; height: 28px; }
+.studio-launchpad .lp-window-actions .lp-chat-workspace { width: 28px; height: 28px; }
+.studio-launchpad .lp-window-actions .lp-chat-working-folder {
+	width: auto; max-width: min(180px,24vw); height: 28px; padding-inline: 8px;
+}
+.lp-chat-working-folder > .codicon { flex: none; }
+.lp-chat-working-folder-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 820px) {
 	.lp-titlebar { grid-template-columns: 48px minmax(0,1fr) auto; }
 	.lp-location { padding-inline: 5px; gap: 4px; }

@@ -146,6 +146,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private readonly projects = new Map<string, LaunchpadProject>();
 	readonly workspace: HTMLButtonElement;
 	readonly workingFolder: HTMLButtonElement;
+	private readonly workingFolderName = element('span', 'lp-chat-working-folder-name');
 	readonly folderBot: HTMLButtonElement;
 	private folderBotsAvailable = false;
 	readonly currentName = button('', '', () => this.showCurrentMenu(), 'lp-current-project');
@@ -217,6 +218,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			if (folder) { this.actions.openFolder(folder); }
 		});
 		this.workingFolder.classList.add('lp-chat-working-folder');
+		this.workingFolder.append(this.workingFolderName);
 		this.workingFolder.hidden = true;
 		const label = t('Open folder with Bot', '用 Bot 打开文件夹');
 		this.folderBot = button('', studioBotIcon, () => this.chooseFolderBot(), 'lp-open-folder-bot');
@@ -1418,6 +1420,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.workingFolder.hidden = !folder;
 		if (folder) {
 			const label = this.t('Open working folder', '打开工作文件夹');
+			this.workingFolderName.textContent = basename(URI.file(folder)) || folder;
 			this.workingFolder.title = this.workingFolder.ariaLabel = `${label} · ${folder}`;
 		}
 		this.updateFolderBot();
@@ -1542,23 +1545,27 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		open.append(text);
 		if (readOnly && !shortcut) { open.append(element('small', '', readOnly)); }
 		const details = recent ? [projectLabel, historyResult(chat.status, t)].filter(Boolean).join(' · ') : copy.name;
-		if (recent) {
-			open.setAttribute('aria-description', details);
-		} else {
+		if (!recent) {
 			renderHistoryResult(open, chat.status, t);
+		}
+		if (recent || folderPath) {
+			open.ariaDescription = [recent ? details : undefined, folderPath].filter(Boolean).join(' · ');
 		}
 		const controls = chat.im ? undefined : element('div', 'lp-row-tools');
 		const row = createHistoryRow(open, text, controls);
 		row.classList.add('lp-chat-row');
 		if (folderPath) {
 			const folder = this.tool(`${t('Open working folder', '打开工作文件夹')} · ${folderPath}`, 'folder', () => this.actions.openFolder(folderPath));
+			folder.removeAttribute('title');
+			open.removeAttribute('title');
 			folder.classList.add('lp-folder-link');
 			folder.dataset.chatFocus = `folder:${open.dataset.chatFocus}`;
 			row.classList.toggle('lp-chat-shortcut', shortcut);
 			open.after(folder);
 		}
-		this.tips.bind(open, card => {
-			card.append(tipLine(workflow ? 'history' : 'comment-discussion', title), tipLine('folder', details));
+		this.tips.bind(folderPath ? row : open, card => {
+			card.append(tipLine(workflow ? 'history' : 'comment-discussion', title), tipLine(folderPath ? 'project' : 'folder', details));
+			if (folderPath) { card.append(tipLine('folder', folderPath)); }
 		});
 		const membership = this.sources;
 		const invoke = (id: ChatAction) => {

@@ -62,6 +62,13 @@
 	color: var(--vscode-sideBar-foreground, var(--vscode-foreground));
 	-webkit-app-region: no-drag;
 }
+/* Match the embedded CLI project menu surface (#project-menu in cli/src/web/theme.css) seamlessly. */
+.monaco-workbench.studio-steam-mode.vs:not(.hc-light) :is(.studio-steam-window-chrome.studio-rail-open, .studio-steam-account-chrome) {
+	background: #f8f8f8;
+}
+.monaco-workbench.studio-steam-mode.vs-dark:not(.hc-black) :is(.studio-steam-window-chrome.studio-rail-open, .studio-steam-account-chrome) {
+	background: #171819;
+}
 .monaco-workbench .studio-steam-account-chrome[hidden] { display: none; }
 .monaco-workbench .studio-steam-account-chrome > .studio-project-account {
 	width: 100%;

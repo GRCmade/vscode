@@ -34,8 +34,8 @@ export const entryWorkbenches = {
 	kanban: { storage: 'kanban', name: 'Kanban', glyph: 'layout', view: 'studio.launchpadKanban', list: 'studio.internalListKanbanBoards', failed: 'studio.internalKanbanFailed', preview: 'studio.internalKanbanPreview' },
 } as const;
 export type WorkbenchKind = keyof typeof entryWorkbenches;
-export interface BotChatTarget { owner: string | null; uri: string; projectId: string; entryId: string; conversationId?: string }
-export interface BotChatRequest { action: string; id?: string; requestId?: string; pinned?: boolean; title?: string }
+export interface BotChatTarget { owner: string | null; uri: string; projectId: string; entryId: string; conversationId?: string; explicitConversation?: boolean }
+export interface BotChatRequest { action: string; id?: string; requestId?: string; pinned?: boolean; title?: string; avoidOccupied?: boolean }
 
 /** Keep the webview in its original DOM parent: moving an iframe reloads its document. */
 export class BotChatFrame extends Disposable {
@@ -82,7 +82,7 @@ export class BotChatFrame extends Disposable {
 				if (message?.type !== 'workflow-workbench' || message.id !== undefined && (typeof message.id !== 'string' || !isUUID(message.id))) { return; }
 			} else {
 				if (message?.type !== 'workflow-bot-chat' || typeof message.id !== 'string' || !isUUID(message.id)) { return; }
-				if (!this.ready && target.conversationId && message.id !== target.conversationId) { return; }
+				if (!this.ready && target.conversationId && target.explicitConversation !== false && message.id !== target.conversationId) { return; }
 			}
 			this.busy = kind !== 'kanban' && message.busy === true;
 			this.deadline.cancel();

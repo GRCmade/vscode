@@ -98,7 +98,7 @@ export class WebviewViewService extends Disposable implements IWebviewViewServic
 
 	private readonly _resolvers = new Map<string, IWebviewViewResolver>();
 
-	private readonly _awaitingRevival = new Map<string, { readonly webview: WebviewView; readonly resolve: () => void; readonly subscription: IDisposable }>();
+	private readonly _awaitingRevival = new Map<string, { readonly webview: WebviewView; readonly cancellation: CancellationToken; readonly resolve: () => void; readonly subscription: IDisposable }>();
 
 	private readonly _onNewResolverRegistered = this._register(new Emitter<{ readonly viewType: string }>());
 	public readonly onNewResolverRegistered = this._onNewResolverRegistered.event;
@@ -113,11 +113,15 @@ export class WebviewViewService extends Disposable implements IWebviewViewServic
 
 		const pending = this._awaitingRevival.get(viewType);
 		if (pending) {
-			resolver.resolve(pending.webview, CancellationToken.None).then(() => {
-				this._awaitingRevival.delete(viewType);
-				pending.subscription.dispose();
+			this._awaitingRevival.delete(viewType);
+			pending.subscription.dispose();
+			if (pending.cancellation.isCancellationRequested) {
 				pending.resolve();
-			});
+			} else {
+				resolver.resolve(pending.webview, pending.cancellation).then(() => {
+					pending.resolve();
+				});
+			}
 		}
 
 		return toDisposable(() => {
@@ -126,17 +130,14 @@ export class WebviewViewService extends Disposable implements IWebviewViewServic
 	}
 
 	resolve(viewType: string, webview: WebviewView, cancellation: CancellationToken): Promise<void> {
+		if (cancellation.isCancellationRequested) {
+			return Promise.resolve();
+		}
+
 		const resolver = this._resolvers.get(viewType);
 		if (!resolver) {
 			if (this._awaitingRevival.has(viewType)) {
 				throw new Error('View already awaiting revival');
-			}
-
-			// Already cancelled: don't record a pending entry at all, otherwise it would
-			// never be cleaned up (the cancellation listener fires synchronously before
-			// the entry is registered).
-			if (cancellation.isCancellationRequested) {
-				return Promise.resolve();
 			}
 
 			const { promise, resolve } = promiseWithResolvers<void>();
@@ -155,7 +156,7 @@ export class WebviewViewService extends Disposable implements IWebviewViewServic
 				}
 			});
 
-			this._awaitingRevival.set(viewType, { webview, resolve, subscription });
+			this._awaitingRevival.set(viewType, { webview, cancellation, resolve, subscription });
 
 			return promise;
 		}

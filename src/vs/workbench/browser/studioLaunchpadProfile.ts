@@ -178,6 +178,7 @@ export class LaunchpadProfile extends Disposable {
 		}
 		this.nav.setAttribute('aria-orientation', 'horizontal');
 		this.nav.addEventListener('keydown', e => {
+			if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) { return; }
 			const ids = [...this.tabs.keys()].filter(id => !this.tabs.get(id)!.hidden), i = ids.indexOf(this.section);
 			const prev = 'ArrowLeft', next = 'ArrowRight';
 			if (i < 0 || ![prev, next, 'Home', 'End'].includes(e.key)) { return; }
@@ -272,7 +273,7 @@ export class LaunchpadProfile extends Disposable {
 			menu(e.button === 2 ? { x: e.clientX, y: e.clientY } : undefined);
 		});
 		activate.addEventListener('keydown', e => {
-			if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); e.stopPropagation(); menu(); }
+			if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'ContextMenu' && !e.shiftKey || e.shiftKey && e.key === 'F10')) { e.preventDefault(); e.stopPropagation(); menu(); }
 		});
 		return item;
 	}

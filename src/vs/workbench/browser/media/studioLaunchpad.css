@@ -64,7 +64,7 @@
 .lp-location button { min-width: 0; height: 28px; border-radius: 6px; color: var(--lp-strong); font-weight: 550; }
 .lp-location button > span:not(.codicon) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lp-location .lp-current-page > .codicon,.lp-location > .codicon:has(+ .lp-current-project[hidden]),
-.studio-launchpad:not([data-page=workbench]) :is(.lp-current-project,.lp-location > .codicon,.lp-chat-workspace,.lp-open-folder-bot) { display: none; }
+.studio-launchpad:not([data-page=workbench]) :is(.lp-current-project,.lp-location > .codicon,.lp-chat-workspace,.lp-chat-tools-toggle,.lp-chat-working-folder,.lp-open-folder-bot) { display: none; }
 .lp-location .lp-back-home { flex: none; width: 28px; }
 .lp-index-host:empty { display: none; }
 .lp-detail-path { display: flex; align-items: center; min-width: 0; gap: 3px; }
@@ -89,7 +89,12 @@
 	.studio-launchpad .lp-window-actions .lp-open-folder-bot { width: 28px; padding: 0; }
 	.lp-window-actions .lp-open-folder-bot > span:last-child { display: none; }
 }
-.studio-launchpad .lp-window-actions .lp-chat-workspace { width: 28px; height: 28px; }
+.studio-launchpad .lp-window-actions :is(.lp-chat-workspace,.lp-chat-tools-toggle) { width: 28px; height: 28px; }
+.studio-launchpad .lp-window-actions .lp-chat-working-folder {
+	width: auto; max-width: min(180px,24vw); height: 28px; padding-inline: 8px;
+}
+.lp-chat-working-folder > .codicon { flex: none; }
+.lp-chat-working-folder-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 820px) {
 	.lp-titlebar { grid-template-columns: 48px minmax(0,1fr) auto; }
 	.lp-location { padding-inline: 5px; gap: 4px; }
@@ -105,12 +110,13 @@
 .lp-titlebar .lp-release-version { display: none; }
 .lp-sidebar {
 	grid-row: 2; grid-column: 1; position: relative; background: var(--lp-side); pointer-events: auto;
-	display: flex; flex-direction: column; min-height: 0; min-width: 0; padding: 10px 10px 8px; gap: 12px;
+	display: flex; flex-direction: column; min-height: 0; min-width: 0; padding: 10px 0 8px; gap: 12px;
 	border-inline-end: 1px solid var(--lp-line); z-index: 2;
 }
-.lp-sidebar-resize { position: absolute; inset: 0 -3px 0 auto; width: 6px; cursor: col-resize; touch-action: none; }
+.lp-sidebar-resize { position: absolute; inset: 0 -4px 0 auto; width: 6px; cursor: col-resize; touch-action: none; }
 .lp-sidebar-resize:is(:hover,:focus-visible,:active) { background: var(--vscode-sash-hoverBorder,var(--lp-accent)); }
 .lp-utilities { min-width: 0; gap: 2px; }
+.lp-sidebar > .lp-utilities { margin-inline: 10px; }
 .lp-window-actions > .lp-utilities { margin-inline-start: 4px; }
 .studio-launchpad .lp-window-controls .lp-brand { font-size: 14px; border-radius: 6px; padding: 3px 6px; gap: 6px; }
 .lp-window-controls .lp-brand img { width: 21px; }
@@ -121,7 +127,7 @@
 .lp-tabs { display: grid; grid-template-columns: minmax(0,1fr); gap: 2px; container-type: inline-size; }
 .lp-tab-row { display: flex; align-items: center; border-radius: var(--vscode-cornerRadius-large,8px); }
 .studio-launchpad .lp-tab-row [data-tab] { flex: 1; align-self: stretch; white-space: nowrap; }
-.studio-launchpad :is(.lp-tabs [data-tab], .lp-workbench-tab) { justify-content: start; padding: 8px 10px; gap: 10px; font-size: 14px; border-radius: 8px; }
+.studio-launchpad :is(.lp-tabs [data-tab], .lp-workbench-new) { justify-content: start; padding: 8px 10px; gap: 10px; font-size: 14px; border-radius: 8px; }
 .studio-launchpad .lp-brand[aria-current=page],.lp-tab-row:has(> [aria-current=page]),.studio-launchpad .lp-chat-actions [aria-current=page],.studio-launchpad .lp-filters button[aria-pressed=true] { color: var(--lp-strong); background: var(--lp-active,var(--vscode-list-inactiveSelectionBackground)); }
 .studio-launchpad .lp-tab-status {
 	margin: 2px 6px 2px 0; padding: 4px 6px 4px 8px; gap: 4px; min-height: 26px; min-width: 0;
@@ -138,15 +144,15 @@
 	.studio-launchpad .lp-tab-status { margin-inline-end: 4px; padding-inline: 6px 4px; gap: 2px; }
 }
 .lp-sidebar .lp-chat-rail { flex: 1; gap: 8px; border: none; padding: 0; }
-.lp-sidebar .lp-chat-actions { gap: 3px; }
-.studio-launchpad .lp-workbench-tab { flex: 1; min-width: 0; }
+.lp-sidebar .lp-chat-actions { flex: none; gap: 3px; margin-inline: 10px; }
+.studio-launchpad .lp-workbench-new { flex: 1; min-width: 0; }
 .studio-launchpad .lp-import-library { margin-inline-end: auto; padding: 6px 8px; border-radius: 6px; }
 .lp-library-actions .lp-search-field { border-radius: 10px; min-width: 0; }
-.lp-sidebar .lp-chat-tree { --lp-row-inset: 6px; flex: 1; }
+.lp-sidebar .lp-chat-tree { --lp-row-inset: 6px; }
 .lp-sidebar .lp-chat-row,.studio-launchpad .lp-sidebar :is(.lp-index-row,.lp-section-toggle) { border-radius: 8px; }
 .lp-sidebar .lp-chat-row:has([aria-current=true]),.studio-launchpad .lp-sidebar .lp-index-row[aria-current=page] { background: var(--lp-active,var(--vscode-list-inactiveSelectionBackground)); }
 .lp-index-recent .lp-chat-link > img { width: 18px; height: 18px; border-radius: 4px; }
-.lp-sidebar-footer { display: grid; gap: 3px; margin-top: auto; }
+.lp-sidebar-footer { display: grid; flex: none; gap: 3px; margin-inline: 10px; }
 .studio-launchpad .lp-sidebar-footer .lp-latest-notice { width: 100%; max-width: 100%; font-size: 12px; }
 .studio-launchpad .lp-account { justify-content: start; padding: 7px; border-radius: 8px; min-width: 0; gap: 9px; }
 .lp-account .lp-avatar { border-radius: 50%; width: 26px; height: 26px; }
@@ -158,9 +164,8 @@
 	.lp-sidebar-resize { display: none; }
 }
 @media (max-height: 580px) {
-	.lp-sidebar { overflow: auto; gap: 5px; }
-	.lp-sidebar .lp-chat-rail { min-height: 180px; }
-	.studio-launchpad :is(.lp-tabs [data-tab], .lp-workbench-tab) { padding-block: 4px; }
+	.lp-sidebar { gap: 5px; }
+	.studio-launchpad .lp-tabs [data-tab] { padding-block: 4px; }
 }
 .lp-has-unread::after { content: ''; position: absolute; top: 3px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--lp-accent); }
 .lp-avatar { position: relative; display: inline-grid; place-items: center; width: 32px; height: 32px; flex: none; overflow: hidden; border-radius: 5px; background: var(--lp-panel); }
@@ -175,6 +180,11 @@
 .lp-store-frame-status { position: absolute; inset: 0; display: flex; flex-wrap: wrap; align-content: center; align-items: center; justify-content: center; gap: 8px; padding: var(--lp-pad); color: var(--lp-muted); }
 .lp-scroll { overflow: auto; scrollbar-width: thin; scrollbar-color: transparent transparent; }
 .lp-scroll:hover { scrollbar-color: var(--vscode-scrollbarSlider-background) transparent; }
+.lp-sidebar-scroll {
+	display: flex; flex: 1; flex-direction: column; min-height: 0; gap: var(--vscode-spacing-size120,12px);
+	padding-inline: 10px 0; overflow-x: hidden; scrollbar-gutter: stable; overscroll-behavior-y: contain;
+}
+.lp-sidebar-scroll > :is(.lp-tabs,.lp-chat-tree) { flex: none; }
 .studio-launchpad .lp-library,.studio-launchpad .lp-chats { position: relative; display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); }
 .lp-library .lp-library-index { position: absolute; z-index: 3; inset: 68px auto 12px 12px; width: min(300px,calc(100% - 24px)); border: 1px solid var(--lp-line); border-radius: 14px; box-shadow: 0 10px 36px #0003; }
 .lp-library-name { display: flex; align-items: center; gap: 8px; }

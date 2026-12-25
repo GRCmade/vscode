@@ -554,7 +554,7 @@ export class LaunchpadLibrary extends Disposable {
 			this.manage(p, row, e.button === 2 ? { x: e.clientX, y: e.clientY } : undefined);
 		});
 		row.addEventListener('keydown', e => {
-			if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); e.stopPropagation(); this.manage(p, row); }
+			if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'ContextMenu' && !e.shiftKey || e.shiftKey && e.key === 'F10')) { e.preventDefault(); e.stopPropagation(); this.manage(p, row); }
 		});
 	}
 

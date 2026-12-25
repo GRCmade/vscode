@@ -162,6 +162,7 @@ export class StudioWebLaunchpad extends Disposable {
 			workspace: () => run(this.pickAndOpen('workspace')),
 			create: () => run(commands.executeCommand('studio.createProject')),
 			botChats: { storage, instantiation, webviews, views: webviewViews, keys: contextKeys, localUri: p => this.localUri(URI.parse(p.uri))?.toString(),
+				openFolder: directory => run(this.openWorkingFolder(directory)),
 				workspace: (project, entryId, conversationId) => run(this.openChatWorkspace(project, entryId, conversationId)) },
 			controlTransfer: (id, scope, action, source) => commands.executeCommand(source === 'server' ? 'studio.internalControlSourceDownload' : 'studio.internalControlProjectTransfer', id, scope, action).catch(error => notifications.error(error)),
 			importLink: value => run(commands.executeCommand('studio.importProjectFromLink', value)),
@@ -619,6 +620,16 @@ export class StudioWebLaunchpad extends Disposable {
 		});
 		const uri = selection?.[0];
 		return uri && this.localUri(uri) && !uri.query && !uri.fragment ? uri : undefined;
+	}
+
+	private async openWorkingFolder(directory: string): Promise<void> {
+		const scope = this.projectScope();
+		const uri = this.hostUri(URI.file(directory));
+		if (!uri || !scope.current()) { return; }
+		const stat = await this.files.stat(uri).catch(() => undefined);
+		if (!scope.current()) { return; }
+		if (!stat?.isDirectory) { throw new Error(studioLabel('Unable to open the working folder.', '无法打开工作文件夹。')); }
+		await this.host.openWindow([{ folderUri: uri }], { forceNewWindow: true });
 	}
 
 	private async openChatWorkspace(project: LaunchpadProject, entryId?: string, conversationId?: string): Promise<void> {

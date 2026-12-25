@@ -129,7 +129,7 @@ export function showStudioCredentialDialog(options: {
 			more.title = t(`Actions for ${row.name}`, `${row.name} 的操作`); more.setAttribute('aria-label', more.title); more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false');
 			item.addEventListener('contextmenu', event => { event.preventDefault(); event.stopPropagation(); showRowMenu(row, more, event.button === 2 ? event : undefined); });
 			item.addEventListener('keydown', event => {
-				if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) { event.preventDefault(); event.stopPropagation(); showRowMenu(row, more); }
+				if (!event.ctrlKey && !event.metaKey && !event.altKey && (event.key === 'ContextMenu' && !event.shiftKey || event.shiftKey && event.key === 'F10')) { event.preventDefault(); event.stopPropagation(); showRowMenu(row, more); }
 			});
 			item.append(open, more); entries.append(item);
 			if (row.name === returnTo?.name && row.kind === returnTo.kind) { focusTarget = open; }

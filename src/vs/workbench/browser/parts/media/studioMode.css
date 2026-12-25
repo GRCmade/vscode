@@ -187,7 +187,7 @@
 .monaco-workbench :is(.studio-steam-window-chrome, .studio-rail-slot) .codicon { flex: none; }
 .monaco-workbench .studio-project-caption .studio-project-name { font-size: 14px; font-weight: 600; padding: 4px; gap: 8px; }
 .monaco-workbench .studio-project-avatar { flex: none; width: 24px; height: 24px; object-fit: cover; border-radius: 6px; }
-.monaco-workbench .studio-project-name > .studio-project-label, .monaco-workbench .studio-project-search > span:not(.codicon) { overflow: hidden; text-overflow: ellipsis; }
+.monaco-workbench .studio-project-name > .studio-project-label, .monaco-workbench .studio-project-search > span:not(.codicon) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .monaco-workbench .studio-rail-open .studio-project-caption .studio-sidebar-toggle { margin-right: 2px; }
 .monaco-workbench .studio-project-caption .studio-sidebar-toggle { flex: none; padding: 5px; margin-left: auto; }
 .monaco-workbench :is(.studio-steam-window-chrome, .studio-rail-slot) button:hover:not(:disabled, [aria-pressed=true]) { background: var(--vscode-toolbar-hoverBackground); }
@@ -731,11 +731,15 @@
 .monaco-workbench:not(.web) .studio-project-drag-region { pointer-events: auto; }
 
 .monaco-workbench .studio-mode-switcher.studio-release-caption {
+	flex: 0 1 auto;
 	width: auto;
+	min-width: 0;
 	height: var(--vscode-spacing-size280);
-	max-width: min(320px, calc(100vw - 160px));
+	max-width: 100%;
 	padding: 0;
 	border: 0;
+	outline: 0;
+	overflow: hidden;
 	background: transparent;
 	color: var(--vscode-titleBar-activeForeground, var(--vscode-foreground));
 }
@@ -745,10 +749,12 @@
 	gap: var(--vscode-spacing-size80);
 	height: 100%;
 	min-width: 0;
+	max-width: 100%;
+	overflow: hidden;
 }
 .monaco-workbench .studio-release-project[hidden] { display: none; }
 .monaco-workbench .studio-release-project-logo { width: var(--vscode-spacing-size200); height: var(--vscode-spacing-size200); object-fit: contain; flex: 0 0 auto; }
-.monaco-workbench .studio-release-project-name { font-size: var(--vscode-fontSize-body1); line-height: var(--vscode-spacing-size200); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; -webkit-user-select: text; }
+.monaco-workbench .studio-release-project-name { min-width: 0; font-size: var(--vscode-fontSize-body1); line-height: var(--vscode-spacing-size200); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; -webkit-user-select: text; }
 
 .monaco-workbench .studio-mode-switcher.studio-release-caption .studio-mode-toggle { display: none; }
 

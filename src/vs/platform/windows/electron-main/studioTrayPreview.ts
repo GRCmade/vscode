@@ -64,10 +64,10 @@ export class StudioTrayPreview {
 		win.webContents.on('will-frame-navigate', event => event.preventDefault());
 		win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 		win.webContents.on('before-input-event', (event, input) => {
-			if (input.type === 'keyDown' && input.key === 'Escape') {
+			if (input.type === 'keyDown' && input.key === 'Escape' && !input.control && !input.meta && !input.alt && !input.shift) {
 				event.preventDefault();
 				this.close();
-			} else if (input.type === 'keyDown' && input.key.toLowerCase() === 'c' && (isMacintosh ? input.meta : input.control) && !input.alt && !input.shift) {
+			} else if (input.type === 'keyDown' && input.key.toLowerCase() === 'c' && (isMacintosh ? input.meta && !input.control : input.control && !input.meta) && !input.alt && !input.shift) {
 				event.preventDefault();
 				win.webContents.copy();
 			}

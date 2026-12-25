@@ -305,12 +305,12 @@ export class StudioModeSwitcher extends Disposable {
 				const projectWidth = editor?.clientWidth || layout.mainContainer.clientWidth;
 				// Always advertise the title-row inset, even while the menu owns the controls.
 				// The frame can then collapse immediately without waiting for a round trip.
-				const preferred = menuWidth === undefined ? 244 : 340;
+				const preferred = studioModeState.state.releaseOnly || menuWidth === undefined ? 244 : 340;
 				// A narrow folder already shows its path below the title row, so the
 				// window controls can use the whole row without covering a project title.
 				const available = Math.max(0, projectWidth - rightInset - 8);
 				const compactWidth = Math.min(preferred, available, folderChrome ? projectWidth : Math.floor(projectWidth * 0.55));
-				dock.style.width = `${expanded && menuWidth ? menuWidth - 1 : compactWidth}px`;
+				dock.style.width = `${menuWidth ? Math.min(menuWidth - 1, available) : compactWidth}px`;
 				return compactWidth;
 			} else {
 				const parent = layout.mainContainer.getBoundingClientRect();
@@ -374,7 +374,7 @@ export class StudioModeSwitcher extends Disposable {
 		const update = () => {
 			const { state, steam: active, busy, targetSteam } = studioModeState;
 			updateFiles();
-			if (!active || state.releaseOnly) { menuWidth = undefined; }
+			if (!active) { menuWidth = undefined; }
 			this.updateCaption();
 			caption.hidden = search.hidden = ide.hidden = mode.hidden = state.releaseOnly === true;
 			identity.hidden = !state.releaseOnly;
@@ -571,6 +571,7 @@ export class StudioSteamTabs extends Disposable {
 				if (event.button === 1) { event.preventDefault(); void this.run(closeCommand, tab.id); }
 			}));
 			this.tabListeners.add(addDisposableListener(button, 'keydown', event => {
+				if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) { return; }
 				let next: number | undefined;
 				if (event.key === 'ArrowRight') { next = (index + 1) % tabs.length; }
 				else if (event.key === 'ArrowLeft') { next = (index + tabs.length - 1) % tabs.length; }

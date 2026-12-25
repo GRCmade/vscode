@@ -2,38 +2,428 @@
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
-.monaco-dialog-modal-block .monaco-dialog-box.studio-create-dialog { box-sizing:border-box; width:560px; max-width:calc(100vw - 32px); min-width:0; border-radius:6px; user-select:text; }
-.studio-create-dialog .dialog-message-container { min-width:0; width:100%; scrollbar-width:thin; scrollbar-color:transparent transparent; }
-.studio-create-dialog .dialog-message-container:hover, .studio-create-dialog .dialog-message-container:focus-within { scrollbar-color:var(--vscode-scrollbarSlider-background) transparent; }
-.studio-create-form { display:flex; flex-direction:column; gap:18px; padding-top:12px; min-width:0; letter-spacing:0; }
-.studio-create-form fieldset { border:0; padding:0; margin:0; min-width:0; }
-.studio-create-form legend, .studio-create-field > label { display:block; font-size:12px; font-weight:600; padding:0; margin:0 0 8px; }
-.studio-create-types { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; }
-.studio-create-local { display:flex; flex-direction:column; gap:18px; min-width:0; }
-.studio-create-form [hidden] { display:none; }
-.studio-create-type { display:flex; align-items:center; justify-content:center; gap:6px; padding:8px 4px; border:1px solid var(--vscode-input-border,transparent); background:var(--vscode-input-background); border-radius:4px; cursor:pointer; min-width:0; overflow-wrap:anywhere; }
-.studio-create-type:has(:checked) { border-color:var(--vscode-focusBorder); background:var(--vscode-list-activeSelectionBackground); color:var(--vscode-list-activeSelectionForeground); }
-.studio-create-type input { position:absolute; opacity:0; width:1px; height:1px; }
-.studio-create-type:focus-within { outline:1px solid var(--vscode-focusBorder); outline-offset:2px; }
-.studio-create-type-icon { display:block; width:18px; height:18px; flex:none; object-fit:contain; }
-.studio-create-options { max-height:230px; overflow:auto; scrollbar-width:thin; scrollbar-color:transparent transparent; }
-.studio-create-options:hover, .studio-create-options:focus-within { scrollbar-color:var(--vscode-scrollbarSlider-background) transparent; }
-.studio-create-template { display:grid; grid-template-columns:16px minmax(0,1fr); align-items:start; gap:8px; padding:10px 8px; border-bottom:1px solid var(--vscode-widget-border,transparent); cursor:pointer; }
-.studio-create-template:hover { background:var(--vscode-list-hoverBackground); }
-.studio-create-template input { margin:3px 0 0; accent-color:var(--vscode-focusBorder); }
-.studio-create-template-details { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; font-size:13px; line-height:18px; overflow-wrap:anywhere; }
-.studio-create-template-kind, .studio-create-template-description { color:var(--vscode-descriptionForeground); font-size:12px; }
-.studio-create-template-description { grid-column:1/-1; }
-.studio-create-field { min-width:0; }
-.studio-create-field .monaco-inputbox > .ibwrapper > input.input { height:auto; min-height:26px; }
-.studio-create-directory { display:grid; grid-template-columns:minmax(0,1fr) 30px; align-items:end; gap:8px; }
-.studio-create-browse { display:flex; align-items:center; justify-content:center; height:28px; padding:0; border:0; border-radius:4px; background:transparent; color:var(--vscode-icon-foreground); cursor:pointer; }
-.studio-create-browse:hover { background:var(--vscode-toolbar-hoverBackground); }
-.studio-create-browse:focus-visible { outline:1px solid var(--vscode-focusBorder); }
-.studio-create-error { min-height:18px; margin:0; color:var(--vscode-errorForeground); font-size:12px; line-height:18px; white-space:pre-wrap; overflow-wrap:anywhere; }
-@media (max-width:480px) {
- .studio-create-modes { grid-template-columns:1.3fr 1.3fr 0.8fr; }
- .studio-create-type { flex-direction:column; font-size:12px; }
- .studio-create-template-details { grid-template-columns:minmax(0,1fr); }
- .studio-create-template-description { grid-column:auto; }
+.monaco-workbench .monaco-dialog-modal-block .monaco-dialog-box.studio-create-dialog,
+.monaco-dialog-modal-block .monaco-dialog-box.studio-create-dialog {
+	position: relative;
+	box-sizing: border-box;
+	width: 540px;
+	max-width: calc(100vw - 32px);
+	min-width: 0;
+	padding: 18px 20px;
+	border-radius: 20px;
+	user-select: text;
+}
+.monaco-workbench .monaco-dialog-modal-block .monaco-dialog-box.studio-create-dialog .dialog-toolbar-row,
+.studio-create-dialog .dialog-toolbar-row {
+	position: absolute;
+	top: 18px;
+	right: 18px;
+	height: auto;
+	padding: 0;
+	z-index: 2;
+}
+.studio-create-dialog .dialog-toolbar-row .action-label.codicon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	font-size: 16px;
+	border-radius: 50%;
+	color: var(--vscode-icon-foreground, var(--vscode-foreground));
+}
+.studio-create-dialog .dialog-toolbar-row .action-label.codicon:hover {
+	background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent) !important;
+}
+.monaco-workbench .monaco-dialog-modal-block .monaco-dialog-box.studio-create-dialog .dialog-message-row,
+.studio-create-dialog .dialog-message-row {
+	padding: 0;
+	align-items: stretch;
+}
+.monaco-workbench .monaco-dialog-modal-block .monaco-dialog-box.studio-create-dialog:not(.align-vertical) .dialog-message-row .dialog-message-container,
+.studio-create-dialog .dialog-message-row .dialog-message-container {
+	padding: 0 !important;
+	min-width: 0;
+	width: 100%;
+	scrollbar-width: thin;
+	scrollbar-color: transparent transparent;
+}
+.studio-create-dialog .dialog-message-row .dialog-message-container:hover,
+.studio-create-dialog .dialog-message-row .dialog-message-container:focus-within {
+	scrollbar-color: var(--vscode-scrollbarSlider-background) transparent;
+}
+.monaco-workbench .monaco-dialog-modal-block .monaco-dialog-box.studio-create-dialog .dialog-message-row .dialog-message-container .dialog-message,
+.studio-create-dialog .dialog-message-row .dialog-message-container .dialog-message {
+	flex-grow: 0;
+	min-height: 28px;
+	margin: 0 0 12px;
+	padding-right: 36px;
+	font-size: 19px;
+	font-weight: 600;
+	line-height: 28px;
+	color: var(--vscode-editor-foreground, var(--vscode-foreground));
+}
+
+.studio-create-form {
+	display: flex;
+	flex-direction: column;
+	gap: 11px;
+	padding-top: 0;
+	min-width: 0;
+	letter-spacing: 0;
+}
+.studio-create-form fieldset {
+	border: 0;
+	padding: 0;
+	margin: 0;
+	min-width: 0;
+}
+.studio-create-form legend,
+.studio-create-field > label {
+	display: block;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.35;
+	color: var(--vscode-descriptionForeground);
+	padding: 0;
+	margin: 0 0 5px;
+}
+.studio-create-local {
+	display: flex;
+	flex-direction: column;
+	gap: 11px;
+	min-width: 0;
+}
+.studio-create-form [hidden] {
+	display: none !important;
+}
+
+.studio-create-segmented {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 4px;
+	padding: 3px;
+	border-radius: 11px;
+	background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
+	border: 1px solid var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 12%, transparent));
+}
+.studio-create-type {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 7px;
+	min-height: 30px;
+	padding: 4px 8px;
+	border: 1px solid transparent;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--vscode-descriptionForeground);
+	font-size: 13px;
+	font-weight: 500;
+	cursor: pointer;
+	min-width: 0;
+	overflow-wrap: anywhere;
+	transition: background-color .14s ease, color .14s ease, border-color .14s ease;
+}
+.studio-create-type:hover {
+	color: var(--vscode-editor-foreground, var(--vscode-foreground));
+	background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent);
+}
+.studio-create-type:has(:checked) {
+	background: var(--vscode-editor-background);
+	color: var(--vscode-editor-foreground, var(--vscode-foreground));
+	border-color: var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 16%, transparent));
+	box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+.studio-create-type input {
+	position: absolute;
+	opacity: 0;
+	width: 1px;
+	height: 1px;
+	pointer-events: none;
+}
+.studio-create-type:has(:focus-visible) {
+	outline: 2px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+.studio-create-type-icon {
+	display: block;
+	width: 17px;
+	height: 17px;
+	flex: none;
+	object-fit: contain;
+}
+.studio-create-mode-hint {
+	margin: 4px 2px 0;
+	font-size: 11.5px;
+	line-height: 1.35;
+	color: var(--vscode-descriptionForeground);
+}
+
+.studio-create-options {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	max-height: 164px;
+	overflow: auto;
+	padding: 1px;
+	scrollbar-width: thin;
+	scrollbar-color: transparent transparent;
+}
+.studio-create-options:hover,
+.studio-create-options:focus-within {
+	scrollbar-color: var(--vscode-scrollbarSlider-background) transparent;
+}
+.studio-create-template {
+	position: relative;
+	display: grid;
+	grid-template-columns: 16px minmax(0, 1fr);
+	align-items: start;
+	gap: 9px;
+	padding: 7px 11px;
+	border-radius: 10px;
+	border: 1px solid var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 11%, transparent));
+	background: transparent;
+	cursor: pointer;
+	transition: background-color .14s ease, border-color .14s ease, box-shadow .14s ease;
+}
+.studio-create-template:hover {
+	background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent);
+	border-color: var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 18%, transparent));
+}
+.studio-create-template:has(:checked) {
+	background: var(--vscode-editor-background);
+	border-color: var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 26%, transparent));
+	box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
+}
+.studio-create-template:has(:focus-visible) {
+	outline: 2px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+.studio-create-template input {
+	position: absolute;
+	opacity: 0;
+	width: 1px;
+	height: 1px;
+	pointer-events: none;
+}
+.studio-create-template-radio {
+	position: relative;
+	display: block;
+	width: 15px;
+	height: 15px;
+	margin-top: 2px;
+	border-radius: 50%;
+	border: 1.5px solid color-mix(in srgb, var(--vscode-foreground) 34%, transparent);
+	background: transparent;
+	box-sizing: border-box;
+	transition: border-color .14s ease, background-color .14s ease;
+}
+.studio-create-template:has(:checked) .studio-create-template-radio {
+	border-color: var(--vscode-editor-foreground, var(--vscode-foreground));
+	background: var(--vscode-editor-foreground, var(--vscode-foreground));
+}
+.studio-create-template:has(:checked) .studio-create-template-radio::after {
+	content: '';
+	position: absolute;
+	inset: 3.5px;
+	border-radius: 50%;
+	background: var(--vscode-editor-background);
+}
+.studio-create-template-details {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 2px 10px;
+	font-size: 13px;
+	line-height: 18px;
+	overflow-wrap: anywhere;
+}
+.studio-create-template-name {
+	font-weight: 550;
+	color: var(--vscode-editor-foreground, var(--vscode-foreground));
+}
+.studio-create-template-kind {
+	padding: 0 7px;
+	border-radius: 999px;
+	font-size: 11px;
+	line-height: 18px;
+	font-weight: 500;
+	color: var(--vscode-descriptionForeground);
+	background: color-mix(in srgb, var(--vscode-foreground) 7%, transparent);
+	white-space: nowrap;
+}
+.studio-create-template:has(:checked) .studio-create-template-kind {
+	color: var(--vscode-editor-foreground, var(--vscode-foreground));
+	background: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
+}
+.studio-create-template-description {
+	grid-column: 1 / -1;
+	color: var(--vscode-descriptionForeground);
+	font-size: 12px;
+	line-height: 1.4;
+}
+.studio-create-template-description:empty {
+	display: none;
+}
+
+.studio-create-field {
+	min-width: 0;
+}
+.studio-create-field .monaco-inputbox {
+	box-sizing: border-box;
+	height: 34px;
+	border-radius: 10px !important;
+	border: 1px solid var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 14%, transparent)) !important;
+	background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent) !important;
+	box-shadow: none !important;
+	outline: none !important;
+	overflow: hidden;
+}
+.studio-create-field.is-invalid .monaco-inputbox {
+	border-color: var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground)) !important;
+}
+.studio-create-field .monaco-inputbox > .ibwrapper {
+	height: 100%;
+}
+.studio-create-field .monaco-inputbox > .ibwrapper > input.input {
+	box-sizing: border-box;
+	height: 100%;
+	padding: 0 11px;
+	border: 0 !important;
+	border-radius: 0 !important;
+	background: transparent !important;
+	color: var(--vscode-editor-foreground, var(--vscode-foreground)) !important;
+	font-size: 13px;
+	line-height: 32px;
+	outline: none !important;
+	box-shadow: none !important;
+}
+.studio-create-field .monaco-inputbox > .ibwrapper > input.input::placeholder {
+	color: var(--vscode-input-placeholderForeground, var(--vscode-descriptionForeground));
+	opacity: .75;
+}
+.studio-create-directory {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 34px;
+	align-items: end;
+	gap: 8px;
+}
+.studio-create-browse {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 34px;
+	height: 34px;
+	padding: 0;
+	border: 1px solid var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 14%, transparent));
+	border-radius: 10px !important;
+	background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
+	color: var(--vscode-icon-foreground, var(--vscode-foreground));
+	cursor: pointer;
+	transition: background-color .14s ease, border-color .14s ease;
+}
+.studio-create-browse:hover:not(:disabled) {
+	background: color-mix(in srgb, var(--vscode-foreground) 11%, transparent);
+	border-color: var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-foreground) 22%, transparent));
+}
+.studio-create-browse:focus-visible {
+	outline: 2px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+.studio-create-feedback {
+	min-height: 18px;
+	margin-top: -3px;
+}
+.studio-create-error {
+	margin: 0;
+	color: var(--vscode-errorForeground);
+	font-size: 12px;
+	line-height: 18px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.studio-create-error:empty {
+	display: none;
+}
+.studio-create-error.is-validating {
+	color: var(--vscode-descriptionForeground);
+}
+.studio-create-preview {
+	margin: 0;
+	color: var(--vscode-descriptionForeground);
+	font-size: 12px;
+	line-height: 18px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.monaco-workbench .monaco-dialog-modal-block .monaco-dialog-box.studio-create-dialog > .dialog-buttons-row,
+.studio-create-dialog > .dialog-buttons-row {
+	padding: 12px 0 0;
+	margin-top: 0;
+}
+.studio-create-dialog > .dialog-buttons-row > .dialog-buttons {
+	margin-left: 0 !important;
+	gap: 8px;
+	justify-content: flex-end;
+}
+.studio-create-dialog > .dialog-buttons-row > .dialog-buttons > .monaco-button {
+	margin: 0 !important;
+	min-height: 32px;
+	min-width: 72px;
+	padding: 0 14px;
+	border-radius: 9px;
+	font-size: 13px;
+	font-weight: 500;
+	border: 1px solid transparent;
+	transition: opacity .14s ease, background-color .14s ease;
+}
+.studio-create-dialog > .dialog-buttons-row > .dialog-buttons > .monaco-button.secondary {
+	background: transparent !important;
+	color: var(--vscode-foreground) !important;
+	border-color: transparent !important;
+}
+.studio-create-dialog > .dialog-buttons-row > .dialog-buttons > .monaco-button.secondary:hover:not(.disabled) {
+	background: color-mix(in srgb, var(--vscode-foreground) 7%, transparent) !important;
+}
+.studio-create-dialog > .dialog-buttons-row > .dialog-buttons > .monaco-button:not(.secondary):hover:not(.disabled) {
+	opacity: .85;
+}
+.studio-create-dialog > .dialog-buttons-row > .dialog-buttons > .monaco-button.disabled {
+	opacity: .5 !important;
+	cursor: default;
+}
+
+@media (max-width: 480px) {
+	.monaco-workbench .monaco-dialog-modal-block .monaco-dialog-box.studio-create-dialog,
+	.monaco-dialog-modal-block .monaco-dialog-box.studio-create-dialog {
+		padding: 16px;
+	}
+	.monaco-workbench .monaco-dialog-modal-block .monaco-dialog-box.studio-create-dialog .dialog-toolbar-row,
+	.studio-create-dialog .dialog-toolbar-row {
+		top: 15px;
+		right: 14px;
+	}
+	.studio-create-modes .studio-create-segmented {
+		grid-template-columns: 1.3fr 1.3fr 0.8fr;
+	}
+	.studio-create-type {
+		flex-direction: column;
+		font-size: 12px;
+		padding: 6px 4px;
+	}
+	.studio-create-template-details {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.studio-create-template-kind {
+		justify-self: start;
+	}
+	.studio-create-template-description {
+		grid-column: auto;
+	}
 }

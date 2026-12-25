@@ -9,6 +9,7 @@ import { mainWindow } from '../../base/browser/window.js';
 import type { URI } from '../../base/common/uri.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
 import { Disposable } from '../../base/common/lifecycle.js';
+import { isMacintosh } from '../../base/common/platform.js';
 import { CommandsRegistry, type ICommandService } from '../../platform/commands/common/commands.js';
 import type { INotificationService } from '../../platform/notification/common/notification.js';
 import { StorageScope, StorageTarget } from '../../platform/storage/common/storage.js';
@@ -168,10 +169,12 @@ export class StudioLaunchpadView extends Disposable {
 		const utilities = element('div', 'lp-utilities');
 		utilities.append(this.commandCenter, this.bell);
 		this.tabs.setAttribute('aria-label', t('Launchpad navigation', '启动台导航'));
+		const sidebarScroll = element('div', 'lp-sidebar-scroll lp-scroll');
+		sidebarScroll.append(this.tabs);
 		const importProjects = (fromLibrary?: () => void) => this.picker.importProject(!!this.state?.platform, actions.pickFolders, actions.addFolders,
 			(value, remote) => remote ? void this.importRemoteProject(value) : actions.importLink(value), fromLibrary);
 		if (actions.botChats) {
-			this.workbench = this._register(new LaunchpadEntryWorkbench(t, commands, this.picker, this.search, actions.contextMenu, actions.botChats, notifications, () => {
+			this.workbench = this._register(new LaunchpadEntryWorkbench(t, sidebarScroll, commands, this.picker, this.search, actions.contextMenu, actions.botChats, notifications, () => {
 				if (this.active !== 'workbench') { this.select('workbench'); }
 				else if (this.compact.matches) { this.setCollapsed(true); }
 			}, uri => this.select('library', uri, !!uri), actions.reveal, actions.copyPath, () => this.membershipRefresh.schedule(), importProjects,
@@ -229,8 +232,9 @@ export class StudioLaunchpadView extends Disposable {
 		});
 		this.downloads = this._register(new LaunchpadTransfers(t, actions.controlTransfer, showDownloads, () => this.select('store')));
 		const navigation = [...this.tabButtons.values()];
-		if (this.workbench) { navigation.push(this.workbench.homeButton); }
+		if (this.workbench) { navigation.unshift(this.workbench.homeButton); }
 		this.sidebar.addEventListener('keydown', e => {
+			if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) { return; }
 			const i = navigation.indexOf(this.sidebar.ownerDocument.activeElement as HTMLButtonElement);
 			if (i < 0 || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) { return; }
 			e.preventDefault();
@@ -283,7 +287,7 @@ export class StudioLaunchpadView extends Disposable {
 				const joined = entries.filter(entry => workbench.isJoined(project, entry));
 				return [action(false, entries), ...(!target && joined.length ? [action(true, joined)] : [])];
 			},
-			openStore: () => { this.select('store'); (this.collapsed ? this.toggle : this.tabButtons.get('store'))?.focus({ preventScroll: true }); },
+			openStore: () => { this.select('store'); (this.collapsed ? this.toggle : this.tabButtons.get('store'))?.focus(); },
 			readStoreUpdate: project => this.state?.platform ? commands.executeCommand<string>('studio.internalGetStoreProjectUpdate', { uri: project.uri }) : Promise.resolve(undefined),
 			installStoreUpdate: (project, install) => commands.executeCommand('studio.upgradeStoreInstallation', { uri: project.uri, waitForInstall: true, install }),
 			project: (project, entryId) => project.remote ? this.runRemoteAction('studio.internalOpenRemoteLibraryProject', project) : actions.project(project, entryId),
@@ -316,7 +320,10 @@ export class StudioLaunchpadView extends Disposable {
 		for (const [id, page] of [['home', this.home.element], ['store', this.storePage], ['library', this.library.element], ['downloads', this.downloads.element], ['community', community], ['profile', this.profile?.element],
 			['workbench', this.workbench?.element]] as const) {
 			if (!page) { continue; }
-			page.id = `lp-page-${id}`; page.setAttribute('role', 'region'); page.setAttribute('aria-labelledby', `lp-tab-${id}`); this.panels.append(page);
+			page.id = `lp-page-${id}`; page.setAttribute('role', 'region');
+			if (id === 'workbench') { page.ariaLabel = t('Workbench', '工作台'); }
+			else { page.setAttribute('aria-labelledby', `lp-tab-${id}`); }
+			this.panels.append(page);
 		}
 		const foot = element('footer', 'lp-sidebar-footer');
 		this.latestNotice = button('', 'bell', () => {
@@ -329,14 +336,13 @@ export class StudioLaunchpadView extends Disposable {
 		commandsBar.append(this.indexHost);
 		if (release) { commandsBar.append(this._register(new StudioLaunchpadUpdate(t, release)).element); }
 		foot.append(this.latestNotice, this.settingsButton);
-		this.sidebar.append(this.tabs);
 		if (this.workbench) {
 			location.append(icon('chevron-right'), this.workbench.currentName);
-			commandsBar.append(this.workbench.folderBot, this.workbench.workspace);
-			this.sidebar.append(this.workbench.rail);
+			commandsBar.append(this.workbench.folderBot, this.workbench.workingFolder, this.workbench.workspace, this.workbench.toolsToggle);
 		}
 		chrome.append(commandsBar);
-		this.sidebar.append(foot); this.drop.append(icon('folder-opened'), t('Drop folders to import projects', '松开以导入项目文件夹')); this.drop.hidden = true;
+		this.sidebar.append(this.workbench?.rail ?? sidebarScroll, foot);
+		this.drop.append(icon('folder-opened'), t('Drop folders to import projects', '松开以导入项目文件夹')); this.drop.hidden = true;
 		this.element.append(chrome, this.shade, this.sidebar, this.panels, this.drop, this.picker.dialog);
 		this.setupSidebar(controls, commandsBar, utilities);
 		this.select(this.active);
@@ -378,6 +384,7 @@ export class StudioLaunchpadView extends Disposable {
 		resize.onlostpointercapture = () => setWidth(width, true);
 		resize.ondblclick = () => setWidth(296, true);
 		resize.onkeydown = e => {
+			if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) { return; }
 			if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setWidth(width + (e.key === 'ArrowRight' ? 1 : -1) * 12, true); }
 		};
 		const reset = () => {
@@ -394,7 +401,7 @@ export class StudioLaunchpadView extends Disposable {
 		this._register(addDisposableListener(this.compact, 'change', reset));
 		this.shade.onclick = () => this.setCollapsed(true);
 		this.element.addEventListener('keydown', e => {
-			if (this.compact.matches && !this.collapsed && e.key === 'Escape' && !e.defaultPrevented && !this.picker.dialog.open && !this.search.isOpen) {
+			if (this.compact.matches && !this.collapsed && e.key === 'Escape' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.defaultPrevented && !this.picker.dialog.open && !this.search.isOpen) {
 				this.setCollapsed(true); this.toggle.focus();
 			}
 		});
@@ -500,8 +507,12 @@ export class StudioLaunchpadView extends Disposable {
 		if (this.element.hidden || this.library.hasBotModal || this.picker.dialog.open || event.defaultPrevented || event.isComposing || event.altKey || !(event.target instanceof Node)) { return; }
 		// The native search widget is a sibling of the Launchpad, not a child.
 		if (!this.search.isOpen && !this.element.contains(event.target) && event.target !== document.body) { return; }
-		const key = event.key.toLowerCase(); if (key !== 'f1' && (!(event.ctrlKey || event.metaKey) || !['p', 'f', 'o'].includes(key) || (event.shiftKey && key !== 'p'))) { return; }
-		event.preventDefault(); event.stopImmediatePropagation(); if (key === 'o') { this.openOptions(this.commandCenter); } else { this.search.show(key === 'f1' || event.shiftKey); }
+		const key = event.key.toLowerCase();
+		const f1 = key === 'f1' && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+		const primary = event.ctrlKey !== event.metaKey;
+		const action = primary && ['p', 'f', 'o'].includes(key) && (!event.shiftKey || key === 'p') && !(isMacintosh && key === 'f' && !event.metaKey);
+		if (!f1 && !action) { return; }
+		event.preventDefault(); event.stopImmediatePropagation(); if (key === 'o') { this.openOptions(this.commandCenter); } else { this.search.show(f1 || event.shiftKey); }
 	}
 	get canDropProject(): boolean { return !this.element.hidden && !this.state?.libraryLoading && !this.state?.libraryPreview && !this.picker.dialog.open && !this.search.isOpen && !this.library.hasBotModal; }
 	setProjectDropActive(active: boolean): void { this.drop.hidden = !active; }

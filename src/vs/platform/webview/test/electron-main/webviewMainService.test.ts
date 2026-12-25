@@ -238,16 +238,32 @@ suite('WebviewMainService', () => {
 			press('x', 'KeyX', { shift: true }),
 			press('c', 'KeyC', { control: true }),
 			press('q', 'KeyA'), // Quit on AZERTY
+			press('h', 'KeyH'), // Hide in nested frame
+			press('h', 'KeyH', { alt: true }), // Hide Others in nested frame
+			press('m', 'KeyM'), // Minimize in nested frame
+			press('f', 'KeyF', { control: true }), // Native Full Screen in nested frame
+			press('f', 'KeyF', { shift: true }), // Global Search stays ignored
+			press('f', 'KeyF', { alt: true }), // Find & Replace stays ignored
 		];
 		focusedFrame = createFrames(workbench, webview, webviewContent);
-		ignored.push(press('c', 'KeyC'));
+		ignored.push(
+			press('c', 'KeyC'),
+			press('h', 'KeyH'), // Hide in direct webview
+			press('h', 'KeyH', { alt: true }), // Hide Others in direct webview
+			press('m', 'KeyM'), // Minimize in direct webview
+			press('f', 'KeyF', { control: true }), // Direct webview forwards Ctrl+Cmd+F to workbench
+		);
 		await service.setIgnoreMenuShortcuts({ windowId: 1 }, false);
 		focusedFrame = createFrames(workbench, webview, webviewContent, nested);
 		const calls = setIgnoreMenuShortcuts.callCount;
 		press('w', 'KeyW');
 
 		assert.deepStrictEqual({ ignored, callsWhileNotIgnoring: setIgnoreMenuShortcuts.callCount - calls }, {
-			ignored: [false, false, false, false, true, true, true, true, true],
+			ignored: [
+				false, false, false, false, true, true, true, true,
+				false, false, false, false, true, true,
+				true, false, false, false, true,
+			],
 			callsWhileNotIgnoring: 0,
 		});
 	});

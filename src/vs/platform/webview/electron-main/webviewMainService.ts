@@ -18,10 +18,12 @@ import { ILogService } from '../../log/common/log.js';
 /**
  * On macOS, edit shortcuts such as Cmd+C and Cmd+A only reach a page through the application menu.
  * While a webview has focus, the window ignores menu shortcuts and the webview forwards its key
- * presses to the workbench instead. A webview can't forward the key presses of frames nested in its
- * content, so the window lets the edit shortcuts through to the menu while one of those has focus.
- * Other shortcuts stay ignored, so that extensions which forward the key presses of such frames to
- * the workbench don't run commands twice.
+ * presses to the workbench instead. Native app/window menu roles without workbench keybindings
+ * (Cmd+H, Cmd+Option+H, Cmd+M) must still reach the menu. A webview also can't forward the key
+ * presses of frames nested in its content, so the window lets edit shortcuts and native Full Screen
+ * (Ctrl+Cmd+F) through to the menu while one of those has focus. Other shortcuts stay ignored, so
+ * that extensions which forward the key presses of such frames to the workbench don't run commands
+ * twice.
  */
 class WebviewMenuShortcuts implements IDisposable {
 
@@ -31,7 +33,9 @@ class WebviewMenuShortcuts implements IDisposable {
 		// Chromium sends each key press to the focused frame, which the workbench doesn't track
 		// inside webviews, so decide for each one.
 		if (input.type === 'keyDown' && this._ignore) {
-			this._contents.setIgnoreMenuShortcuts(!isEditMenuShortcut(input) || !isFocusInFrameNestedInWebview(this._contents));
+			const allowMenuShortcut = isNativeMacAppMenuShortcut(input)
+				|| ((isEditMenuShortcut(input) || isNestedFrameMacSystemShortcut(input)) && isFocusInFrameNestedInWebview(this._contents));
+			this._contents.setIgnoreMenuShortcuts(!allowMenuShortcut);
 		}
 	};
 
@@ -51,6 +55,11 @@ class WebviewMenuShortcuts implements IDisposable {
 	}
 }
 
+function macShortcutLetter(input: Electron.Input): string | undefined {
+	// Keyboard layouts without Latin letters, such as Russian, use the position of the key
+	return /^[a-z]$/i.test(input.key) ? input.key.toLowerCase() : /^Key([A-Z])$/.exec(input.code)?.[1].toLowerCase();
+}
+
 /**
  * Whether the key press is the shortcut of a native command of the Edit menu on macOS: Select All,
  * Copy, Cut, Paste, Undo or Redo. Chromium doesn't handle these in the page on macOS.
@@ -60,9 +69,30 @@ function isEditMenuShortcut(input: Electron.Input): boolean {
 		return false;
 	}
 
-	// Keyboard layouts without Latin letters, such as Russian, use the position of the key
-	const letter = /^[a-z]$/i.test(input.key) ? input.key.toLowerCase() : /^Key([A-Z])$/.exec(input.code)?.[1].toLowerCase();
+	const letter = macShortcutLetter(input);
 	return input.shift ? letter === 'z' : letter === 'a' || letter === 'c' || letter === 'v' || letter === 'x' || letter === 'z';
+}
+
+/**
+ * Native macOS Application/Window menu roles that have no workbench keybindings: Hide (Cmd+H),
+ * Hide Others (Cmd+Option+H), and Minimize (Cmd+M).
+ */
+function isNativeMacAppMenuShortcut(input: Electron.Input): boolean {
+	if (!input.meta || input.control || input.shift) {
+		return false;
+	}
+
+	const letter = macShortcutLetter(input);
+	return input.alt ? letter === 'h' : letter === 'h' || letter === 'm';
+}
+
+/**
+ * Native macOS Full Screen shortcut (Ctrl+Cmd+F) while focus is inside a frame nested in a webview.
+ * Nested frames that forward keys to the workbench call preventDefault() so the menu will not fire
+ * a second time; nested frames without a keyboard bridge leave the key unhandled so the menu runs it.
+ */
+function isNestedFrameMacSystemShortcut(input: Electron.Input): boolean {
+	return input.meta && input.control && !input.alt && !input.shift && macShortcutLetter(input) === 'f';
 }
 
 export class WebviewMainService extends Disposable implements IWebviewManagerService {

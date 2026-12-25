@@ -571,6 +571,7 @@ export class StudioSteamTabs extends Disposable {
 				if (event.button === 1) { event.preventDefault(); void this.run(closeCommand, tab.id); }
 			}));
 			this.tabListeners.add(addDisposableListener(button, 'keydown', event => {
+				if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) { return; }
 				let next: number | undefined;
 				if (event.key === 'ArrowRight') { next = (index + 1) % tabs.length; }
 				else if (event.key === 'ArrowLeft') { next = (index + tabs.length - 1) % tabs.length; }

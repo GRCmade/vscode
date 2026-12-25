@@ -1202,7 +1202,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		row.setAttribute('aria-keyshortcuts', 'Shift+F10');
 		row.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); menu(e.button === 2 ? { x: e.clientX, y: e.clientY } : undefined); });
 		row.addEventListener('keydown', e => {
-			if (e.key === 'ContextMenu' || e.shiftKey && e.key === 'F10' || row === this.currentName && e.key === 'ArrowDown') {
+			if (e.ctrlKey || e.metaKey || e.altKey) { return; }
+			if (!e.shiftKey && (e.key === 'ContextMenu' || row === this.currentName && e.key === 'ArrowDown') || e.shiftKey && e.key === 'F10') {
 				e.preventDefault(); e.stopPropagation(); menu();
 			}
 		});

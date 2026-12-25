@@ -83,7 +83,7 @@ export class StudioProjectUploadDialog extends Disposable {
 		this.cancelButton = append(actions, $<HTMLButtonElement>('button.studio-upload-cancel', { type: 'button' }, this.text('cancel')));
 		for (const button of [this.uploadButton, this.cancelButton]) {
 			this._register(addDisposableListener(button, 'keydown', event => {
-				if ((event.key === 'Enter' || event.key === ' ') && !event.isComposing) {
+				if ((event.key === 'Enter' || event.key === ' ') && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.isComposing) {
 					event.preventDefault(); event.stopPropagation();
 					if (!event.repeat) { button.click(); }
 				}

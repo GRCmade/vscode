@@ -455,6 +455,7 @@ export class BotChatTools extends Disposable {
 				if (event.button === 1) { event.preventDefault(); void this.closeTool(id); }
 			});
 			selectBtn.addEventListener('keydown', event => {
+				if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) { return; }
 				let next: number | undefined;
 				if (event.key === 'ArrowRight') { next = (index + 1) % ids.length; }
 				else if (event.key === 'ArrowLeft') { next = (index - 1 + ids.length) % ids.length; }

@@ -628,35 +628,39 @@ export class FolderBrowser extends Disposable {
 	private keydown(event: KeyboardEvent): void {
 		if (event.isComposing || event.defaultPrevented || event.target !== this.viewport) { return; }
 		const key = event.key;
-		const primary = isMacintosh ? event.metaKey : event.ctrlKey;
+		const primary = isMacintosh ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+		const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+		const navOnly = !event.ctrlKey && !event.metaKey && !event.altKey;
+		const altOnly = event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+		const primaryOnly = primary && !event.altKey && !event.shiftKey;
 		const index = this.visible.findIndex(item => item.name === this.position.selected);
 		const shortcut = primary && !event.altKey ? key.toLowerCase() : '';
-		if (shortcut === 'a') { this.selectAll(); }
+		if (shortcut === 'a' && !event.shiftKey) { this.selectAll(); }
 		else if (shortcut === 'c' && event.shiftKey) { void this.copyPaths(this.selection()); }
 		else if (shortcut === 'c') { void this.edit('copy'); }
-		else if (shortcut === 'x') { void this.edit('cut'); }
-		else if (shortcut === 'v') {
+		else if (shortcut === 'x' && !event.shiftKey) { void this.edit('cut'); }
+		else if (shortcut === 'v' && !event.shiftKey) {
 			// Let the platform deliver real files. Some web hosts only expose the resource clipboard.
 			event.stopPropagation();
 			this.pendingPaste = this.pasteDirectory();
 			this.pasteFallback.schedule();
 			return;
 		}
-		else if (shortcut === 'd') { void this.edit('duplicate'); }
+		else if (shortcut === 'd' && !event.shiftKey) { void this.edit('duplicate'); }
 		else if (shortcut === 'z') { void this.edit(event.shiftKey ? 'redo' : 'undo'); }
-		else if (shortcut === 'y' && !isMacintosh) { void this.edit('redo'); }
+		else if (shortcut === 'y' && !isMacintosh && !event.shiftKey) { void this.edit('redo'); }
 		else if (shortcut === 'n') { void this.edit(event.shiftKey ? 'newFolder' : 'newFile'); }
-		else if (shortcut === 'f') { this.filter.focus(); this.filter.select(); }
-		else if (key === 'F2' && this.selected.size === 1) { void this.edit('rename'); }
-		else if (key === 'Delete' || isMacintosh && event.metaKey && key === 'Backspace') { if (!event.repeat) { void this.edit('delete'); } }
-		else if (key === 'Escape') { this.cancelPaste(); this.operations?.cancelCut(); this.select(undefined); }
-		else if (key === 'F5') { this.refresh.schedule(0); }
-		else if (event.altKey && key === 'ArrowLeft' || isMacintosh && event.metaKey && key === '[') { this.history('back'); }
-		else if (event.altKey && key === 'ArrowRight' || isMacintosh && event.metaKey && key === ']') { this.history('forward'); }
-		else if ((event.altKey || isMacintosh && event.metaKey) && key === 'ArrowUp' || key === 'Backspace') { this.up(); }
-		else if ((key === 'Enter' || isMacintosh && primary && key === 'ArrowDown') && index >= 0) { void this.open(this.visible[index], primary && key === 'Enter' ? 'side' : 'open'); }
-		else if (key === 'ContextMenu' || key === 'F10' && event.shiftKey) { this.itemMenu(this.visible[index]); }
-		else if (['Home', 'End', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown'].includes(key)) {
+		else if (shortcut === 'f' && !event.shiftKey) { this.filter.focus(); this.filter.select(); }
+		else if (plain && key === 'F2' && this.selected.size === 1) { void this.edit('rename'); }
+		else if (plain && key === 'Delete' || isMacintosh && primaryOnly && key === 'Backspace') { if (!event.repeat) { void this.edit('delete'); } }
+		else if (plain && key === 'Escape') { this.cancelPaste(); this.operations?.cancelCut(); this.select(undefined); }
+		else if (plain && key === 'F5') { this.refresh.schedule(0); }
+		else if (altOnly && key === 'ArrowLeft' || isMacintosh && primaryOnly && key === '[') { this.history('back'); }
+		else if (altOnly && key === 'ArrowRight' || isMacintosh && primaryOnly && key === ']') { this.history('forward'); }
+		else if ((altOnly || isMacintosh && primaryOnly) && key === 'ArrowUp' || plain && key === 'Backspace') { this.up(); }
+		else if (((plain || primaryOnly) && key === 'Enter' || isMacintosh && primaryOnly && key === 'ArrowDown') && index >= 0) { void this.open(this.visible[index], primary && key === 'Enter' ? 'side' : 'open'); }
+		else if (plain && key === 'ContextMenu' || navOnly && event.shiftKey && key === 'F10') { this.itemMenu(this.visible[index]); }
+		else if (navOnly && ['Home', 'End', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown'].includes(key)) {
 			const page = Math.max(1, Math.floor(this.viewport.clientHeight / this.rowHeight)) * this.perRow;
 			const delta = key === 'PageUp' ? -page : key === 'PageDown' ? page : key === 'ArrowDown' ? this.perRow : key === 'ArrowUp' ? -this.perRow : key === 'ArrowRight' ? 1 : -1;
 			const next = key === 'End' ? this.visible.length - 1 : key === 'Home' || index < 0 ? 0 : index + delta;

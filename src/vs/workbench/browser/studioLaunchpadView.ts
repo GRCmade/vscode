@@ -9,6 +9,7 @@ import { mainWindow } from '../../base/browser/window.js';
 import type { URI } from '../../base/common/uri.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
 import { Disposable } from '../../base/common/lifecycle.js';
+import { isMacintosh } from '../../base/common/platform.js';
 import { CommandsRegistry, type ICommandService } from '../../platform/commands/common/commands.js';
 import type { INotificationService } from '../../platform/notification/common/notification.js';
 import { StorageScope, StorageTarget } from '../../platform/storage/common/storage.js';
@@ -230,6 +231,7 @@ export class StudioLaunchpadView extends Disposable {
 		const navigation = [...this.tabButtons.values()];
 		if (this.workbench) { navigation.unshift(this.workbench.homeButton); }
 		this.sidebar.addEventListener('keydown', e => {
+			if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) { return; }
 			const i = navigation.indexOf(this.sidebar.ownerDocument.activeElement as HTMLButtonElement);
 			if (i < 0 || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) { return; }
 			e.preventDefault();
@@ -379,6 +381,7 @@ export class StudioLaunchpadView extends Disposable {
 		resize.onlostpointercapture = () => setWidth(width, true);
 		resize.ondblclick = () => setWidth(296, true);
 		resize.onkeydown = e => {
+			if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) { return; }
 			if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setWidth(width + (e.key === 'ArrowRight' ? 1 : -1) * 12, true); }
 		};
 		const reset = () => {
@@ -395,7 +398,7 @@ export class StudioLaunchpadView extends Disposable {
 		this._register(addDisposableListener(this.compact, 'change', reset));
 		this.shade.onclick = () => this.setCollapsed(true);
 		this.element.addEventListener('keydown', e => {
-			if (this.compact.matches && !this.collapsed && e.key === 'Escape' && !e.defaultPrevented && !this.picker.dialog.open && !this.search.isOpen) {
+			if (this.compact.matches && !this.collapsed && e.key === 'Escape' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !e.defaultPrevented && !this.picker.dialog.open && !this.search.isOpen) {
 				this.setCollapsed(true); this.toggle.focus();
 			}
 		});
@@ -500,8 +503,12 @@ export class StudioLaunchpadView extends Disposable {
 		if (this.element.hidden || this.library.hasBotModal || this.picker.dialog.open || event.defaultPrevented || event.isComposing || event.altKey || !(event.target instanceof Node)) { return; }
 		// The native search widget is a sibling of the Launchpad, not a child.
 		if (!this.search.isOpen && !this.element.contains(event.target) && event.target !== document.body) { return; }
-		const key = event.key.toLowerCase(); if (key !== 'f1' && (!(event.ctrlKey || event.metaKey) || !['p', 'f', 'o'].includes(key) || (event.shiftKey && key !== 'p'))) { return; }
-		event.preventDefault(); event.stopImmediatePropagation(); if (key === 'o') { this.openOptions(this.commandCenter); } else { this.search.show(key === 'f1' || event.shiftKey); }
+		const key = event.key.toLowerCase();
+		const f1 = key === 'f1' && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+		const primary = event.ctrlKey !== event.metaKey;
+		const action = primary && ['p', 'f', 'o'].includes(key) && (!event.shiftKey || key === 'p') && !(isMacintosh && key === 'f' && !event.metaKey);
+		if (!f1 && !action) { return; }
+		event.preventDefault(); event.stopImmediatePropagation(); if (key === 'o') { this.openOptions(this.commandCenter); } else { this.search.show(f1 || event.shiftKey); }
 	}
 	get canDropProject(): boolean { return !this.element.hidden && !this.state?.libraryLoading && !this.state?.libraryPreview && !this.picker.dialog.open && !this.search.isOpen && !this.library.hasBotModal; }
 	setProjectDropActive(active: boolean): void { this.drop.hidden = !active; }

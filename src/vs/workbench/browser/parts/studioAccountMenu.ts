@@ -199,9 +199,10 @@ export class StudioAccountMenu extends Disposable {
 			});
 		}));
 		disposables.add(addDisposableListener(root, 'keydown', (event: KeyboardEvent) => {
-			if (event.key === 'Escape') {
+			if (event.ctrlKey || event.metaKey || event.altKey) { return; }
+			if (event.key === 'Escape' && !event.shiftKey) {
 				event.preventDefault(); event.stopPropagation(); hide(true);
-			} else if (['Tab', 'ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+			} else if (event.key === 'Tab' || !event.shiftKey && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
 				const buttons = [...root.querySelectorAll<HTMLButtonElement>('button')].filter(item => !item.hidden && !item.disabled);
 				const current = buttons.indexOf(getWindow(root).document.activeElement as HTMLButtonElement);
 				const backwards = event.key === 'ArrowUp' || (event.key === 'Tab' && event.shiftKey);

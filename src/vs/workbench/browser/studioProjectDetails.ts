@@ -132,7 +132,7 @@ export function storeUpgradeControl(t: StudioLabel, uri: string, install: (ready
 	};
 	trigger.onclick = () => { void activate(); };
 	trigger.onkeydown = event => {
-		if (event.key !== 'Enter' && event.key !== ' ') { return; }
+		if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.isComposing || event.key !== 'Enter' && event.key !== ' ') { return; }
 		event.preventDefault();
 		if (!event.repeat) { void activate(); }
 	};

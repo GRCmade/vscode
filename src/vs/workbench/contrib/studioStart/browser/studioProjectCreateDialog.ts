@@ -227,7 +227,7 @@ export class StudioProjectCreateDialog extends Disposable {
 		this.preview.hidden = true;
 
 		this._register(addDisposableListener(this.form, 'keydown', event => {
-			if (event.key === 'Enter' && !event.isComposing && !this.composing
+			if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !event.isComposing && !this.composing
 				&& (event.target === this.name.inputElement || event.target === this.parent.inputElement)) {
 				event.preventDefault();
 				event.stopPropagation();

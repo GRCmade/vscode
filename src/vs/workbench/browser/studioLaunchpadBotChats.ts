@@ -1187,7 +1187,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 
 	private chatFolderPath(project: LaunchpadProject, chat?: Chat): string | undefined {
 		if (!this.actions.localUri(project)) { return; }
-		return chat?.workdir ?? (project.managed ? project.path : undefined);
+		return project.managed ? (project.path || chat?.workdir) : chat?.workdir;
 	}
 
 	private showCurrentMenu(): void {
@@ -2026,7 +2026,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		}
 		if (project.managed && project.path) {
 			const uri = URI.file(project.path);
-			return { uri, name: project.name, fsPath: project.path };
+			return { uri, name: basename(uri) || project.name, fsPath: project.path };
 		}
 		return undefined;
 	}

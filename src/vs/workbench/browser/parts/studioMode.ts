@@ -23,13 +23,12 @@ import { IStorageService, StorageScope } from '../../../platform/storage/common/
 import { studioBotIcon } from '../../common/studioProjectIcons.js';
 import { studioLocaleStrings } from '../../services/localization/common/studioLocaleStrings.js';
 import { icon as studioIcon } from '../studioUiElements.js';
-import { IKeybindingService } from '../../../platform/keybinding/common/keybinding.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
 import { IEditorService } from '../../services/editor/common/editorService.js';
 import { StudioStartInput } from './editor/studioStartInput.js';
 
 /** Space reserved by the embedded project for the retained native workbench controls. */
-export const studioWindowChrome = { active: false, projectUri: undefined as string | undefined, height: 52, railHeight: 0, left: 0, right: 0, revision: 0 };
+export const studioWindowChrome = { active: false, projectUri: undefined as string | undefined, height: 52, railHeight: 0, footerHeight: 0, left: 0, right: 0, revision: 0 };
 const projectMenuWidth = new Emitter<number | undefined>();
 CommandsRegistry.registerCommand('studio.internalProjectMenuWidth', (_accessor, uri: string, width?: number) => {
 	if (studioWindowChrome.active && uri === studioWindowChrome.projectUri && (width === undefined || Number.isInteger(width) && (width === 0 || (width >= 200 && width <= 320)))) {
@@ -143,6 +142,7 @@ CommandsRegistry.registerCommand('studio.internalUpdateModeState', (_accessor, s
 export class StudioModeSwitcher extends Disposable {
 	readonly menuHost: HTMLElement;
 	readonly toolsDock: HTMLElement;
+	readonly accountDock: HTMLElement;
 	private workspaceName = '';
 	private readonly updateCaption: () => void;
 
@@ -156,7 +156,6 @@ export class StudioModeSwitcher extends Disposable {
 		@INotificationService private readonly notifications: INotificationService,
 		@IWorkbenchLayoutService layout: IWorkbenchLayoutService,
 		@IHoverService hoverService: IHoverService,
-		@IKeybindingService keys: IKeybindingService,
 		@IEditorService editors: IEditorService,
 		@IInstantiationService instantiation: IInstantiationService,
 	) {
@@ -186,15 +185,8 @@ export class StudioModeSwitcher extends Disposable {
 		const mode = append(element, $('button.studio-mode-toggle', { type: 'button' })) as HTMLButtonElement;
 		ide.append(studioIcon('code'), $('span', undefined, 'IDE'));
 		mode.append(studioIcon('play'), $('span', undefined, 'Steam'));
-		const search = append(dock, $('button.studio-project-search', { type: 'button', 'aria-label': studioLocaleStrings.filesCommands }));
-		search.append(studioIcon('search'), $('span', undefined, studioLocaleStrings.filesCommands));
-		const key = append(search, $('kbd'));
-		const updateKey = () => { key.textContent = keys.lookupKeybinding('workbench.action.quickOpen')?.getLabel() ?? ''; };
-		this._register(keys.onDidUpdateKeybindings(updateKey));
-		updateKey();
 		const hover = (target: HTMLElement, value = '') => this._register(hoverService.setupManagedHover(getDefaultHoverDelegate('mouse'), target, value));
 		const nameHover = hover(name);
-		hover(search, studioLocaleStrings.filesCommands);
 		hover(sidebar, studioLocaleStrings.sidebar);
 		const ideHover = hover(ide);
 		this.updateCaption = () => {
@@ -220,6 +212,9 @@ export class StudioModeSwitcher extends Disposable {
 		const toggleIcon = append(toggle, $('span.codicon', { 'aria-hidden': 'true' }));
 		const toggleHover = this._register(hoverService.setupManagedHover(getDefaultHoverDelegate('mouse'), toggle, ''));
 		const toolsDock = this.toolsDock = append(layout.mainContainer, $('.studio-steam-tools-chrome'));
+		const accountDock = this.accountDock = append(layout.mainContainer, $('.studio-steam-account-chrome'));
+		accountDock.hidden = true;
+		const steamAccountFooterHeight = 52;
 		const files = append(toolsDock, $('button.studio-steam-toggle-files', { type: 'button', 'aria-label': studioLocaleStrings.files }));
 		append(files, studioIcon('files'));
 		hover(files, studioLocaleStrings.files);
@@ -284,8 +279,8 @@ export class StudioModeSwitcher extends Disposable {
 			const controlsParent = !active && expanded && rail ? rail : dock;
 			if (element.parentElement !== controlsParent) {
 				const focused = dock.ownerDocument.activeElement;
-				controlsParent.append(element, search);
-				if (focused instanceof win.HTMLElement && (element.contains(focused) || focused === search)) {
+				controlsParent.append(element);
+				if (focused instanceof win.HTMLElement && element.contains(focused)) {
 					focused.focus({ preventScroll: true });
 				}
 			}
@@ -311,8 +306,17 @@ export class StudioModeSwitcher extends Disposable {
 				const available = Math.max(0, projectWidth - rightInset - 8);
 				const compactWidth = Math.min(preferred, available, folderChrome ? projectWidth : Math.floor(projectWidth * 0.55));
 				dock.style.width = `${menuWidth ? Math.min(menuWidth - 1, available) : compactWidth}px`;
+				const showAccount = !!menuWidth && !(editors?.activeEditor instanceof StudioStartInput);
+				accountDock.hidden = !showAccount;
+				if (showAccount) {
+					accountDock.style.left = '0px';
+					accountDock.style.bottom = '0px';
+					accountDock.style.width = `${Math.min(menuWidth! - 1, projectWidth)}px`;
+					accountDock.style.height = `${steamAccountFooterHeight}px`;
+				}
 				return compactWidth;
 			} else {
+				accountDock.hidden = true;
 				const parent = layout.mainContainer.getBoundingClientRect();
 				const bar = left.parentElement!;
 				const scale = bar.getBoundingClientRect().width / bar.offsetWidth || 1;
@@ -336,7 +340,8 @@ export class StudioModeSwitcher extends Disposable {
 		};
 		const publishChrome = () => {
 			layoutTools();
-			studioWindowChrome.railHeight = studioModeState.steam && !studioModeState.state.releaseOnly ? 152 : 0;
+			studioWindowChrome.railHeight = studioModeState.steam && !studioModeState.state.releaseOnly ? 108 : 0;
+			studioWindowChrome.footerHeight = studioModeState.steam ? steamAccountFooterHeight : 0;
 			studioWindowChrome.left = positionMode();
 			studioWindowChrome.active = studioModeState.steam;
 			studioWindowChrome.right = studioWindowChrome.active && toolsDock.parentElement === layout.mainContainer ? toolsDock.offsetWidth : 0;
@@ -360,6 +365,9 @@ export class StudioModeSwitcher extends Disposable {
 		this._register(projectMenuWidth.event(width => {
 			if (width !== menuWidth) { menuWidth = width; scheduleChrome(); }
 		}));
+		if (editors?.onDidActiveEditorChange) {
+			this._register(editors.onDidActiveEditorChange(scheduleChrome));
+		}
 		observer.observe(dock); observer.observe(toolsDock); observer.observe(slot); observer.observe(left);
 		this._register(toDisposable(() => {
 			layout.mainContainer.classList.remove('studio-project-window', 'studio-stacked-tools', 'studio-joined-sidebar');
@@ -368,15 +376,15 @@ export class StudioModeSwitcher extends Disposable {
 			layout.mainContainer.style.removeProperty('--studio-window-chrome-height');
 			layout.mainContainer.style.removeProperty('--studio-window-chrome-left');
 			layout.mainContainer.style.removeProperty('--studio-window-chrome-right');
-			element.remove(); search.remove();
-			slot.remove(); dock.remove(); toolsDock.remove();
+			element.remove();
+			slot.remove(); dock.remove(); toolsDock.remove(); accountDock.remove();
 		}));
 		const update = () => {
 			const { state, steam: active, busy, targetSteam } = studioModeState;
 			updateFiles();
 			if (!active) { menuWidth = undefined; }
 			this.updateCaption();
-			caption.hidden = search.hidden = ide.hidden = mode.hidden = state.releaseOnly === true;
+			caption.hidden = ide.hidden = mode.hidden = state.releaseOnly === true;
 			identity.hidden = !state.releaseOnly;
 			element.classList.toggle('studio-release-caption', !!state.releaseOnly);
 			projectName.textContent = state.project?.name ?? '';
@@ -416,7 +424,7 @@ export class StudioModeSwitcher extends Disposable {
 			// Keep the hit area in sync as the controls move between the sidebar and the window edge.
 			publishChrome();
 		};
-		for (const [button, command] of [[mode, 'studio.internalEnterSteamMode'], [ide, 'studio.internalEnterIdeMode'], [sidebar, 'workbench.action.toggleSidebarVisibility'], [search, 'workbench.action.quickOpen'], [toggle, 'workbench.action.toggleAuxiliaryBar']] as const) {
+		for (const [button, command] of [[mode, 'studio.internalEnterSteamMode'], [ide, 'studio.internalEnterIdeMode'], [sidebar, 'workbench.action.toggleSidebarVisibility'], [toggle, 'workbench.action.toggleAuxiliaryBar']] as const) {
 			this._register(addDisposableListener(button, 'click', () => {
 				if (button.getAttribute('aria-pressed') === 'true') { return; }
 				void this.commands.executeCommand(command).catch(error => this.notifications.error(error));

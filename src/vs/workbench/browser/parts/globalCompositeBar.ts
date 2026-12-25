@@ -293,6 +293,7 @@ export class AccountsActivityActionViewItem extends AbstractGlobalActivityAction
 	private initialized = false;
 	private sessionFromEmbedder = new Lazy<Promise<AuthenticationSessionInfo | undefined>>(() => getCurrentAuthenticationSessionInfo(this.secretStorageService, this.productService));
 	private avatarImg: HTMLImageElement | undefined;
+	private profileName: HTMLSpanElement | undefined;
 	private readonly studioAccountMenu: StudioAccountMenu;
 
 	constructor(
@@ -419,6 +420,7 @@ export class AccountsActivityActionViewItem extends AbstractGlobalActivityAction
 			this.label.classList.remove('has-avatar');
 		};
 		append(this.label, this.avatarImg);
+		this.profileName = append(this.label, $('span.studio-profile-name'));
 		container.classList.add('studio-profile-item');
 		this._register(this.studioAccountMenu.onDidChangeIdentity(() => this.updateAvatar()));
 
@@ -460,6 +462,13 @@ export class AccountsActivityActionViewItem extends AbstractGlobalActivityAction
 			this.avatarImg.removeAttribute('src');
 			this.avatarImg.style.display = 'none';
 			this.label.classList.remove('has-avatar');
+		}
+
+		if (this.profileName) {
+			const name = identity?.name || this.defaultAccountService.currentDefaultAccount?.accountName || this.action.label;
+			if (this.profileName.textContent !== name) {
+				this.profileName.textContent = name;
+			}
 		}
 	}
 
@@ -809,7 +818,7 @@ export class SimpleAccountActivityActionViewItem extends AccountsActivityActionV
 
 	constructor(
 		hoverOptions: IActivityHoverOptions,
-		options: IBaseActionViewItemOptions & { readonly pinned?: boolean },
+		options: IBaseActionViewItemOptions & { readonly pinned?: boolean; readonly contextMenuAlignmentOptions?: () => Readonly<{ anchorAlignment: AnchorAlignment; anchorAxisAlignment: AnchorAxisAlignment }> | undefined },
 		@IThemeService themeService: IThemeService,
 		@ILifecycleService lifecycleService: ILifecycleService,
 		@IHoverService hoverService: IHoverService,
@@ -839,7 +848,7 @@ export class SimpleAccountActivityActionViewItem extends AccountsActivityActionV
 				}),
 				hoverOptions,
 				compact: true,
-			}, () => undefined, actions => actions, themeService, lifecycleService, hoverService, contextMenuService, menuService, contextKeyService, authenticationService, environmentService, productService, configurationService, keybindingService, secretStorageService, logService, activityService, instantiationService, commandService, codexAccountService, defaultAccountService);
+			}, options.contextMenuAlignmentOptions ?? (() => undefined), actions => actions, themeService, lifecycleService, hoverService, contextMenuService, menuService, contextKeyService, authenticationService, environmentService, productService, configurationService, keybindingService, secretStorageService, logService, activityService, instantiationService, commandService, codexAccountService, defaultAccountService);
 	}
 }
 

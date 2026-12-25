@@ -46,7 +46,7 @@ import { ActionRunner, IAction, Separator } from '../../../../base/common/action
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { ActionBar, ActionsOrientation, IActionViewItem, prepareActions } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { EDITOR_CORE_NAVIGATION_COMMANDS } from '../editor/editorCommands.js';
-import { AnchorAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
+import { AnchorAlignment, AnchorAxisAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
 import { EditorPane } from '../editor/editorPane.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { ResolvedKeybinding } from '../../../../base/common/keybindings.js';
@@ -656,7 +656,7 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 		}
 
 		if (switcher) {
-			this.createProjectAccount(switcher.toolsDock);
+			this.createProjectAccount(switcher.accountDock);
 		}
 
 		// Window Controls Container
@@ -764,11 +764,11 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 		}
 	}
 
-	private createProjectAccount(steamTools: HTMLElement): void {
-		// Keep one account item alive across toolbar rebuilds and the Steam title bar swap.
+	private createProjectAccount(steamAccount: HTMLElement): void {
+		// Keep one account item alive across toolbar rebuilds and the Steam sidebar swap.
 		const host = $('.studio-project-account');
 		const position = () => {
-			const parent = studioModeState.steam ? steamTools : this.rightContent;
+			const parent = studioModeState.steam ? steamAccount : this.rightContent;
 			if (host.parentElement !== parent) {
 				parent.insertBefore(host, parent.querySelector(':scope > .window-controls-container'));
 			}
@@ -777,7 +777,17 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 		this._register(studioModeState.onDidChangeMode(position));
 		const bar = this._register(new ActionBar(host, {
 			ariaLabel: ACCOUNTS_ACTIVITY_TILE_ACTION.label,
-			actionViewItemProvider: (_, options) => this.workbenchInstantiationService.createInstance(SimpleAccountActivityActionViewItem, { position: () => HoverPosition.BELOW }, { ...options, pinned: true })
+			actionViewItemProvider: (_, options) => this.workbenchInstantiationService.createInstance(
+				SimpleAccountActivityActionViewItem,
+				{ position: () => studioModeState.steam ? HoverPosition.ABOVE : HoverPosition.BELOW },
+				{
+					...options,
+					pinned: true,
+					contextMenuAlignmentOptions: () => studioModeState.steam
+						? { anchorAlignment: AnchorAlignment.LEFT, anchorAxisAlignment: AnchorAxisAlignment.VERTICAL }
+						: undefined,
+				}
+			)
 		}));
 		bar.push(ACCOUNTS_ACTIVITY_TILE_ACTION);
 	}

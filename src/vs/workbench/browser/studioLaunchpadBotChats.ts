@@ -185,7 +185,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private linked = new Set<string>();
 	private readonly projects = new Map<string, LaunchpadProject>();
 	readonly workspace: HTMLButtonElement;
-	readonly toolsToggle: HTMLButtonElement;
+	private readonly toolsDock = element('div', 'lp-chat-tools-dock');
+	private readonly toolsToggle: HTMLButtonElement;
 	private readonly toolsToggleIcon = icon('layout-sidebar-right-off');
 	readonly workingFolder: HTMLButtonElement;
 	private readonly workingFolderName = element('span', 'lp-chat-working-folder-name');
@@ -261,6 +262,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.toolsToggle.title = this.toolsToggle.ariaLabel = t('Show Tools', '显示工具');
 		this.toolsToggle.setAttribute('aria-expanded', 'false');
 		this.toolsToggle.hidden = true;
+		this.toolsDock.hidden = true;
+		this.toolsDock.append(this.toolsToggle);
 		this.workingFolder = this.tool(t('Open working folder', '打开工作文件夹'), 'folder', () => {
 			const folder = this.selectedFolderPath();
 			if (folder) { this.openFolderInTools(folder); }
@@ -285,7 +288,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		sidebarScroll.append(this.tree);
 		rail.append(tools, sidebarScroll);
 		this.transition.element.classList.add('lp-workbench-transition');
-		this.body.append(this.placeholder);
+		this.body.append(this.placeholder, this.toolsDock);
 		this.area.append(this.body);
 		this.element.append(this.area, this.home.element);
 		for (const kind of entryKinds) {
@@ -690,6 +693,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		target.waitingForInstall = true;
 		target.pending = undefined;
 		this.frames.get(target)?.setVisible(false);
+		this.updateToolsToggle();
 		const version = installation.version;
 		const message = version ? this.t(`Installing update v${version}…`, `正在安装更新 v${version}…`) : this.t('Installing update…', '正在安装更新…');
 		this.showProjectTransition(target.uri, target.kind, this.groups.find(group => group.key === target.key)?.entryId, message);
@@ -1511,7 +1515,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.tips.hide();
 		if (!this.home.element.hidden) { this.renderHome(); }
 		if (this.preview.length && (this.incomplete || !this.loaded || this.suspended)) {
-			this.folderBot.hidden = this.workspace.hidden = this.workingFolder.hidden = this.toolsToggle.hidden = true;
+			this.folderBot.hidden = this.workspace.hidden = this.workingFolder.hidden = this.toolsDock.hidden = this.toolsToggle.hidden = true;
 			this.renderPreview();
 			return;
 		}
@@ -1967,25 +1971,32 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private updateToolsToggle(hasSelection?: boolean): void {
 		const selected = this.selected;
 		const frame = selected ? this.frames.get(selected) : undefined;
-		const visible = (hasSelection ?? (!!selected && this.projects.has(selected.uri))) && this.home.element.hidden && !!frame;
-		const open = visible && frame.toolsOpen;
-		this.toolsToggle.hidden = !visible;
-		this.toolsToggle.setAttribute('aria-expanded', String(open));
-		const label = open ? this.t('Hide Tools', '隐藏工具') : this.t('Show Tools', '显示工具');
+		const available = (hasSelection ?? (!!selected && this.projects.has(selected.uri))) && this.home.element.hidden && !!frame && !selected?.waitingForInstall;
+		const open = available && frame.toolsOpen;
+		const showDock = available && !open;
+		this.toolsDock.hidden = !showDock;
+		this.toolsToggle.hidden = !showDock;
+		this.toolsToggle.setAttribute('aria-expanded', 'false');
+		const label = this.t('Show Tools', '显示工具');
 		this.toolsToggle.title = this.toolsToggle.ariaLabel = label;
-		this.toolsToggleIcon.className = `codicon codicon-layout-sidebar-right${open ? '' : '-off'}`;
+		this.toolsToggleIcon.className = 'codicon codicon-layout-sidebar-right-off';
+		if (frame instanceof BotChatFrame) {
+			frame.setToolsInset(showDock ? (this.toolsDock.offsetWidth || 36) : 0);
+		}
 	}
 
 	private toggleActiveTools(): void {
 		if (!this.contentVisible || !this.selected || !this.home.element.hidden) { return; }
 		const frame = this.frames.get(this.selected);
 		if (!frame) { return; }
+		const focused = this.toolsToggle.ownerDocument.activeElement === this.toolsToggle;
 		if (frame instanceof LaunchpadFolderFrame) {
 			frame.toggleTools();
 		} else {
 			this.actions.instantiation.invokeFunction(accessor => frame.toggleTools(accessor, this.area));
 		}
 		this.updateToolsToggle();
+		if (focused && frame.toolsOpen) { frame.focusToolsClose(); }
 	}
 
 	private openFolderInTools(directory: string): void {
@@ -2048,7 +2059,19 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			notifications: this.notifications,
 			commands: this.commands,
 			groups: accessor.get(IEditorGroupsService),
-			onDidChangeOpen: () => { if (this.selected === target) { this.updateToolsToggle(); } },
+			onDidChangeOpen: open => {
+				if (this.selected === target) {
+					this.updateToolsToggle();
+				} else {
+					const frame = this.frames.get(target);
+					if (frame instanceof BotChatFrame) { frame.setToolsInset(open ? 0 : (this.toolsDock.offsetWidth || 36)); }
+				}
+			},
+			onDidCollapseFromButton: () => {
+				if (this.selected === target && !this.toolsToggle.hidden) {
+					this.toolsToggle.focus({ preventScroll: true });
+				}
+			},
 		});
 	}
 
@@ -2107,6 +2130,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 
 	private failed(target: Selection, reason: string): void {
 		this.frames.deleteAndDispose(target);
+		if (target === this.selected) { this.updateToolsToggle(); }
 		if (target.waitingForInstall || storeInstallation(target.uri)) { return; }
 		if (target.standby && this.visible && !this._store.isDisposed) {
 			this.failedStandby.add(JSON.stringify([target.key, target.uri]));

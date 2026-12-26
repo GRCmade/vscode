@@ -192,6 +192,9 @@ export class StudioLaunchpadChat extends Disposable {
 						}
 					}
 					if (!current()) { return; }
+					if (message?.type === 'studio-launchpad-inbox-changed' && !this.action) {
+						void this.commands.executeCommand('studio.refreshLaunchpadInbox');
+					}
 					if (message?.type === 'studio-launchpad-close') { this.navigation.fire(undefined); }
 					if (message?.type === 'studio-launchpad-open-conversation') {
 						if (typeof message.conversation === 'string') { this.navigation.fire({ conversation: message.conversation }); }

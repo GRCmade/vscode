@@ -456,7 +456,8 @@
 .lp-profile-resize { position: absolute; inset: 0 auto 0 -2px; width: 6px; z-index: 2; }
 .lp-profile-resize:focus-visible { background: var(--vscode-sash-hoverBorder,var(--lp-accent)); }
 .lp-profile-info, .lp-inline-chat, .lp-inline-chat-frame, .lp-inline-chat-status { position: absolute; inset: 0; }
-.lp-inline-chat-frame { overflow: hidden; }
+.lp-inline-chat-frame { overflow: clip; }
+.lp-inline-chat-frame > iframe.webview { display: block; }
 .lp-inline-chat-status { display: grid; align-content: center; justify-items: center; gap: 14px; padding: 16px; text-align: center; color: var(--lp-muted); overflow-wrap: anywhere; }
 .lp-chat-switch .studio-loading { animation: lp-chat-reveal .1s .15s backwards; }
 @keyframes lp-chat-reveal { from { opacity: 0; } to { opacity: 1; } }

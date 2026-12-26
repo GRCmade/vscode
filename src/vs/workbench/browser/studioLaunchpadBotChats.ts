@@ -353,9 +353,11 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this._register(CommandsRegistry.registerCommand('studio.internalOpenLaunchpadTrace', (accessor, projectKey?: string) => {
 			if (!this.contentVisible || !this.selected || !this.home.element.hidden) { return false; }
 			const frame = this.frames.get(this.selected);
-			if (!(frame instanceof BotChatFrame) || (this.selected.kind !== 'bot' && this.selected.kind !== 'workflow')) { return false; }
+			if (!(frame instanceof BotChatFrame)) { return false; }
 			const group = this.groups.find(g => g.key === this.selected?.key);
 			const activeKey = group?.entryId ? `${this.selected.uri}#entry=${group.entryId}` : this.selected.uri;
+			// Embedded execution belongs to this board's dock, not the target's own workbench.
+			if (this.selected.kind === 'kanban' && (!group || projectKey !== activeKey)) { return false; }
 			if (projectKey && projectKey !== activeKey && projectKey !== this.selected.uri) { return false; }
 			void frame.openTool(accessor, this.area, 'trace');
 			return true;

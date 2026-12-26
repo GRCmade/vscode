@@ -309,7 +309,7 @@ export class BotChatTools extends Disposable {
 		}
 	}
 
-	private isToolAvailable(id: LaunchpadToolId): boolean {
+	private isToolAvailable(id: LaunchpadToolId, opening = false): boolean {
 		switch (id) {
 			case 'editor':
 			case 'settings':
@@ -320,7 +320,9 @@ export class BotChatTools extends Disposable {
 			case 'assistant':
 				return !!CommandsRegistry.getCommand('studio.createToolInstance') && !!this.activeFolder()?.fsPath;
 			case 'trace':
-				return (this.ctx.kind === 'bot' || this.ctx.kind === 'workflow') && !!CommandsRegistry.getCommand('studio.createToolInstance');
+				// Plain boards have no history. Only offer the tool after an embedded entry opened it.
+				return (this.ctx.kind === 'bot' || this.ctx.kind === 'workflow' || this.ctx.kind === 'kanban' && (opening || this.tools.has('trace')))
+					&& !!CommandsRegistry.getCommand('studio.createToolInstance');
 			case 'terminal':
 				return !!CommandsRegistry.getCommand('studio.internalCreateLaunchpadTerminal');
 			case 'project':
@@ -601,7 +603,7 @@ export class BotChatTools extends Disposable {
 	}
 
 	async openTool(id: LaunchpadToolId, forceNew = false): Promise<void> {
-		if (this._store.isDisposed || !this.isToolAvailable(id)) { return; }
+		if (this._store.isDisposed || !this.isToolAvailable(id, true)) { return; }
 		if (id === 'settings') {
 			await this.ctx.commands.executeCommand('studio.openSettings');
 			return;
@@ -671,8 +673,8 @@ export class BotChatTools extends Disposable {
 		if (id === 'trace') {
 			const entry = this.ensurePart('trace');
 			await entry.part.whenReady;
-			if (this._store.isDisposed) { return; }
-			if (!forceNew && entry.part.activeGroup.editors.length) {
+			if (this._store.isDisposed || !this.visible) { return; }
+			if (!forceNew && (entry.part.activeGroup.editors.length || this.openingTool === 'trace')) {
 				this.paneOpen = true;
 				this.tools.add('trace');
 				this.active = 'trace';

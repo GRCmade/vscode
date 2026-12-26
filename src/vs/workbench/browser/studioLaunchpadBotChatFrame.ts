@@ -45,6 +45,7 @@ export class BotChatFrame extends Disposable {
 	private readonly deadline: RunOnceScheduler;
 	private readonly webview: IWebviewElement;
 	private flushRequest?: { id: string; done(value: boolean): void };
+	private cancelNavigation?: () => void;
 	private ready = false;
 	private loaded = false;
 	private busy = false;
@@ -157,6 +158,7 @@ export class BotChatFrame extends Disposable {
 
 	setVisible(visible: boolean): void {
 		if (this.surface.inert === !visible) { return; }
+		if (!visible) { this.cancelNavigation?.(); }
 		this.surface.inert = !visible;
 		this.tools?.setVisible(visible);
 		this.visibility.fire(visible);
@@ -168,8 +170,16 @@ export class BotChatFrame extends Disposable {
 
 	/** Only the destination document can confirm the rendered selection. */
 	navigate(target: EntryNavigation): Promise<boolean> {
+		this.cancelNavigation?.();
+		if (this.surface.inert || this._store.isDisposed) { return Promise.resolve(false); }
 		return new Promise(resolve => {
-			const done = (ok: boolean) => { mainWindow.clearTimeout(timer); listener.dispose(); resolve(ok); };
+			const done = (ok: boolean) => {
+				this.cancelNavigation = undefined;
+				mainWindow.clearTimeout(timer);
+				listener.dispose();
+				resolve(ok);
+			};
+			this.cancelNavigation = () => done(false);
 			const timer = mainWindow.setTimeout(() => done(false), 20000);
 			const send = () => void this.webview.postMessage({ type: 'workflow-host', entryNavigation: target });
 			const listener = this.webview.onMessage(({ message }) => {
@@ -206,6 +216,7 @@ export class BotChatFrame extends Disposable {
 	}
 
 	override dispose(): void {
+		this.cancelNavigation?.();
 		this.flushRequest?.done(false);
 		super.dispose();
 		this.surface.remove();

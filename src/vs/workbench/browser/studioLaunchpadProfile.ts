@@ -5,17 +5,20 @@
 
 import type { LaunchpadChatTarget, StudioLaunchpadChat } from './studioLaunchpadChat.js';
 import { loadingStatus, setActionLoading } from './studioLoading.js';
+import { Orientation, Sash } from '../../base/browser/ui/sash/sash.js';
 import { mainWindow } from '../../base/browser/window.js';
 import { IAction, Separator, toAction } from '../../base/common/actions.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
-import { Disposable } from '../../base/common/lifecycle.js';
+import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
 import { hasKey } from '../../base/common/types.js';
 import { IContextMenuService } from '../../platform/contextview/browser/contextView.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../platform/storage/common/storage.js';
 import { studioProjectGlyphMask } from '../common/studioProjectIcons.js';
 import { picture } from './studioLaunchpadCards.js';
 import { button, element, icon, LaunchpadLabel, LaunchpadOption, LaunchpadPicker } from './studioLaunchpadPicker.js';
 
 const botBadgeMask = studioProjectGlyphMask('bot');
+const groupGlyph = 'comment-discussion';
 
 export interface LaunchpadMenuAccount {
 	name: string; email?: string | null; avatarUrl?: string; scopeKey?: string; workspaceOwner?: string; storeScopeKey?: string;
@@ -97,7 +100,6 @@ function localNoticeTime(id: string): number | undefined {
 
 export class LaunchpadProfile extends Disposable {
 	readonly element = element('div', 'lp-profile');
-	private readonly header = element('header', 'lp-profile-header');
 	private readonly nav = element('div', 'lp-profile-nav');
 	private readonly tabs = new Map<Section, HTMLButtonElement>();
 	private readonly content = element('section', 'lp-profile-content');
@@ -144,7 +146,7 @@ export class LaunchpadProfile extends Disposable {
 	private platform = false;
 	private account?: LaunchpadAccount;
 
-	constructor(private readonly t: LaunchpadLabel, private readonly actions: ProfileActions, private readonly readNative: (id: string) => void, private readonly picker: LaunchpadPicker, private readonly navigate: () => void) {
+	constructor(private readonly t: LaunchpadLabel, private readonly actions: ProfileActions, private readonly readNative: (id: string) => void, private readonly picker: LaunchpadPicker, private readonly navigate: () => void, storage?: IStorageService) {
 		super();
 		this.status.setAttribute('role', 'status'); this.filter.type = 'search'; this.filter.maxLength = 100;
 		this.filter.placeholder = t('Search friends and groups', '搜索好友和群聊'); this.filter.setAttribute('aria-label', this.filter.placeholder);
@@ -195,13 +197,14 @@ export class LaunchpadProfile extends Disposable {
 		});
 		const rail = element('aside', 'lp-profile-rail lp-scroll'), body = element('div', 'lp-profile-body'), toolbar = element('header', 'lp-profile-toolbar');
 		const title = element('div', 'lp-profile-title'); title.append(this.heading, this.count); toolbar.append(title, this.recentTools, this.peopleTools, this.readAll);
-		rail.append(this.header, this.nav); body.append(toolbar, this.recentSearch, this.status, this.rows, this.empty);
+		rail.append(this.nav); body.append(toolbar, this.recentSearch, this.status, this.rows, this.empty);
 		this.list.append(body);
 		this.detail.hidden = true;
 		this.info.tabIndex = -1;
 		this.detail.append(this.info, actions.chat.element);
 		this.content.append(this.list, this.detail);
 		this.element.append(rail, this.content);
+		this.setupListResize(storage);
 		this._register(actions.chat.onDidNavigate(target => {
 			if (this.selected?.kind !== 'chat') { return; }
 			if (target) { void this.openChat(target); }
@@ -212,6 +215,51 @@ export class LaunchpadProfile extends Disposable {
 				event.preventDefault(); event.stopPropagation(); this.back();
 			}
 		});
+	}
+
+	private setupListResize(storage?: IStorageService): void {
+		const key = 'studio.launchpad.collaborationListWidth';
+		const handle = element('div', 'lp-profile-resize');
+		handle.tabIndex = 0;
+		handle.setAttribute('role', 'separator');
+		handle.setAttribute('aria-orientation', 'vertical');
+		handle.ariaLabel = this.t('Resize list', '调整列表宽度');
+		handle.setAttribute('aria-valuemin', '240');
+		this.detail.append(handle);
+		const setWidth = (width: number) => this.content.style.setProperty('--lp-list-width', Math.round(width) + 'px');
+		const save = () => {
+			// Persist the width after the grid has applied both panes' minimum sizes.
+			const width = this.list.offsetWidth;
+			if (!width) { return; }
+			setWidth(width);
+			storage?.store(key, width, StorageScope.PROFILE, StorageTarget.MACHINE);
+		};
+		const saved = storage?.getNumber(key, StorageScope.PROFILE);
+		if (saved !== undefined) { setWidth(saved); }
+		const sash = this._register(new Sash(handle, { getVerticalSashLeft: () => 3 }, { orientation: Orientation.VERTICAL, size: 6 }));
+		let startWidth = 0;
+		this._register(sash.onDidStart(() => startWidth = this.list.offsetWidth));
+		this._register(sash.onDidChange(({ startX, currentX }) => setWidth(startWidth + currentX - startX)));
+		this._register(sash.onDidEnd(save));
+		this._register(sash.onDidReset(() => {
+			this.content.style.removeProperty('--lp-list-width');
+			storage?.remove(key, StorageScope.PROFILE);
+		}));
+		handle.onkeydown = event => {
+			if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) { return; }
+			if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') { return; }
+			event.preventDefault();
+			setWidth(this.list.offsetWidth + (event.key === 'ArrowRight' ? 12 : -12));
+			save();
+		};
+		const observer = new mainWindow.ResizeObserver(() => {
+			if (!handle.offsetWidth) { return; }
+			handle.setAttribute('aria-valuemax', String(Math.min(520, this.content.clientWidth - 340)));
+			handle.setAttribute('aria-valuenow', String(this.list.offsetWidth));
+		});
+		observer.observe(this.content);
+		observer.observe(this.list);
+		this._register(toDisposable(() => observer.disconnect()));
 	}
 
 	setInboxActionBusy(action: InboxAction, busy: boolean): void { (action === 'add-contact' ? this.addContact : this.createGroup).disabled = busy; }
@@ -284,8 +332,8 @@ export class LaunchpadProfile extends Disposable {
 		const verifying = platform === this.platform && account?.status === 'checking' && !!account.scopeKey && account.scopeKey === this.account?.scopeKey;
 		const scope = verifying ? this.scope : JSON.stringify([platform, account?.signedIn, account?.scopeKey ?? account?.email ?? account?.name]);
 		const changed = this.scope !== scope, enter = active && !this.active;
-		const identityChanged = changed || JSON.stringify(this.account) !== JSON.stringify(account);
-		const repaint = changed || enter || this.account?.status !== account?.status || (this.section === 'activity' && inbox !== this.inbox) || (this.section === 'notifications' &&
+		const accountChanged = this.account?.status !== account?.status || this.account?.statusLabel !== account?.statusLabel || this.account?.hasAccount !== account?.hasAccount;
+		const repaint = changed || enter || accountChanged || (this.section === 'activity' && inbox !== this.inbox) || (this.section === 'notifications' &&
 			(notificationUnread !== this.notificationUnread || dismissedSocialNoticeIds !== this.dismissedSocialNoticeIds || JSON.stringify(notices) !== JSON.stringify(this.nativeNotices)));
 		if (!platform) { this.section = 'notifications'; } else if (!this.platform) { this.section = 'activity'; }
 		this.active = active; this.platform = platform; this.account = account; this.inbox = inbox; this.nativeNotices = notices; this.notificationUnread = notificationUnread;
@@ -303,7 +351,6 @@ export class LaunchpadProfile extends Disposable {
 			this.filter.value = '';
 			this.toggleRecentSearch(false, false);
 		}
-		if (identityChanged) { this.renderAccount(); }
 		if (changed || (active && repaint)) { this.renderSection(); }
 		if (active && (enter || changed)) { this.refresh(); }
 	}
@@ -399,7 +446,7 @@ export class LaunchpadProfile extends Disposable {
 			}
 			badge.append(identity.badge); badges.append(badge);
 		}
-		if (group) { statusIcon('organization', t('Group chat', '群聊')); }
+		if (group) { statusIcon(groupGlyph, t('Group chat', '群聊')); }
 		if (state?.pinned) { statusIcon('pinned', t('Pinned', '已置顶')); }
 		if (state?.starred) { statusIcon('star-full', t('Starred', '已加星标')); }
 		if (state?.muted) { statusIcon('bell-slash', t('Muted', '免打扰')); }
@@ -410,7 +457,7 @@ export class LaunchpadProfile extends Disposable {
 		const time = this.entryTime(state?.time);
 		if (time) { meta.append(time); }
 		if (badges.childElementCount) { meta.append(badges); }
-		const mark = group && !identity.avatarUrl ? avatar('', undefined, 'organization') : avatar(identity.name, identity.avatarUrl);
+		const mark = group && !identity.avatarUrl ? avatar('', undefined, groupGlyph) : avatar(identity.name, identity.avatarUrl);
 		const show = contact ? () => this.showContact(key, contact, open) : open;
 		return this.entry(key, mark, identity.name, preview, show, () => this.conversationActions(open, show, state, contact), meta);
 	}
@@ -424,7 +471,7 @@ export class LaunchpadProfile extends Disposable {
 		const name = element('h2', '', contact.name);
 		const id = element('small', 'lp-contact-id', group ? t(`Group ID: ${contact.id}`, `群 ID：${contact.id}`) : t(`User ID: ${contact.id}`, `用户 ID：${contact.id}`));
 		const action = button(group ? t('Open group chat', '进入群聊') : t('Send message', '发消息'), 'comment-discussion', open, 'lp-primary');
-		identity.append(avatar(contact.name, contact.avatarUrl, group ? 'organization' : undefined), name, element('span', '', description), id, action);
+		identity.append(avatar(contact.name, contact.avatarUrl, group ? groupGlyph : undefined), name, element('span', '', description), id, action);
 		this.showInfo({ key, label, kind: 'contact', action }, identity);
 	}
 
@@ -598,39 +645,6 @@ export class LaunchpadProfile extends Disposable {
 		}
 	}
 
-	private renderAccount(): void {
-		const t = this.t, account = this.account;
-		const status = account?.status ?? 'checking';
-		const hasAccount = this.platform && account?.hasAccount;
-		let name = t('Not signed in', '尚未登录');
-		if (!this.platform) {
-			name = t('Local profile', '本机用户');
-		} else if (hasAccount) {
-			name = account.name;
-		} else if (status === 'checking') {
-			name = t('SteamHarness Account', 'SteamHarness 账号');
-		}
-		const identity = element('div', 'lp-profile-identity');
-		identity.append(element('strong', '', name));
-		if (hasAccount && account.email) { identity.append(element('small', '', account.email)); }
-		this.header.replaceChildren(avatar(hasAccount ? name : '', hasAccount ? account.avatarUrl : undefined), identity);
-		if (!this.platform || status === 'authenticated') { return; }
-		const statusLabels = {
-			checking: t('Connecting to Server', '正在连接服务器'),
-			error: t('Server Connection Error', '服务器连接异常'),
-			expired: t('Server Sign-in Expired', '服务器登录已过期'),
-		};
-		if (status !== 'signed-out') {
-			const message = element('small', 'lp-profile-account-state', account?.statusLabel || statusLabels[status]);
-			message.setAttribute('role', 'status');
-			identity.append(message);
-		}
-		if (status === 'checking') { return; }
-		this.header.append(status === 'error' && hasAccount
-			? button(t('Retry connection', '重试连接'), 'refresh', this.actions.retryConnection, 'lp-primary')
-			: button(t('Sign in', '登录'), 'sign-in', this.actions.signIn, 'lp-primary'));
-	}
-
 	private renderSection(): void {
 		for (const [id, b] of this.tabs) {
 			const selected = this.section === id; b.hidden = !this.platform && id !== 'notifications'; b.setAttribute('aria-selected', String(selected)); b.tabIndex = selected ? 0 : -1;
@@ -657,9 +671,18 @@ export class LaunchpadProfile extends Disposable {
 		const friends = data?.people ?? (query ? this.cache.get('')?.snapshot.people.filter(p => p.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())) : undefined);
 		this.status.replaceChildren();
 		const connecting = this.section === 'activity' && this.platform && !!this.account?.signedIn && this.inbox?.connection === 'connecting';
-		const checking = this.platform && this.section !== 'notifications' && (!this.account || this.account.status === 'checking');
-		if (checking || connecting) {
-			this.status.append(loadingStatus(checking ? t('Checking account…', '正在检查账号…') : t('Connecting to IM…', '正在连接 IM…')));
+		const account = this.account;
+		if (this.platform && (!account || account.status === 'checking')) {
+			this.status.append(loadingStatus(t('Checking account…', '正在检查账号…')));
+		} else if (this.platform && account && !account.signedIn) {
+			if (account.status === 'expired' || account.status === 'error') {
+				this.status.append(account.statusLabel || (account.status === 'expired' ? t('Server Sign-in Expired', '服务器登录已过期') : t('Server Connection Error', '服务器连接异常')));
+			}
+			this.status.append(account.status === 'error' && account.hasAccount
+				? button(t('Retry connection', '重试连接'), 'refresh', this.actions.retryConnection, 'lp-primary')
+				: button(t('Sign in', '登录'), 'sign-in', this.actions.signIn, 'lp-primary'));
+		} else if (connecting) {
+			this.status.append(loadingStatus(t('Connecting to IM…', '正在连接 IM…')));
 		} else if (this.section === 'notifications' && this.markAllFailed) {
 			this.status.textContent = t('Could not mark all notifications as read. Try again.', '未能将所有通知标为已读，请重试。');
 		} else if (failure === 'change') {

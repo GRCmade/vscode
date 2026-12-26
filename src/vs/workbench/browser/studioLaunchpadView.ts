@@ -313,7 +313,7 @@ export class StudioLaunchpadView extends Disposable {
 			onlineStore.element.hidden = true;
 			this.storePage.append(onlineStore.element);
 		}
-		if (actions.profile) { this.profile = this._register(new LaunchpadProfile(t, actions.profile, actions.profile.readNotice, this.picker, () => this.updateNavigation())); }
+		if (actions.profile) { this.profile = this._register(new LaunchpadProfile(t, actions.profile, actions.profile.readNotice, this.picker, () => this.updateNavigation(), actions.botChats?.storage)); }
 		const community = element('div', 'lp-community'); community.append(icon('organization'), element('h1', '', t('Community', '社区')), element('p', '', t('Coming soon', '暂未开放')));
 		for (const [id, page] of [['home', this.home.element], ['store', this.storePage], ['library', this.library.element], ['downloads', this.downloads.element], ['community', community], ['profile', this.profile?.element],
 			['workbench', this.workbench?.element]] as const) {
@@ -508,7 +508,7 @@ export class StudioLaunchpadView extends Disposable {
 	shortcut(event: KeyboardEvent): void {
 		if (this.element.hidden || this.library.hasBotModal || this.picker.dialog.open || event.defaultPrevented || event.isComposing || event.altKey || !(event.target instanceof Node)) { return; }
 		// The native search widget is a sibling of the Launchpad, not a child.
-		if (!this.search.isOpen && !this.element.contains(event.target) && event.target !== document.body) { return; }
+		if (!this.search.isOpen && !this.element.contains(event.target) && event.target !== mainWindow.document.body) { return; }
 		const key = event.key.toLowerCase();
 		const f1 = key === 'f1' && !event.ctrlKey && !event.metaKey && !event.shiftKey;
 		const primary = event.ctrlKey !== event.metaKey;

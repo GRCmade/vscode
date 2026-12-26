@@ -92,7 +92,7 @@ export class SidebarPart extends AbstractPaneCompositePart {
 	) {
 		super(
 			Parts.SIDEBAR_PART,
-			{ hasTitle: true, trailingSeparator: false, headerHeight: () => this.projectHeader?.classList.contains('studio-project-header') ? 154 : undefined,
+			{ hasTitle: true, trailingSeparator: false, headerHeight: () => this.projectHeader?.classList.contains('studio-project-header') ? 106 : undefined,
 				borderWidth: () => (this.getColor(SIDE_BAR_BORDER) || this.getColor(contrastBorder)) ? 1 : 0 },
 			SidebarPart.activeViewletSettingsKey,
 			ActiveViewletContext.bindTo(contextKeyService),

@@ -56,6 +56,7 @@ export interface BotChatToolsContext {
 	readonly commands: ICommandService;
 	readonly groups: IEditorGroupsService;
 	readonly onDidChangeOpen?: (open: boolean) => void;
+	readonly onDidCollapseFromButton?: () => void;
 }
 
 interface ToolDefinition {
@@ -146,8 +147,13 @@ export class BotChatTools extends Disposable {
 		this.filesButton.title = this.filesButton.ariaLabel = t('Files', '文件');
 		this.filesButton.hidden = true;
 
-		this.collapseButton = button('', 'layout-sidebar-right', () => this.setOpen(false), 'lp-tool lp-tools-close');
+		this.collapseButton = button('', 'layout-sidebar-right', () => {
+			const focused = this.collapseButton.ownerDocument.activeElement === this.collapseButton;
+			this.setOpen(false);
+			if (focused) { this.ctx.onDidCollapseFromButton?.(); }
+		}, 'lp-tool lp-tools-close');
 		this.collapseButton.title = this.collapseButton.ariaLabel = t('Hide Tools', '隐藏工具');
+		this.collapseButton.setAttribute('aria-expanded', 'true');
 
 		const actions = element('div', 'lp-tools-actions');
 		actions.append(this.filesButton, this.collapseButton);
@@ -201,6 +207,12 @@ export class BotChatTools extends Disposable {
 	}
 
 	get isOpen(): boolean { return this.paneOpen; }
+
+	focusCollapse(): void {
+		if (this.paneOpen && this.visible && !this.anchor.hidden) {
+			this.collapseButton.focus({ preventScroll: true });
+		}
+	}
 
 	get dirty(): boolean {
 		for (const { part } of this.parts.values()) {

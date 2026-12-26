@@ -38,6 +38,7 @@ import { readWorkbenchSnapshot, writeWorkbenchSnapshot, type PreviewEntry, type 
 
 interface Selection {
 	kind: EntryKind; key: string; uri: string; id?: string; visit: number; shortcut?: boolean;
+	explicit?: boolean;
 	waitingForInstall?: boolean;
 	clickedCopy?: { uri: string; id: string };
 	revealRecord?: boolean;
@@ -185,7 +186,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private linked = new Set<string>();
 	private readonly projects = new Map<string, LaunchpadProject>();
 	readonly workspace: HTMLButtonElement;
-	readonly toolsToggle: HTMLButtonElement;
+	private readonly toolsDock = element('div', 'lp-chat-tools-dock');
+	private readonly toolsToggle: HTMLButtonElement;
 	private readonly toolsToggleIcon = icon('layout-sidebar-right-off');
 	readonly workingFolder: HTMLButtonElement;
 	private readonly workingFolderName = element('span', 'lp-chat-working-folder-name');
@@ -252,7 +254,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			const target = this.selected;
 			const project = target && this.projects.get(target.uri);
 			const group = this.groups.find(g => g.key === target?.key);
-			if (target && project && group?.uris.includes(target.uri)) { this.actions.workspace(project, group.entryId || undefined, group.kind === 'bot' ? target.id : undefined); }
+			if (target && project && group?.uris.includes(target.uri)) { this.actions.workspace(project, group.entryId || undefined); }
 		});
 		this.workspace.classList.add('lp-chat-workspace');
 		this.workspace.hidden = true;
@@ -261,6 +263,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.toolsToggle.title = this.toolsToggle.ariaLabel = t('Show Tools', '显示工具');
 		this.toolsToggle.setAttribute('aria-expanded', 'false');
 		this.toolsToggle.hidden = true;
+		this.toolsDock.hidden = true;
+		this.toolsDock.append(this.toolsToggle);
 		this.workingFolder = this.tool(t('Open working folder', '打开工作文件夹'), 'folder', () => {
 			const folder = this.selectedFolderPath();
 			if (folder) { this.openFolderInTools(folder); }
@@ -285,7 +289,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		sidebarScroll.append(this.tree);
 		rail.append(tools, sidebarScroll);
 		this.transition.element.classList.add('lp-workbench-transition');
-		this.body.append(this.placeholder);
+		this.body.append(this.placeholder, this.toolsDock);
 		this.area.append(this.body);
 		this.element.append(this.area, this.home.element);
 		for (const kind of entryKinds) {
@@ -690,6 +694,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		target.waitingForInstall = true;
 		target.pending = undefined;
 		this.frames.get(target)?.setVisible(false);
+		this.updateToolsToggle();
 		const version = installation.version;
 		const message = version ? this.t(`Installing update v${version}…`, `正在安装更新 v${version}…`) : this.t('Installing update…', '正在安装更新…');
 		this.showProjectTransition(target.uri, target.kind, this.groups.find(group => group.key === target.key)?.entryId, message);
@@ -720,6 +725,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 
 	private restore(groups: Group[]): boolean {
 		if (!this.restoring && !this.intent) { return false; }
+		const explicit = !!this.intent?.id;
 		const saved = this.intent ?? this.actions.storage.getObject<WorkbenchLocation>(this.selectionKey, StorageScope.PROFILE);
 		if (!saved) { return false; }
 		const group = groups.find(g => g.kind === saved.kind && !g.unavailable && g.uris.includes(saved.uri)
@@ -727,7 +733,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const chat = group?.sessions.find(item => item.id === saved.id);
 		if (!group || !this.sources.get(group.kind)?.loaded || saved.id && !chat) { return false; }
 		this.intent = undefined;
-		void this.open(group, saved.uri, chat, undefined, saved.shortcut);
+		void this.open(group, saved.uri, chat, undefined, saved.shortcut, explicit);
 		return true;
 	}
 
@@ -807,7 +813,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			if (latest) {
 				const { group, chat } = latest;
 				const uri = group.uris.reduce((a, b) => (this.projects.get(b)?.lastOpened ?? 0) > (this.projects.get(a)?.lastOpened ?? 0) ? b : a);
-				void this.open(group, uri, chat);
+				void this.open(group, uri, chat, undefined, false, false);
 				return;
 			}
 			const first = this.copies().find(copy => !hasHistory(copy.group.kind) && !copy.group.unavailable);
@@ -979,7 +985,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				section: workflow ? t('Workflow runs', '工作流运行记录') : t('Chats', '对话'), description: copy.name, detail, alwaysShow: true,
 				run: () => {
 					const group = current(copy), record = group?.sessions.find(s => s.id === chat.id);
-					if (group && record) { void this.open(group, copy.hostUri, record); }
+					if (group && record) { void this.open(group, copy.hostUri, record, undefined, false, true); }
 				},
 			});
 		}
@@ -1511,7 +1517,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.tips.hide();
 		if (!this.home.element.hidden) { this.renderHome(); }
 		if (this.preview.length && (this.incomplete || !this.loaded || this.suspended)) {
-			this.folderBot.hidden = this.workspace.hidden = this.workingFolder.hidden = this.toolsToggle.hidden = true;
+			this.folderBot.hidden = this.workspace.hidden = this.workingFolder.hidden = this.toolsDock.hidden = this.toolsToggle.hidden = true;
 			this.renderPreview();
 			return;
 		}
@@ -1616,7 +1622,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				if (target.key !== group.key || !target.id || !archived.includes(target.id)) { continue; }
 				const next = group.sessions.find(item => !archived.includes(item.id) && (!item.executingUri || item.executingUri === target.uri));
 				if (target === this.selected && this.contentVisible && (next || !workflow)) {
-					await this.open(group, target.uri, next, next ? undefined : 'new');
+					await this.open(group, target.uri, next, next ? undefined : 'new', false, false);
 				} else if (!frame.dirty) {
 					this.frames.deleteAndDispose(target);
 					if (target === this.selected) { this.selected = undefined; this.navigation++; }
@@ -1638,7 +1644,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			&& shortcut === (!!chat.pinnedAt || !!this.selected.shortcut)
 			&& (shortcut || copy.hostUri === selectedUri);
 		const title = chat.title || (workflow ? t('Untitled run', '未命名运行') : t('New conversation', '新建对话'));
-		const open = button('', '', () => void this.open(group, copy.hostUri, chat, undefined, shortcut), 'lp-chat-link');
+		const open = button('', '', () => void this.open(group, copy.hostUri, chat, undefined, shortcut, true), 'lp-chat-link');
 		open.dataset.chatFocus = `${shortcut ? 'pin' : 'chat:' + copy.hostUri}:${group.key}:${chat.id}`;
 		this.watchIntent(open, copy);
 		open.setAttribute('aria-current', String(selected)); open.title = shortcut ? `${title} · ${copy.name}` : title;
@@ -1720,7 +1726,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				frame.post({ action: 'pin', id: chat.id, pinned: !chat.pinnedAt });
 				return;
 			}
-			void this.open(group, copy.hostUri, chat, id, shortcut);
+			void this.open(group, copy.hostUri, chat, id, shortcut, true);
 		};
 		const archiveLabel = workflow ? t('Archive run', '存档运行记录') : t('Archive conversation', '存档对话');
 		const menu = (origin: HTMLElement, point?: { x: number; y: number }) => {
@@ -1731,7 +1737,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				const target = current?.sessions.find(item => item.id === chat.id);
 				if (!this.visible || visit !== this.navigation || this.sources !== membership || !current || !target || target.im && id !== 'export') { return; }
 				if (id === 'pin' && !!target.pinnedAt !== !!chat.pinnedAt) { return; }
-				return this.open(current, copy.hostUri, target, id, shortcut);
+				return this.open(current, copy.hostUri, target, id, shortcut, true);
 			} });
 			const download = action('export', workflow ? t('Export run', '导出运行记录') : t('Export conversation', '导出对话'));
 			const items = chat.im ? [download] : [action('rename', t('Rename', '重命名')),
@@ -1877,14 +1883,14 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		if (newTask && hasHistory(group.kind)) { void this.open(group, uri, undefined, 'new'); return; }
 		const previous = this.cached(group, uri);
 		const chat = previous ? undefined : latestChat([group], uri)?.chat;
-		void this.open(group, uri, chat, !previous && !chat && group.kind === 'bot' && group.archivedCount ? 'new' : undefined);
+		void this.open(group, uri, chat, !previous && !chat && group.kind === 'bot' && group.archivedCount ? 'new' : undefined, false, false);
 	}
 
 	private dispatchHistory(target: Selection, request: BotChatRequest): void {
 		// An initial selection can finish in a parked page. Menu commands belong to one foreground visit.
 		if (request.action !== 'open' && (!this.visible || this.selected !== target || this.navigation !== target.visit)) { return; }
 		const group = this.groups.find(g => g.key === target.key && !g.unavailable && g.uris.includes(target.uri));
-		if (request.action === 'new' && group && hasHistory(group.kind)) {
+		if ((request.action === 'new' || request.action === 'avoid-occupied') && group && hasHistory(group.kind)) {
 			const frame = this.frames.get(target);
 			if (frame instanceof BotChatFrame) { frame.post(request); }
 			return;
@@ -1908,7 +1914,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		}
 	}
 
-	private async open(group: Group, requested: string, chat?: Chat, action?: ChatAction, shortcut = false): Promise<void> {
+	private async open(group: Group, requested: string, chat?: Chat, action?: ChatAction, shortcut = false, explicit = false): Promise<void> {
 		const uri = chat?.executingUri ?? requested;
 		if (!this.visible || this._store.isDisposed || group.unavailable || !this.projects.has(uri) || !group.uris.includes(uri)) { return; }
 		this.cancelReveal();
@@ -1923,7 +1929,14 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const visit = ++this.navigation;
 		const target = this.cached(group, uri) ?? { kind: group.kind, key: group.key, uri, id: chat?.id, visit };
 		const frame = this.frames.get(target);
-		const request: BotChatRequest = { action: action ?? 'open', id: chat?.id, pinned: action === 'pin' ? !chat?.pinnedAt : undefined, title: group.kind === 'workflow' && action === 'rename' ? chat?.title : undefined };
+		const request: BotChatRequest = {
+			action: action ?? 'open',
+			id: chat?.id,
+			pinned: action === 'pin' ? !chat?.pinnedAt : undefined,
+			title: group.kind === 'workflow' && action === 'rename' ? chat?.title : undefined,
+			...(!action && !explicit && group.kind === 'bot' ? { avoidOccupied: true } : {}),
+		};
+		target.explicit = explicit;
 		target.shortcut = shortcut || undefined;
 		target.revealRecord = false;
 		target.clickedCopy = chat && !shortcut && requested !== uri ? { uri: requested, id: chat.id } : undefined;
@@ -1949,7 +1962,11 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		if (frame?.connected) {
 			frame.setVisible(true);
 			this.placeholder.hidden = true;
-			if (!action && (!chat || chat.id === target.id)) { this.remember(target, group); return; }
+			if (!action && (!chat || chat.id === target.id)) {
+				if (!explicit && group.kind === 'bot' && frame instanceof BotChatFrame) { frame.post({ action: 'avoid-occupied' }); }
+				this.remember(target, group);
+				return;
+			}
 			const saved = await frame.flush();
 			if (visit !== this.navigation || this.frames.get(target) !== frame) { return; }
 			if (!saved) { this.notifications.warn(this.t('The draft is not saved yet. Try again.', '草稿尚未保存，请稍后重试。')); return; }
@@ -1957,7 +1974,11 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			return;
 		}
 		if (action === 'new') { target.pending = request; }
-		else if (chat) { target.pending = group.kind === 'workflow' || action || chat.id !== target.id ? request : undefined; }
+		else if (chat) {
+			target.pending = group.kind === 'workflow' || action || chat.id !== target.id || frame && explicit && group.kind === 'bot'
+				? request
+				: (frame && !explicit && group.kind === 'bot' ? { action: 'avoid-occupied' } : undefined);
+		} else if (frame && !action && !explicit && group.kind === 'bot') { target.pending = { action: 'avoid-occupied' }; }
 		else if (target.pending?.action !== 'open') { target.pending = undefined; }
 		this.showProjectTransition(uri, group.kind, group.entryId);
 		if (frame) { if (frame instanceof BotChatFrame) { frame.setVisible(true); } return; }
@@ -1967,25 +1988,32 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private updateToolsToggle(hasSelection?: boolean): void {
 		const selected = this.selected;
 		const frame = selected ? this.frames.get(selected) : undefined;
-		const visible = (hasSelection ?? (!!selected && this.projects.has(selected.uri))) && this.home.element.hidden && !!frame;
-		const open = visible && frame.toolsOpen;
-		this.toolsToggle.hidden = !visible;
-		this.toolsToggle.setAttribute('aria-expanded', String(open));
-		const label = open ? this.t('Hide Tools', '隐藏工具') : this.t('Show Tools', '显示工具');
+		const available = (hasSelection ?? (!!selected && this.projects.has(selected.uri))) && this.home.element.hidden && !!frame && !selected?.waitingForInstall;
+		const open = available && frame.toolsOpen;
+		const showDock = available && !open;
+		this.toolsDock.hidden = !showDock;
+		this.toolsToggle.hidden = !showDock;
+		this.toolsToggle.setAttribute('aria-expanded', 'false');
+		const label = this.t('Show Tools', '显示工具');
 		this.toolsToggle.title = this.toolsToggle.ariaLabel = label;
-		this.toolsToggleIcon.className = `codicon codicon-layout-sidebar-right${open ? '' : '-off'}`;
+		this.toolsToggleIcon.className = 'codicon codicon-layout-sidebar-right-off';
+		if (frame instanceof BotChatFrame) {
+			frame.setToolsInset(showDock ? (this.toolsDock.offsetWidth || 36) : 0);
+		}
 	}
 
 	private toggleActiveTools(): void {
 		if (!this.contentVisible || !this.selected || !this.home.element.hidden) { return; }
 		const frame = this.frames.get(this.selected);
 		if (!frame) { return; }
+		const focused = this.toolsToggle.ownerDocument.activeElement === this.toolsToggle;
 		if (frame instanceof LaunchpadFolderFrame) {
 			frame.toggleTools();
 		} else {
 			this.actions.instantiation.invokeFunction(accessor => frame.toggleTools(accessor, this.area));
 		}
 		this.updateToolsToggle();
+		if (focused && frame.toolsOpen) { frame.focusToolsClose(); }
 	}
 
 	private openFolderInTools(directory: string): void {
@@ -2048,7 +2076,19 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			notifications: this.notifications,
 			commands: this.commands,
 			groups: accessor.get(IEditorGroupsService),
-			onDidChangeOpen: () => { if (this.selected === target) { this.updateToolsToggle(); } },
+			onDidChangeOpen: open => {
+				if (this.selected === target) {
+					this.updateToolsToggle();
+				} else {
+					const frame = this.frames.get(target);
+					if (frame instanceof BotChatFrame) { frame.setToolsInset(open ? 0 : (this.toolsDock.offsetWidth || 36)); }
+				}
+			},
+			onDidCollapseFromButton: () => {
+				if (this.selected === target && !this.toolsToggle.hidden) {
+					this.toolsToggle.focus({ preventScroll: true });
+				}
+			},
 		});
 	}
 
@@ -2076,7 +2116,9 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const requestContext = (frame: BotChatFrame) => this.makeToolsContext(target, kind, frame.request, workbenchLabels(kind, this.t).preview, group.entryId);
 		let created!: BotChatFrame;
 		created = new BotChatFrame(kind, this.actions, this.body, this.entryName(project, kind, group.entryId), {
-			owner: this.owner, uri, projectId: group.projectId, entryId: group.entryId, conversationId: kind === 'bot' ? target.id : undefined,
+			owner: this.owner, uri, projectId: group.projectId, entryId: group.entryId,
+			conversationId: kind === 'bot' ? target.id : undefined,
+			explicitConversation: kind === 'bot' ? (target.standby || target.explicit === true) : undefined,
 		}, id => {
 			if (target.waitingForInstall) { return; }
 			const changed = target.id !== id;
@@ -2107,6 +2149,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 
 	private failed(target: Selection, reason: string): void {
 		this.frames.deleteAndDispose(target);
+		if (target === this.selected) { this.updateToolsToggle(); }
 		if (target.waitingForInstall || storeInstallation(target.uri)) { return; }
 		if (target.standby && this.visible && !this._store.isDisposed) {
 			this.failedStandby.add(JSON.stringify([target.key, target.uri]));
@@ -2119,7 +2162,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			: t('Update this project’s CLI to chat in the launchpad.', '请更新项目的 CLI 以在启动台中对话。');
 		this.showRetry(message, () => {
 			const group = this.groups.find(g => g.key === target.key && g.uris.includes(target.uri));
-			if (group) { void this.open(group, target.uri, group.sessions.find(chat => chat.id === target.id)); }
+			if (group) { void this.open(group, target.uri, group.sessions.find(chat => chat.id === target.id), undefined, target.shortcut, target.explicit); }
 		});
 	}
 

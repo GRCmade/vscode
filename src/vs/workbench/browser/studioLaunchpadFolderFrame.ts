@@ -87,6 +87,10 @@ export class LaunchpadFolderFrame extends Disposable {
 		this.tools?.refreshContext();
 	}
 
+	focusToolsClose(): void {
+		this.tools?.focusCollapse();
+	}
+
 	setVisible(visible: boolean): void {
 		this.surface.inert = !visible;
 		this.tools?.setVisible(visible);

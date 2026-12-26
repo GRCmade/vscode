@@ -34,8 +34,8 @@ export const entryWorkbenches = {
 	kanban: { storage: 'kanban', name: 'Kanban', glyph: 'layout', view: 'studio.launchpadKanban', list: 'studio.internalListKanbanBoards', failed: 'studio.internalKanbanFailed', preview: 'studio.internalKanbanPreview' },
 } as const;
 export type WorkbenchKind = keyof typeof entryWorkbenches;
-export interface BotChatTarget { owner: string | null; uri: string; projectId: string; entryId: string; conversationId?: string }
-export interface BotChatRequest { action: string; id?: string; requestId?: string; pinned?: boolean; title?: string }
+export interface BotChatTarget { owner: string | null; uri: string; projectId: string; entryId: string; conversationId?: string; explicitConversation?: boolean }
+export interface BotChatRequest { action: string; id?: string; requestId?: string; pinned?: boolean; title?: string; avoidOccupied?: boolean }
 
 /** Keep the webview in its original DOM parent: moving an iframe reloads its document. */
 export class BotChatFrame extends Disposable {
@@ -48,6 +48,8 @@ export class BotChatFrame extends Disposable {
 	private ready = false;
 	private busy = false;
 	private tools?: BotChatTools;
+	private toolsInset = 36;
+	private lastToolsInset?: number;
 	get connected(): boolean { return this.ready; }
 	get running(): boolean { return this.busy; }
 	get dirty(): boolean { return this.busy || !!this.tools?.dirty; }
@@ -69,6 +71,9 @@ export class BotChatFrame extends Disposable {
 		this.deadline = this._register(new RunOnceScheduler(() => fail('timeout'), 60000));
 		this._register(webview.onFatalError(() => fail('failed')));
 		this._register(webview.onMessage(({ message }) => {
+			if (message?.type === 'workflow-frame-ready') {
+				this.syncToolsInset(true);
+			}
 			if (kind === 'kanban') {
 				// Kanban is a project page, not a history client. The host frame reports its own load.
 				if (message?.type !== 'workflow-frame-ready' || this.ready) { return; }
@@ -77,7 +82,7 @@ export class BotChatFrame extends Disposable {
 				if (message?.type !== 'workflow-workbench' || message.id !== undefined && (typeof message.id !== 'string' || !isUUID(message.id))) { return; }
 			} else {
 				if (message?.type !== 'workflow-bot-chat' || typeof message.id !== 'string' || !isUUID(message.id)) { return; }
-				if (!this.ready && target.conversationId && message.id !== target.conversationId) { return; }
+				if (!this.ready && target.conversationId && target.explicitConversation !== false && message.id !== target.conversationId) { return; }
 			}
 			this.busy = kind !== 'kanban' && message.busy === true;
 			this.deadline.cancel();
@@ -126,6 +131,26 @@ export class BotChatFrame extends Disposable {
 
 	refreshTools(): void {
 		this.tools?.refreshContext();
+	}
+
+	focusToolsClose(): void {
+		this.tools?.focusCollapse();
+	}
+
+	setToolsInset(inset: number): void {
+		this.toolsInset = Math.max(0, Math.round(inset));
+		this.syncToolsInset();
+	}
+
+	private syncToolsInset(force = false): void {
+		if (this._store.isDisposed) { return; }
+		const right = this.toolsOpen ? 0 : this.toolsInset;
+		if (!force && this.lastToolsInset === right) { return; }
+		this.lastToolsInset = right;
+		void this.webview.postMessage({
+			type: 'workflow-host',
+			windowChrome: { active: right > 0, height: 52, left: 0, right, toolsOnly: true },
+		});
 	}
 
 	setVisible(visible: boolean): void {

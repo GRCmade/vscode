@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import type { LaunchpadChatTarget, StudioLaunchpadChat } from './studioLaunchpadChat.js';
-import { loadingStatus, setActionLoading } from './studioLoading.js';
+import { loadingStatus, setActionLoading, StudioLoading } from './studioLoading.js';
 import { Orientation, Sash } from '../../base/browser/ui/sash/sash.js';
 import { mainWindow } from '../../base/browser/window.js';
 import { IAction, Separator, toAction } from '../../base/common/actions.js';
@@ -38,7 +38,7 @@ export function launchpadAccount(state: LaunchpadMenuAccount | undefined): Launc
 interface NamedIdentity { name: string; avatarUrl?: string; badge?: string }
 interface ConversationState { id: string; peerId?: string; unread: number; time?: number; pinned?: boolean; starred?: boolean; muted?: boolean }
 interface RecentChat extends NamedIdentity, ConversationState { preview: string; group?: boolean }
-export interface LaunchpadInbox { connection?: 'connected' | 'offline' | 'connecting' | 'guest'; message?: string; items: RecentChat[]; latestNotice?: StudioNotice }
+export interface LaunchpadInbox { connection?: 'connected' | 'offline' | 'connecting' | 'guest'; cached?: boolean; message?: string; items: RecentChat[]; latestNotice?: StudioNotice }
 export interface StudioPerson extends NamedIdentity { id: string; relation?: 'friend' | 'incoming' | 'outgoing' }
 interface StudioGroup extends NamedIdentity { id: string; conversation: string; members?: number }
 export interface LaunchpadDirectory { groups: StudioGroup[]; conversations: ConversationState[] }
@@ -100,6 +100,9 @@ function localNoticeTime(id: string): number | undefined {
 
 export class LaunchpadProfile extends Disposable {
 	readonly element = element('div', 'lp-profile');
+	private readonly loading = new StudioLoading();
+	private readonly rail = element('aside', 'lp-profile-rail lp-scroll');
+	private startupPending = true;
 	private readonly nav = element('div', 'lp-profile-nav');
 	private readonly tabs = new Map<Section, HTMLButtonElement>();
 	private readonly content = element('section', 'lp-profile-content');
@@ -192,9 +195,9 @@ export class LaunchpadProfile extends Disposable {
 			e.preventDefault(); const id = ids[e.key === 'Home' ? 0 : e.key === 'End' ? ids.length - 1 : (i + (e.key === prev ? -1 : 1) + ids.length) % ids.length];
 			this.select(id); this.tabs.get(id)!.focus();
 		});
-		const rail = element('aside', 'lp-profile-rail lp-scroll'), body = element('div', 'lp-profile-body'), toolbar = element('header', 'lp-profile-toolbar');
+		const body = element('div', 'lp-profile-body'), toolbar = element('header', 'lp-profile-toolbar');
 		const title = element('div', 'lp-profile-title'); title.append(this.heading, this.count); toolbar.append(title, this.recentTools, this.peopleTools, this.readAll);
-		rail.append(this.nav); body.append(toolbar, this.status, this.rows, this.empty);
+		this.rail.append(this.nav); body.append(toolbar, this.status, this.rows, this.empty);
 		this.list.append(body);
 		this.placeholder.setAttribute('aria-hidden', 'true');
 		this.placeholder.append(icon(groupGlyph));
@@ -202,7 +205,7 @@ export class LaunchpadProfile extends Disposable {
 		this.info.tabIndex = -1;
 		this.detail.append(this.placeholder, this.info, actions.chat.element);
 		this.content.append(this.list, this.detail);
-		this.element.append(rail, this.content);
+		this.element.append(this.rail, this.content, this.loading.element);
 		this.setupListResize();
 		this._register(actions.chat.onDidOpen(target => {
 			const key = this.lastChatKey;
@@ -300,6 +303,7 @@ export class LaunchpadProfile extends Disposable {
 		this.restorePending = false;
 		if (this.selected) { this.rowByKey.get(this.selected.key)?.removeAttribute('aria-current'); }
 		this.selected = detail;
+		this.updateTransition();
 		if (detail) { this.rowByKey.get(detail.key)?.setAttribute('aria-current', 'true'); }
 		this.placeholder.hidden = !!detail;
 		this.content.classList.toggle('has-detail', !!detail);
@@ -320,7 +324,7 @@ export class LaunchpadProfile extends Disposable {
 		this.previousContact = this.selected?.kind === 'contact' && this.selected.key === key ? this.selected : undefined;
 		const detail: ProfileDetail = { key, kind: 'chat', label: this.t('Chat', '聊天') };
 		this.showDetail(detail);
-		const opened = await this.actions.chat.open(target, verifyTarget);
+		const opened = await this.actions.chat.open(target, verifyTarget || !!this.inbox?.cached);
 		if (!opened && verifyTarget && this.selected === detail) { this.closeDetail(); }
 		return opened;
 	}
@@ -350,19 +354,23 @@ export class LaunchpadProfile extends Disposable {
 		if (this.section === 'activity') { this.clearRecentSearch(); }
 		this.debounce.cancel(); this.section = section; this.failure = undefined;
 		if (section === 'activity' || this.pending?.query !== this.query || this.pending.directory !== (section === 'people')) { this.pending = undefined; }
+		this.updateTransition();
 		this.renderSection(); this.list.scrollTop = 0;
 		void this.load();
 	}
-	update(active: boolean, platform: boolean, account: LaunchpadAccount | undefined, inbox: LaunchpadInbox | undefined, notices: StudioNotice[], notificationUnread: boolean, dismissedSocialNoticeIds?: ReadonlySet<string>): void {
+	update(active: boolean, platform: boolean, account: LaunchpadAccount | undefined, inbox: LaunchpadInbox | undefined, notices: StudioNotice[], notificationUnread: boolean, dismissedSocialNoticeIds?: ReadonlySet<string>, pending = false): void {
 		// Opening an IM preview can reverify the same account before returning the hosted document.
 		const verifying = platform === this.platform && account?.status === 'checking' && !!account.scopeKey && account.scopeKey === this.account?.scopeKey;
 		const scope = verifying ? this.scope : JSON.stringify([platform, account?.signedIn, account?.scopeKey ?? account?.email ?? account?.name]);
 		const changed = this.scope !== scope, enter = active && !this.active;
+		// A session check can clear the host snapshot briefly. Keep only this account's rows.
+		if (!changed && !inbox && this.inbox?.items.length && (verifying || account?.signedIn)) { inbox = this.inbox; }
 		const accountChanged = this.account?.status !== account?.status || this.account?.statusLabel !== account?.statusLabel || this.account?.hasAccount !== account?.hasAccount;
 		const repaint = changed || enter || accountChanged || (this.section === 'activity' && inbox !== this.inbox) || (this.section === 'notifications' &&
 			(notificationUnread !== this.notificationUnread || dismissedSocialNoticeIds !== this.dismissedSocialNoticeIds || JSON.stringify(notices) !== JSON.stringify(this.nativeNotices)));
 		if (!platform) { this.section = 'notifications'; } else if (!this.platform) { this.section = 'activity'; }
 		this.active = active; this.platform = platform; this.account = account; this.inbox = inbox; this.nativeNotices = notices; this.notificationUnread = notificationUnread;
+		this.startupPending = pending;
 		this.dismissedSocialNoticeIds = dismissedSocialNoticeIds;
 		if (changed || !active) { this.closeDetail(); this.clearRecentSearch(); }
 		if (changed || enter || !active) { this.restorePending = active && this.section === 'activity'; }
@@ -378,9 +386,22 @@ export class LaunchpadProfile extends Disposable {
 			this.filter.value = '';
 		}
 		if (changed || (active && repaint)) { this.renderSection(); }
+		this.updateTransition();
 		// A specific chat or the notification bell can supersede the default during navigation.
 		if (this.restorePending && active && account?.signedIn && inbox?.connection === 'connected') { this.restoreChat.schedule(); }
 		if (active && (enter || changed)) { this.refresh(); }
+	}
+
+	private updateTransition(): void {
+		// Before the first extension snapshot a missing platform is not a local-only profile.
+		const checking = this.platform && (!this.account || this.account.status === 'checking');
+		const connecting = this.platform && this.account?.signedIn && this.section === 'activity' && (!this.inbox || this.inbox.connection === 'connecting');
+		const waiting = !this.selected && !this.inbox?.items.length && (this.startupPending || checking || !!connecting);
+		this.rail.hidden = this.content.hidden = waiting;
+		this.loading.element.hidden = !waiting;
+		if (waiting) {
+			this.loading.update(this.t('Collaboration', '协作'), checking ? this.t('Checking account…', '正在检查账号…') : this.t('Connecting to IM…', '正在连接 IM…'), 'comment-discussion');
+		}
 	}
 
 	private get query(): string { return this.section === 'people' ? this.filter.value.trim() : ''; }
@@ -716,8 +737,8 @@ export class LaunchpadProfile extends Disposable {
 			this.status.append(account.status === 'error' && account.hasAccount
 				? button(t('Retry connection', '重试连接'), 'refresh', this.actions.retryConnection, 'lp-primary')
 				: button(t('Sign in', '登录'), 'sign-in', this.actions.signIn, 'lp-primary'));
-		} else if (connecting) {
-			this.status.append(loadingStatus(t('Connecting to IM…', '正在连接 IM…')));
+		} else if (this.section === 'activity' && this.inbox?.connection === 'offline') {
+			this.status.append(this.inbox.message || t('Could not connect to IM.', '无法连接 IM。'), button(t('Retry', '重试'), 'refresh', this.actions.retryConnection));
 		} else if (this.section === 'notifications' && this.markAllFailed) {
 			this.status.textContent = t('Could not mark all notifications as read. Try again.', '未能将所有通知标为已读，请重试。');
 		} else if (failure === 'change') {
@@ -781,7 +802,7 @@ export class LaunchpadProfile extends Disposable {
 		this.count.textContent = String(items.length); this.count.hidden = !items.length;
 		const accountUnavailable = this.platform && this.section !== 'notifications' &&
 			(!this.account || this.account.status === 'checking' || (this.account.status === 'error' && this.account.hasAccount));
-		this.empty.hidden = items.length > 0 || connecting || accountUnavailable || (needsSocial && (!data || !!failure || !!directoryUnavailable));
+		this.empty.hidden = items.length > 0 || connecting || (this.section === 'activity' && this.inbox?.connection === 'offline') || accountUnavailable || (needsSocial && (!data || !!failure || !!directoryUnavailable));
 		if (!this.empty.hidden) {
 			const guest = this.platform && !this.account?.signedIn;
 			const noRecentMatches = recentQuery && !!this.inbox?.items.length;

@@ -431,6 +431,7 @@
 .lp-listing-frame img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 .lp-community { display: grid; justify-items: center; align-content: center; gap: 12px; } .lp-community > .codicon { font-size: 34px; color: var(--lp-muted); }
 .lp-profile { display: grid; container: collaboration / inline-size; grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
+.lp-profile > .studio-loading { grid-area: 1 / 1 / -1 / -1; place-self: center; }
 .lp-profile-rail { min-width: 0; padding: 16px var(--lp-pad) 0; }
 .lp-profile-nav { display: flex; flex-wrap: wrap; gap: 4px; }
 .studio-launchpad .lp-profile-nav button { justify-content: center; width: auto; min-height: 36px; gap: 10px; padding: 6px 10px; border-radius: 16px; color: var(--lp-muted); }
@@ -457,6 +458,9 @@
 .lp-profile-info, .lp-inline-chat, .lp-inline-chat-frame, .lp-inline-chat-status { position: absolute; inset: 0; }
 .lp-inline-chat-frame { overflow: hidden; }
 .lp-inline-chat-status { display: grid; align-content: center; justify-items: center; gap: 14px; padding: 16px; text-align: center; color: var(--lp-muted); overflow-wrap: anywhere; }
+.lp-chat-switch .studio-loading { animation: lp-chat-reveal .1s .15s backwards; }
+@keyframes lp-chat-reveal { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .lp-chat-switch .studio-loading { animation: none; } }
 .lp-profile-info { display: grid; padding: var(--lp-pad); overflow-wrap: anywhere; grid-template-columns: minmax(0,1fr); }
 .lp-contact-detail { margin: auto; max-width: 100%; display: grid; justify-items: center; gap: 6px; text-align: center; }
 .lp-contact-detail > .lp-avatar { width: 68px; height: 68px; border-radius: 14px; font-size: 26px; margin-bottom: 10px; }

@@ -46,6 +46,7 @@ export interface LaunchpadState {
 	libraryPreview?: boolean;
 	workbenchScope?: string;
 	workbenchPending?: boolean;
+	collaborationPending?: boolean;
 	libraryAppearance?: LibraryAppearance;
 	toolbar?: LaunchpadToolbar;
 }
@@ -703,7 +704,7 @@ export class StudioLaunchpadView extends Disposable {
 		this.updateLibrary();
 		this.updateStoreVisibility();
 		if (this.active === 'store' && state.platform !== previous?.platform) { this.updateNavigation(); }
-		this.profile?.update(this.active === 'profile', state.platform, state.account, state.inbox, state.notices, state.notificationUnread, state.dismissedSocialNoticeIds);
+		this.profile?.update(this.active === 'profile', state.platform, state.account, state.inbox, state.notices, state.notificationUnread, state.dismissedSocialNoticeIds, state.collaborationPending);
 		this.picker.update();
 		this.search.update();
 	}

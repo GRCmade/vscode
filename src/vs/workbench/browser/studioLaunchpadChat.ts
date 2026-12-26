@@ -15,11 +15,14 @@ import { button, element, type StudioLabel } from './studioUiElements.js';
 export interface LaunchpadAppView { id: string; title: string; html: string; titlebarOverlay?: boolean }
 export interface LaunchpadChatTarget { conversation?: string; user?: string; title?: string }
 const maxIdleChats = 3;
+// Conversation ids are nonempty. Older components still use separate frames.
+const sharedChat = '';
 interface ChatWebview {
 	readonly onFatalError: Event<unknown>;
-	readonly onMessage: Event<{ message: { type?: string; conversation?: unknown; user?: unknown } }>;
+	readonly onMessage: Event<{ message: { type?: string; conversation?: unknown; user?: unknown; switchChat?: boolean; requestId?: string } }>;
 	mountTo(surface: HTMLElement, target: CodeWindow): void;
 	setHtml(html: string): void;
+	postMessage(message: unknown): Promise<boolean>;
 	focus(): void;
 }
 interface ChatFrame { surface: HTMLElement; webview: ChatWebview; dispose(): void }
@@ -36,7 +39,7 @@ export class StudioLaunchpadChat extends Disposable {
 	private readonly frames = this._register(new DisposableMap<string, ChatFrame>());
 	private active?: ChatFrame;
 	private previewKey?: string;
-	private request?: { id: string; target: LaunchpadChatTarget; mounting?: DisposableStore };
+	private request?: { id: string; target: LaunchpadChatTarget; verifyTarget: boolean; mounting?: DisposableStore; switching?: DeferredPromise<boolean> };
 	private readonly deadline = this._register(new RunOnceScheduler(() => this.fail(), 30_000));
 
 	constructor(
@@ -55,6 +58,7 @@ export class StudioLaunchpadChat extends Disposable {
 	hide(): void {
 		this.deadline.cancel();
 		const mounting = this.request?.mounting;
+		if (this.request?.switching) { void this.request.switching.complete(false); }
 		this.request = undefined;
 		mounting?.dispose();
 		if (this.active) {
@@ -87,10 +91,11 @@ export class StudioLaunchpadChat extends Disposable {
 			return !!this.active;
 		}
 		this.hide();
-		const request = { id: generateUuid(), target };
+		const request = { id: generateUuid(), target, verifyTarget };
 		this.request = request;
 		this.element.hidden = false;
 		this.status.hidden = false;
+		this.status.classList.toggle('lp-chat-switch', this.frames.has(sharedChat) || !!target.conversation && this.frames.has(target.conversation));
 		this.element.setAttribute('aria-busy', 'true');
 		this.status.removeAttribute('role');
 		this.status.replaceChildren(new StudioLoading().update(target.title || 'IM', this.t('Opening IM…', '正在打开 IM…'), 'comment-discussion'));
@@ -108,26 +113,41 @@ export class StudioLaunchpadChat extends Disposable {
 	}
 
 	private fail(reason?: string): void {
-		const target = this.request?.target;
+		const request = this.request;
+		if (request?.switching) { this.frames.deleteAndDispose(sharedChat); }
 		const focused = this.element.contains(mainWindow.document.activeElement);
 		this.hide();
-		if (!target) { return; }
+		if (!request) { return; }
 		this.element.hidden = false;
 		this.status.hidden = false;
 		this.status.setAttribute('role', 'alert');
-		const retry = button(this.t('Retry', '重试'), 'refresh', () => void this.open(target), 'lp-outline');
+		const retry = button(this.t('Retry', '重试'), 'refresh', () => void this.open(request.target, request.verifyTarget), 'lp-outline');
 		this.status.replaceChildren(element('p', '', reason || this.t('Could not open IM.', '无法打开 IM。')), retry);
 		if (focused) { retry.focus({ preventScroll: true }); }
 	}
 
 	async show(key: string, requestId: string, view: LaunchpadAppView): Promise<boolean> {
 		const request = this.request;
-		if (!request || request.id !== requestId || request.mounting || this.active || !view?.id || this._store.isDisposed) { return false; }
+		if (!request || request.id !== requestId || request.mounting || request.switching || this.active || !view?.id || this._store.isDisposed) { return false; }
 		if (this.previewKey !== key) {
 			this.frames.clearAndDisposeAll();
 			this.previewKey = key;
 		}
-		let frame = this.frames.deleteAndLeak(view.id);
+		let frame = this.frames.get(sharedChat);
+		let frameKey = view.id;
+		if (frame) {
+			// Keep the same document, socket, message store and drafts. Only reveal the
+			// new route once React has committed this particular navigation.
+			const switching = request.switching = new DeferredPromise<boolean>();
+			const sent = await frame.webview.postMessage({
+				type: 'studio-launchpad-switch-chat', requestId, conversation: view.id, user: request.target.user, title: view.title,
+			}).catch(() => false);
+			if (!sent || !await switching.p || this.request !== request) { return false; }
+			request.switching = undefined;
+			frame.surface.setAttribute('aria-label', view.title);
+		} else {
+			frame = this.frames.deleteAndLeak(view.id);
+		}
 		if (!frame) {
 			const life = new DisposableStore();
 			request.mounting = life;
@@ -142,12 +162,21 @@ export class StudioLaunchpadChat extends Disposable {
 			try {
 				const webview = this.createWebview(key, view, surface, life, current);
 				life.add(webview.onFatalError(() => {
-					if (this.active?.surface === surface) { this.fail(); }
-					if (this.frames.get(view.id)?.surface === surface) { this.frames.deleteAndDispose(view.id); }
+					if (this.active?.surface === surface || (this.request?.switching && frameKey === sharedChat)) { this.fail(); }
+					if (this.frames.get(frameKey)?.surface === surface) { this.frames.deleteAndDispose(frameKey); }
 					life.dispose();
 				}));
 				life.add(webview.onMessage(({ message }) => {
-					if (message?.type === 'studio-launchpad-ready') { void ready.complete(true); }
+					if (message?.type === 'studio-launchpad-ready') {
+						if (message.requestId) {
+							if (this.request?.id === message.requestId && this.frames.get(sharedChat)?.surface === surface) {
+								void this.request.switching?.complete(true);
+							}
+						} else if (!ready.isSettled) {
+							if (message.switchChat) { frameKey = sharedChat; }
+							void ready.complete(true);
+						}
+					}
 					if (!current()) { return; }
 					if (message?.type === 'studio-launchpad-close') { this.navigation.fire(undefined); }
 					if (message?.type === 'studio-launchpad-open-conversation') {
@@ -167,7 +196,7 @@ export class StudioLaunchpadChat extends Disposable {
 		}
 		this.deadline.cancel();
 		this.active = frame;
-		this.frames.set(view.id, frame);
+		if (this.frames.get(sharedChat) !== frame) { this.frames.set(frameKey, frame); }
 		if (this.frames.size > maxIdleChats + 1) { this.frames.deleteAndDispose(this.frames.keys().next().value!); }
 		const focus = mainWindow.document.activeElement === this.status;
 		this.element.removeAttribute('aria-busy');

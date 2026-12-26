@@ -1157,6 +1157,7 @@ export class StudioLaunchpad extends Disposable {
 		this.view.update({ windows: loading ? [] : windows.filter(visible).map(row => enrich(row)), recent: shownRecent, canCreate: !!state?.canCreate && !state.busy,
 			workbenchScope: validPreviewScope(scope) && (!this.account?.scopeKey || this.account.scopeKey === scope.owner) ? scope.key : undefined,
 			workbenchPending: this.builtinPending || waitingForMetadata || !!this.presentedPreview.size,
+			collaborationPending: state ? state.workspaceRestoring : !this.startVisibilitySettled,
 			libraryLoading: loading && !preview, libraryPreview: !!preview, libraryAppearance: validPreviewScope(scope) && (!wrongScope || !!preview) ? this.appearance : undefined,
 			platform: !!state?.platform, account: this.account, toolbar: this.toolbarState(), inbox: this.inbox, notices: this.notices.list(), notificationUnread: this.socialUnread === true || this.notices.hasUnread(),
 			dismissedSocialNoticeIds: this.notices.dismissedSocialNoticeIds,

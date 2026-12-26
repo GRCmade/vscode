@@ -287,7 +287,7 @@ export class StudioLaunchpadView extends Disposable {
 					const open = () => {
 						if (owner !== this.state?.account?.workspaceOwner || this.state?.libraryPreview || this.state?.libraryLoading) { return; }
 						this.select('workbench');
-						workbench.openTemporary(project, entries[0]);
+						workbench.openPreview(project, entries[0]);
 					};
 					return [primary, { id: 'previewEntry', label: t('Preview', '预览'), glyph: 'open-preview', open },
 						...(!joined.length ? [{ id: 'openWorkbench', label: t('Open in Workbench', '在工作台中打开'), glyph: 'layout', open }] : [])];
@@ -344,6 +344,7 @@ export class StudioLaunchpadView extends Disposable {
 		if (release) { commandsBar.append(this._register(new StudioLaunchpadUpdate(t, release)).element); }
 		foot.append(this.latestNotice, this.settingsButton);
 		if (this.workbench) {
+			location.insertBefore(this.workbench.returnToSource, this.pageButton);
 			location.append(icon('chevron-right'), this.workbench.currentName);
 			commandsBar.append(this.workbench.folderBot, this.workbench.workingFolder, this.workbench.workspace);
 		}

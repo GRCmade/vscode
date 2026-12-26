@@ -22,6 +22,21 @@ export interface Group extends History { kind: EntryKind; historyKey?: string }
 interface Catalogue { groups: History[]; blocked: { uri: string; entryId?: string }[] }
 interface Target { uri: string; projectId?: string; entryId?: string }
 
+function includesTarget(targets: Target[], uri: string, entryId?: string, projectId?: string): boolean {
+	return targets.some(target => target.uri === uri && (!target.entryId || target.entryId === entryId)
+		&& (!projectId || !target.projectId || target.projectId === projectId));
+}
+
+/** A shared history can span a joined copy and a copy opened only for preview. */
+function filterGroups(groups: Group[], targets: Target[]): Group[] {
+	return groups.flatMap(group => {
+		const uris = group.uris.filter(uri => includesTarget(targets, uri, group.entryId, group.projectId));
+		if (!uris.length) { return []; }
+		return uris.length === group.uris.length ? [group] : [{ ...group, uris,
+			sessions: group.sessions.filter(chat => !chat.executingUri || uris.includes(chat.executingUri)) }];
+	});
+}
+
 export function workbenchEntries(project: LaunchpadProject): WorkbenchEntry[] {
 	if (project.remote || project.previewOnly || project.missing) { return []; }
 	const supports = (kind: string | undefined): kind is WorkbenchKind => kind === 'bot' ||
@@ -49,6 +64,7 @@ export class WorkbenchCatalogue {
 	private signature = '';
 	private reading?: { next?: (changed: boolean) => void };
 	private targets: Target[] = [];
+	private members: Target[] = [];
 	private targetKey = '';
 	groups: Group[] = [];
 	blocked: Catalogue['blocked'] = [];
@@ -99,7 +115,20 @@ export class WorkbenchCatalogue {
 		this.storage.store(project.builtin ? this.storageKey + '.excludedBuiltins' : this.storageKey, [...keys], StorageScope.PROFILE, StorageTarget.MACHINE);
 	}
 
-	update(targets: Target[]): void {
+	/** Only members participate in the sidebar, search, startup, and speculative opens. */
+	get joinedGroups(): Group[] {
+		return this.members.length === this.targets.length ? this.groups : filterGroups(this.groups, this.members);
+	}
+
+	get joinedBlocked(): Catalogue['blocked'] {
+		return this.blocked.filter(item => includesTarget(this.members, item.uri, item.entryId));
+	}
+
+	get hasMembers(): boolean { return this.members.length > 0; }
+
+	update(entries: (Target & { joined: boolean })[]): void {
+		const targets = entries.map(({ uri, projectId, entryId }) => ({ uri, projectId, entryId }));
+		this.members = entries.filter(entry => entry.joined);
 		const key = JSON.stringify(targets);
 		if (key === this.targetKey) { return; }
 		this.targetKey = key;
@@ -109,13 +138,8 @@ export class WorkbenchCatalogue {
 		this.loaded = false;
 		this.signature = '';
 		// Drop removed copies immediately, even when the remaining provider is offline.
-		const retained = (uri: string, entryId?: string, projectId?: string) => targets.some(target =>
-			target.uri === uri && (!target.entryId || target.entryId === entryId) && (!projectId || !target.projectId || target.projectId === projectId));
-		this.groups = this.groups.flatMap(group => {
-			const uris = group.uris.filter(uri => retained(uri, group.entryId, group.projectId));
-			return uris.length ? [{ ...group, uris, sessions: group.sessions.filter(chat => !chat.executingUri || uris.includes(chat.executingUri)) }] : [];
-		});
-		this.blocked = this.blocked.filter(item => retained(item.uri, item.entryId));
+		this.groups = filterGroups(this.groups, targets);
+		this.blocked = this.blocked.filter(item => includesTarget(targets, item.uri, item.entryId));
 		if (this.kind === 'folder' || !targets.length) {
 			this.groups = targets.map(({ uri }) => ({ kind: this.kind, key: JSON.stringify([this.kind, uri]), uris: [uri], projectId: '', entryId: '', sessions: [] }));
 			this.loaded = true;

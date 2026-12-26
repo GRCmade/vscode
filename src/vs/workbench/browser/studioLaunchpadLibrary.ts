@@ -791,6 +791,7 @@ export class LaunchpadLibrary extends Disposable {
 			if (p.managed && showType) { caption.append(element('small', 'lp-purpose lp-ellipsis', t('Instance', '分身'))); }
 			if (!p.managed && version) { caption.append(element('small', 'lp-card-version lp-ellipsis', version)); }
 		} else {
+			if (layout === 'entry' && parent) { row.append(projectMark(parent)); }
 			row.append(projectMark(p));
 			if (layout === 'entry') {
 				if (location) { caption.append(element('small', 'lp-variant-location lp-ellipsis', location)); }
@@ -805,7 +806,7 @@ export class LaunchpadLibrary extends Disposable {
 			}
 		}
 		row.append(caption);
-		const fullName = !child && parent ? prefix + shortName : p.name;
+		const fullName = !child && layout !== 'entry' && parent ? prefix + shortName : p.name;
 		const description = [fullName, copy, version, variant?.location].filter(Boolean).join(' · ');
 		row.setAttribute('aria-label', variant || child && !p.managed ? description : fullName);
 		row.title = [description, p.path].filter(Boolean).join('\n');

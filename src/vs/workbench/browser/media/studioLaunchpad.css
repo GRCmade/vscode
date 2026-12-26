@@ -64,8 +64,8 @@
 .lp-location button { min-width: 0; height: 28px; border-radius: 6px; color: var(--lp-strong); font-weight: 550; }
 .lp-location button > span:not(.codicon) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lp-location .lp-current-page > .codicon,.lp-location > .codicon:has(+ .lp-current-project[hidden]),
-.studio-launchpad:not([data-page=workbench]) :is(.lp-current-project,.lp-location > .codicon,.lp-chat-workspace,.lp-chat-working-folder,.lp-open-folder-bot) { display: none; }
-.lp-location .lp-back-home { flex: none; width: 28px; }
+.studio-launchpad:not([data-page=workbench]) :is(.lp-current-project,.lp-entry-return,.lp-location > .codicon,.lp-chat-workspace,.lp-chat-working-folder,.lp-open-folder-bot) { display: none; }
+.lp-location :is(.lp-back-home,.lp-entry-return) { flex: none; width: 28px; }
 .lp-index-host:empty { display: none; }
 .lp-detail-path { display: flex; align-items: center; min-width: 0; gap: 3px; }
 .lp-detail-path > .codicon { flex: none; font-size: 12px; opacity: .75; }
@@ -235,7 +235,7 @@
 .studio-launchpad :is(.lp-index-row,.lp-variants-toggle) { justify-content: start; width: 100%; min-width: 0; height: 29px; padding: 0 var(--lp-row-inset); gap: 7px; }
 .studio-launchpad .lp-library .lp-index-list > .lp-index-line > .lp-index-row { padding-inline-start: 22px; }
 .lp-index .lp-remote-preview { display: flex; align-items: center; cursor: progress; }
-.lp-index-row img,.lp-variants-toggle img { width: 18px; height: 18px; border-radius: 3px; }
+.lp-index-row img,.lp-variants-toggle img,.lp-chat-blocked > img { width: 18px; height: 18px; border-radius: 3px; }
 .studio-launchpad :is(.lp-index-row,.lp-variants-toggle)[aria-current=page] { color: var(--lp-strong); background: var(--vscode-list-inactiveSelectionBackground,var(--lp-hover)); }
 .lp-index-branch { display: flex; flex-direction: column; gap: 2px; }
 .lp-index-header { display: grid; grid-template-columns: 20px minmax(0,1fr); align-items: center; }
@@ -264,7 +264,7 @@
 .lp-index .lp-card-version { font-size: 11px; }
 .studio-launchpad .lp-index-row:has(.lp-instance-context) { height: 43px; }
 .lp-index .lp-instance-context { display: grid; gap: 0; }
-:is(.lp-index-row,.lp-variants-toggle) > :is(img,.codicon) { flex: none; }
+:is(.lp-index-row,.lp-variants-toggle,.lp-chat-blocked) > :is(img,.codicon) { flex: none; }
 @media (max-width: 1000px) {
 	.lp-rail { padding-inline: 6px; }
 	.lp-index-children { margin-inline-start: 10px; }

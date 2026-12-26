@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { LaunchpadSearch } from './studioLaunchpadSearch.js';
 import type { InboxAction, LaunchpadChatTarget, StudioLaunchpadChat } from './studioLaunchpadChat.js';
 import { loadingStatus, setActionLoading, StudioLoading } from './studioLoading.js';
 import { Orientation, Sash } from '../../base/browser/ui/sash/sash.js';
@@ -116,7 +117,7 @@ export class LaunchpadProfile extends Disposable {
 	private readonly rowByKey = new Map<string, HTMLButtonElement>();
 	private readonly empty = element('div', 'lp-profile-empty');
 	private readonly recentTools = element('div', 'lp-recent-tools');
-	private readonly recentFilter = element('input', 'lp-query');
+	private readonly inboxSearch: LaunchpadSearch;
 	private readonly addMenu = element('div', 'lp-inbox-menu');
 	private readonly search = element('label', 'lp-search-field');
 	private readonly filter = element('input', 'lp-query');
@@ -126,9 +127,6 @@ export class LaunchpadProfile extends Disposable {
 	private readonly debounce = this._register(new RunOnceScheduler(() => void this.load(), 220));
 	private restorePending = false;
 	private readonly restoreChat = this._register(new RunOnceScheduler(() => this.restoreLastChat(), 0));
-	private readonly filterChats = this._register(new RunOnceScheduler(() => {
-		if (this.active && this.section === 'activity') { this.renderRows(); this.list.scrollTop = 0; }
-	}, 120));
 	// The default snapshot serves all sections. Keep at most one additional friend search, in memory only.
 	private readonly cache = new Map<string, { snapshot: SocialSnapshot; generation: number; directory: boolean }>();
 	private generation = 0;
@@ -152,17 +150,37 @@ export class LaunchpadProfile extends Disposable {
 		this.status.setAttribute('role', 'status'); this.filter.type = 'search'; this.filter.maxLength = 100;
 		this.filter.placeholder = t('Search friends and groups', '搜索好友和群聊'); this.filter.setAttribute('aria-label', this.filter.placeholder);
 		this.search.append(icon('search'), this.filter);
-		const recentSearch = element('label', 'lp-search-field');
-		this.recentFilter.type = 'search'; this.recentFilter.maxLength = 100;
-		this.recentFilter.placeholder = t('Search', '搜索');
-		this.recentFilter.setAttribute('aria-label', t('Search recent chats', '搜索最近会话'));
-		recentSearch.append(icon('search'), this.recentFilter);
-		this.recentTools.hidden = true; this.recentTools.append(recentSearch, this.addButton());
-		this.recentFilter.addEventListener('input', e => { if (!(e as InputEvent).isComposing) { this.filterChats.schedule(); } });
-		this.recentFilter.addEventListener('compositionend', () => this.filterChats.schedule());
-		this.recentFilter.addEventListener('keydown', e => {
-			if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); this.clearRecentSearch(); this.renderRows(); }
-		});
+		this.inboxSearch = this._register(new LaunchpadSearch(t, actions.chat, {
+			avatar: (hit, kind) => {
+				if (kind === 'favorites') { return avatar('', undefined, 'star-full'); }
+				const recent = this.inbox?.items.find(row => row.id === hit.id || row.id === 'group_' + hit.id || row.peerId === hit.id);
+				return avatar(hit.name, hit.avatarUrl ?? recent?.avatarUrl, hit.group ? groupGlyph : undefined);
+			},
+			time: time => this.entryTime(time),
+			choose: (kind, keyword, hit, info) => {
+				if (kind === 'history') {
+					this.openAction('search-history', t('Search chat history', '搜索聊天记录'), this.inboxSearch.input,
+						{ conversation: hit?.id, history: { keyword } });
+					return;
+				}
+				if (!hit) { return; }
+				if (kind === 'favorites') {
+					this.previewFavorite({ ...hit, title: hit.name }, 'search:favorite:' + hit.id);
+					return;
+				}
+				const conversation = kind === 'groups' ? 'group_' + hit.id : this.inbox?.items.find(row => row.peerId === hit.id)?.id;
+				const open = () => void this.openChat(conversation ? { conversation, title: hit.name } : { user: hit.id, title: hit.name });
+				if (!info) { open(); return; }
+				this.showContact('search:' + kind + ':' + hit.id, kind === 'groups'
+					? { ...hit, conversation: 'group_' + hit.id, members: hit.count } : hit, open);
+			},
+		}));
+		this.recentTools.hidden = true;
+		this.recentTools.append(this.inboxSearch.field, this.addButton());
+		this._register(actions.chat.onDidSearchHistory(conversation => {
+			if (this.selected?.kind !== 'chat') { return; }
+			this.openAction('search-history', t('Search chat history', '搜索聊天记录'), this.detail, { conversation, history: { scoped: true } });
+		}));
 		this.readAll = button(t('Mark all as read', '全部已读'), 'check-all', () => void this.markAllRead(), 'lp-outline');
 		this.readAll.hidden = true;
 		this.peopleTools.hidden = true;
@@ -199,7 +217,7 @@ export class LaunchpadProfile extends Disposable {
 		this.info.tabIndex = -1;
 		this.detail.append(this.placeholder, this.info, actions.chat.element);
 		this.content.append(this.list, this.detail);
-		this.element.append(this.rail, this.content, this.loading.element, this.addMenu);
+		this.element.append(this.rail, this.content, this.loading.element, this.addMenu, this.inboxSearch.popup);
 		this.setupAddMenu();
 		this.setupListResize();
 		this._register(actions.chat.onDidOpen(target => {
@@ -284,7 +302,7 @@ export class LaunchpadProfile extends Disposable {
 		menu.popover = 'auto';
 		menu.setAttribute('role', 'menu');
 		menu.ariaLabel = this.t('Add', '添加');
-		const trigger = () => (this.section === 'people' ? this.peopleTools : this.recentTools).querySelector('button')!;
+		const trigger = () => (this.section === 'people' ? this.peopleTools : this.recentTools).lastElementChild as HTMLButtonElement;
 		const item = (action: InboxAction, label: string, glyph: string) => {
 			const choice = button(label, glyph, () => {
 				menu.hidePopover();
@@ -315,7 +333,7 @@ export class LaunchpadProfile extends Disposable {
 		};
 	}
 
-	private openAction(action: InboxAction, title: string, origin: HTMLButtonElement): void {
+	private openAction(action: InboxAction, title: string, origin: HTMLElement, target?: LaunchpadChatTarget): void {
 		if (!this.active || !this.account?.signedIn) { return; }
 		const panel = this.actions.chat.createDialog(action);
 		const body = element('div', 'lp-inbox-panel ' + action);
@@ -336,12 +354,7 @@ export class LaunchpadProfile extends Disposable {
 				error.textContent = this.t('Could not open the chat. Try again.', '会话打开失败，请重试。');
 			}
 		});
-		void panel.open({ title });
-	}
-
-	private clearRecentSearch(): void {
-		this.filterChats.cancel();
-		this.recentFilter.value = '';
+		void panel.open({ ...target, title });
 	}
 
 	get detailLabel(): string | undefined { return this.selected?.label; }
@@ -418,7 +431,7 @@ export class LaunchpadProfile extends Disposable {
 		this.restorePending = section === 'activity' && this.platform;
 		if (this.restorePending) { this.restoreChat.schedule(); }
 		if (this.section === section || (!this.platform && section !== 'notifications')) { return; }
-		if (this.section === 'activity') { this.clearRecentSearch(); }
+		if (this.section === 'activity') { this.inboxSearch.clear(); }
 		this.debounce.cancel(); this.section = section; this.failure = undefined;
 		if (section === 'activity' || this.pending?.query !== this.query || this.pending.directory !== (section === 'people')) { this.pending = undefined; }
 		this.updateTransition();
@@ -439,7 +452,7 @@ export class LaunchpadProfile extends Disposable {
 		this.active = active; this.platform = platform; this.account = account; this.inbox = inbox; this.nativeNotices = notices; this.notificationUnread = notificationUnread;
 		this.startupPending = pending;
 		this.dismissedSocialNoticeIds = dismissedSocialNoticeIds;
-		if (changed || !active) { this.addMenu.hidePopover?.(); this.closeDetail(); this.clearRecentSearch(); }
+		if (changed || !active) { this.addMenu.hidePopover?.(); this.closeDetail(); this.inboxSearch.clear(); }
 		if (changed || enter || !active) { this.restorePending = active && this.section === 'activity'; }
 		if (changed) {
 			this.actions.chat.reset();
@@ -618,27 +631,30 @@ export class LaunchpadProfile extends Disposable {
 		return items;
 	}
 
+	private previewFavorite({ title, detail, conversation, time }: StudioFavorite, key: string): void {
+		const t = this.t;
+		const content = element('div', 'lp-favorite-preview');
+		const source = this.inbox?.items.find(chat => chat.id === conversation)?.name;
+		const heading = element('header');
+		heading.append(icon('star-full'), element('h2', '', t('Favorite preview', '收藏预览')));
+		content.append(heading);
+		const saved = this.entryTime(time);
+		if (saved) { saved.textContent = saved.title; }
+		const byline = element('div', 'lp-favorite-meta');
+		if (source) { byline.append(element('span', '', source)); }
+		if (saved) { byline.append(saved); }
+		if (byline.childElementCount) { content.append(byline); }
+		if (detail && detail !== title) { content.append(element('strong', '', title)); }
+		content.append(element('p', '', detail || title));
+		this.showInfo({ key, kind: 'favorite', label: t('Favorite preview', '收藏预览') }, content);
+	}
+
 	private favoriteEntry(favorite: StudioFavorite): HTMLLIElement {
-		const { id, title, detail, conversation, time } = favorite, t = this.t;
+		const { id, title, detail, time } = favorite, t = this.t;
 		const meta = element('span', 'lp-profile-time'), date = this.entryTime(time);
 		if (date) { meta.append(date); }
 		const key = 'favorite:' + id;
-		const preview = () => {
-			const content = element('div', 'lp-favorite-preview');
-			const source = this.inbox?.items.find(chat => chat.id === conversation)?.name;
-			const heading = element('header');
-			heading.append(icon('star-full'), element('h2', '', t('Favorite preview', '收藏预览')));
-			content.append(heading);
-			const saved = this.entryTime(time);
-			if (saved) { saved.textContent = saved.title; }
-			const byline = element('div', 'lp-favorite-meta');
-			if (source) { byline.append(element('span', '', source)); }
-			if (saved) { byline.append(saved); }
-			if (byline.childElementCount) { content.append(byline); }
-			if (detail && detail !== title) { content.append(element('strong', '', title)); }
-			content.append(element('p', '', detail || title));
-			this.showInfo({ key, kind: 'favorite', label: t('Favorite preview', '收藏预览') }, content);
-		};
+		const preview = () => this.previewFavorite(favorite, key);
 		return this.entry(key, avatar('', undefined, 'star-full'), title, detail && detail !== title ? detail : '', preview, () => [
 			this.menuAction('details', t('Preview', '预览'), preview),
 			new Separator(), this.menuAction('unfavorite', t('Remove from favorites', '取消收藏'), () => this.mutate({ action: 'unfavorite', id }), !this.changing.has(id)),
@@ -780,7 +796,6 @@ export class LaunchpadProfile extends Disposable {
 
 	private renderRows(): void {
 		const t = this.t, needsSocial = this.section !== 'activity' && this.platform && !!this.account?.signedIn;
-		const recentQuery = this.section === 'activity' ? this.recentFilter.value.trim().toLocaleLowerCase() : '';
 		const query = this.query, snapshot = this.cache.get(query)?.snapshot, dismissed = this.dismissedSocialNoticeIds;
 		const data = this.section === 'notifications' && snapshot && dismissed?.size
 			? { ...snapshot, notices: snapshot.notices.filter(n => n.read !== true || n.inviteId || n.legacyInvite || !dismissed.has(n.id)) }
@@ -826,7 +841,6 @@ export class LaunchpadProfile extends Disposable {
 		this.rowByKey.clear();
 		if (this.section === 'activity') {
 			for (const c of this.inbox?.items ?? []) {
-				if (recentQuery && !c.name.toLocaleLowerCase().includes(recentQuery) && !c.preview.toLocaleLowerCase().includes(recentQuery)) { continue; }
 				items.push(this.entries(c, c.preview, 'chat:' + c.id, () => void this.openChat({ conversation: c.id, title: c.name }), c, undefined, c.group));
 			}
 		} else if (this.section === 'people') {
@@ -864,7 +878,7 @@ export class LaunchpadProfile extends Disposable {
 		this.picker.moveOrigin(origin => this.rows.contains(origin) ? findEntry(origin.dataset.key) : undefined);
 		this.rows.replaceChildren(...items);
 		if (this.previousContact && !findEntry(this.previousContact.key)) { this.previousContact = undefined; this.navigate(); }
-		if (this.selected && this.selected.kind !== 'chat' && !findEntry(this.selected.key)) { this.closeDetail(); }
+		if (this.selected && this.selected.kind !== 'chat' && !this.selected.key.startsWith('search:') && !findEntry(this.selected.key)) { this.closeDetail(); }
 		if (focused) { (findEntry(focused.dataset.key) ?? this.tabs.get(this.section))?.focus({ preventScroll: true }); }
 		this.count.textContent = String(items.length); this.count.hidden = !items.length;
 		const accountUnavailable = this.platform && this.section !== 'notifications' &&
@@ -872,11 +886,10 @@ export class LaunchpadProfile extends Disposable {
 		this.empty.hidden = items.length > 0 || connecting || (this.section === 'activity' && this.inbox?.connection === 'offline') || accountUnavailable || (needsSocial && (!data || !!failure || !!directoryUnavailable));
 		if (!this.empty.hidden) {
 			const guest = this.platform && !this.account?.signedIn;
-			const noRecentMatches = recentQuery && !!this.inbox?.items.length;
 			const label = this.section === 'people' ? guest ? t('Sign in to see your friends and groups.', '登录后可查看好友和群聊。') : query ? t('No matching friends or groups.', '没有匹配的好友或群聊。') : t('No friends or groups yet.', '暂无好友或群聊。')
 				: this.section === 'favorites' ? guest ? t('Sign in to see your favorites.', '登录后可查看收藏。') : t('No favorites yet.', '暂无收藏。')
-					: this.section === 'activity' ? guest ? t('Sign in to see your recent chats.', '登录后可查看最近会话。') : noRecentMatches ? t('No matching chats.', '没有匹配的会话。') : this.inbox?.message || t('No recent chats.', '暂无最近会话。') : t('No notifications.', '暂无通知。');
-			this.empty.replaceChildren(icon(this.section === 'people' ? query ? 'search' : 'organization' : this.section === 'favorites' ? 'star-empty' : this.section === 'activity' ? noRecentMatches ? 'search' : 'comment-discussion' : 'bell'), element('p', '', label));
+					: this.section === 'activity' ? guest ? t('Sign in to see your recent chats.', '登录后可查看最近会话。') : this.inbox?.message || t('No recent chats.', '暂无最近会话。') : t('No notifications.', '暂无通知。');
+			this.empty.replaceChildren(icon(this.section === 'people' ? query ? 'search' : 'organization' : this.section === 'favorites' ? 'star-empty' : this.section === 'activity' ? 'comment-discussion' : 'bell'), element('p', '', label));
 		}
 	}
 

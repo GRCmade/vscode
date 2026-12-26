@@ -13,8 +13,14 @@ import { setOverlayLoading, StudioLoading } from './studioLoading.js';
 import { button, element, type StudioLabel } from './studioUiElements.js';
 
 export interface LaunchpadAppView { id: string; title: string; html: string; titlebarOverlay?: boolean }
-export interface LaunchpadChatTarget { conversation?: string; user?: string; title?: string }
-export type InboxAction = 'add-contact' | 'create-group';
+export interface LaunchpadChatTarget { conversation?: string; user?: string; title?: string; history?: { keyword?: string; scoped?: boolean } }
+export type InboxAction = 'add-contact' | 'create-group' | 'search-history';
+export type InboxSearchSection = 'users' | 'groups' | 'history' | 'favorites';
+export interface InboxSearchHit {
+	id: string; name: string; avatarUrl?: string; detail?: string; group?: boolean;
+	count?: number; time?: number; conversation?: string; badge?: string;
+}
+export interface InboxSearchPage { items: InboxSearchHit[]; more: boolean; next: number }
 const maxIdleChats = 3;
 // Conversation ids are nonempty. Older components still use separate frames.
 const sharedChat = '';
@@ -34,6 +40,8 @@ export class StudioLaunchpadChat extends Disposable {
 	readonly element = element('div', 'lp-inline-chat');
 	private readonly navigation = this._register(new Emitter<LaunchpadChatTarget | undefined>());
 	readonly onDidNavigate = this.navigation.event;
+	private readonly searchHistory = this._register(new Emitter<string>());
+	readonly onDidSearchHistory = this.searchHistory.event;
 	private readonly opened = this._register(new Emitter<{ conversation: string; user?: string }>());
 	readonly onDidOpen = this.opened.event;
 	private readonly status = element('div', 'lp-inline-chat-status');
@@ -57,6 +65,10 @@ export class StudioLaunchpadChat extends Disposable {
 	}
 
 	get opening(): boolean { return !!this.request && !this.active || !!this.dialog?.opening; }
+
+	search(kind: InboxSearchSection, keyword: string, skip: number): Promise<InboxSearchPage | undefined> {
+		return this.commands.executeCommand<InboxSearchPage | undefined>('studio.searchLaunchpadInbox', { kind, keyword, skip });
+	}
 
 	/** Share the authenticated host, but keep the chat document and draft mounted underneath. */
 	createDialog(action: InboxAction): StudioLaunchpadChat {
@@ -114,7 +126,7 @@ export class StudioLaunchpadChat extends Disposable {
 		this.deadline.schedule();
 		// Recheck membership and session validity in the extension even for a cached conversation.
 		const result = await this.commands.executeCommand<true | string>('studio.openLaunchpadInbox', request.id,
-			target.conversation, target.user, this.action, target.title, verifyTarget).catch(() => undefined);
+			target.conversation, target.user, this.action, target.title, verifyTarget, target.history, true).catch(() => undefined);
 		if (request !== this.request) { return false; }
 		if (result !== true || !this.active) {
 			this.fail(typeof result === 'string' ? result : undefined);
@@ -192,6 +204,9 @@ export class StudioLaunchpadChat extends Disposable {
 						}
 					}
 					if (!current()) { return; }
+					if (message?.type === 'studio-launchpad-search-history' && !this.action && typeof message.conversation === 'string') {
+						this.searchHistory.fire(message.conversation);
+					}
 					if (message?.type === 'studio-launchpad-inbox-changed' && !this.action) {
 						void this.commands.executeCommand('studio.refreshLaunchpadInbox');
 					}

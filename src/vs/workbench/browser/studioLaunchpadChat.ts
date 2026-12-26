@@ -14,6 +14,7 @@ import { button, element, type StudioLabel } from './studioUiElements.js';
 
 export interface LaunchpadAppView { id: string; title: string; html: string; titlebarOverlay?: boolean }
 export interface LaunchpadChatTarget { conversation?: string; user?: string; title?: string }
+export type InboxAction = 'add-contact' | 'create-group';
 const maxIdleChats = 3;
 // Conversation ids are nonempty. Older components still use separate frames.
 const sharedChat = '';
@@ -38,6 +39,7 @@ export class StudioLaunchpadChat extends Disposable {
 	private readonly status = element('div', 'lp-inline-chat-status');
 	private readonly frames = this._register(new DisposableMap<string, ChatFrame>());
 	private active?: ChatFrame;
+	private dialog?: StudioLaunchpadChat;
 	private previewKey?: string;
 	private request?: { id: string; target: LaunchpadChatTarget; verifyTarget: boolean; mounting?: DisposableStore; switching?: DeferredPromise<boolean> };
 	private readonly deadline = this._register(new RunOnceScheduler(() => this.fail(), 30_000));
@@ -46,6 +48,7 @@ export class StudioLaunchpadChat extends Disposable {
 		private readonly t: StudioLabel,
 		private readonly commands: ICommandService,
 		private readonly createWebview: CreateChatWebview,
+		private readonly action?: InboxAction,
 	) {
 		super();
 		this.element.hidden = true;
@@ -53,7 +56,14 @@ export class StudioLaunchpadChat extends Disposable {
 		this.element.append(this.status);
 	}
 
-	get opening(): boolean { return !!this.request && !this.active; }
+	get opening(): boolean { return !!this.request && !this.active || !!this.dialog?.opening; }
+
+	/** Share the authenticated host, but keep the chat document and draft mounted underneath. */
+	createDialog(action: InboxAction): StudioLaunchpadChat {
+		const dialog = this.dialog = new StudioLaunchpadChat(this.t, this.commands, this.createWebview, action);
+		dialog._register(toDisposable(() => { if (this.dialog === dialog) { this.dialog = undefined; } }));
+		return dialog;
+	}
 
 	hide(): void {
 		this.deadline.cancel();
@@ -78,6 +88,7 @@ export class StudioLaunchpadChat extends Disposable {
 	}
 
 	reset(): void {
+		this.dialog?.navigation.fire(undefined);
 		this.hide();
 		this.previewKey = undefined;
 		this.frames.clearAndDisposeAll();
@@ -103,7 +114,7 @@ export class StudioLaunchpadChat extends Disposable {
 		this.deadline.schedule();
 		// Recheck membership and session validity in the extension even for a cached conversation.
 		const result = await this.commands.executeCommand<true | string>('studio.openLaunchpadInbox', request.id,
-			target.conversation, target.user, undefined, target.title, verifyTarget).catch(() => undefined);
+			target.conversation, target.user, this.action, target.title, verifyTarget).catch(() => undefined);
 		if (request !== this.request) { return false; }
 		if (result !== true || !this.active) {
 			this.fail(typeof result === 'string' ? result : undefined);
@@ -127,6 +138,9 @@ export class StudioLaunchpadChat extends Disposable {
 	}
 
 	async show(key: string, requestId: string, view: LaunchpadAppView): Promise<boolean> {
+		if (this.dialog?.request?.id === requestId && view?.id === this.dialog.action) {
+			return this.dialog.show(key, requestId, view);
+		}
 		const request = this.request;
 		if (!request || request.id !== requestId || request.mounting || request.switching || this.active || !view?.id || this._store.isDisposed) { return false; }
 		if (this.previewKey !== key) {
@@ -206,10 +220,12 @@ export class StudioLaunchpadChat extends Disposable {
 		setOverlayLoading(frame.surface, false);
 		this.opened.fire({ conversation: view.id, user: request.target.user });
 		if (focus) { frame.webview.focus(); }
+		if (this.action) { void frame.webview.postMessage({ type: 'studio-launchpad-focus-search', requestId }); }
 		return true;
 	}
 
 	override dispose(): void {
+		this.dialog?.dispose();
 		this.hide();
 		super.dispose();
 	}

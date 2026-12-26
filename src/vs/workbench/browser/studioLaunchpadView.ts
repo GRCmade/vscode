@@ -23,7 +23,7 @@ import { workbenchEntries } from './studioLaunchpadWorkbenchCatalogue.js';
 import type { BotChatActions } from './studioLaunchpadBotChatFrame.js';
 import { button, element, icon, LaunchpadLabel, LaunchpadOption, LaunchpadPicker, LaunchpadSearch } from './studioLaunchpadPicker.js';
 import type { LaunchpadChatTarget } from './studioLaunchpadChat.js';
-import { avatar, InboxAction, LaunchpadAccount, LaunchpadInbox, LaunchpadProfile, ProfileActions, StudioNotice } from './studioLaunchpadProfile.js';
+import { avatar, LaunchpadAccount, LaunchpadInbox, LaunchpadProfile, ProfileActions, StudioNotice } from './studioLaunchpadProfile.js';
 import { LaunchpadStore, StoreActions } from './studioLaunchpadStore.js';
 import { StudioLaunchpadStoreFrame } from './studioLaunchpadStoreFrame.js';
 import { StudioLaunchpadUpdate, type LaunchpadVersion } from './studioLaunchpadUpdate.js';
@@ -577,7 +577,6 @@ export class StudioLaunchpadView extends Disposable {
 		}
 		this.store.update(visible && !online);
 	}
-	setInboxActionBusy(action: InboxAction, busy: boolean): void { this.profile?.setInboxActionBusy(action, busy); }
 	focusSettings(): void { (this.collapsed ? this.toggle : this.settingsButton).focus({ preventScroll: true }); }
 	closePicker(): void { this.search.close(); this.picker.close(); }
 	closeBotModal(): void { this.library.closeBotModal(); }

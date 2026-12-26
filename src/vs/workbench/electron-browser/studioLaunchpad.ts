@@ -48,7 +48,6 @@ import { INativeWorkbenchEnvironmentService } from '../services/environment/elec
 import { projectUsageBridge } from '../browser/studioProjectUsage.js';
 import { projectHistoryFields, projectRuntimeDependencyReader } from '../browser/studioProjectDetails.js';
 import { IWebviewService } from '../contrib/webview/browser/webview.js';
-import { IAuxiliaryWindowService } from '../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import type { StudioNotificationInbox } from '../browser/studioNotificationInbox.js';
 import { IWebviewViewService } from '../contrib/webviewView/browser/webviewViewService.js';
 import { IWorkbenchLayoutService, Parts } from '../services/layout/browser/layoutService.js';
@@ -58,8 +57,8 @@ import { type LibraryPreviewScope, type LibrarySnapshot, StudioLibrarySnapshot, 
 import { StudioLaunchpadUnreadPreview } from './studioLaunchpadUnreadPreview.js';
 import { LaunchpadInbox, LaunchpadProject, LaunchpadState, type LaunchpadToolbar, StudioLaunchpadView } from '../browser/studioLaunchpadView.js';
 import { LaunchpadAppView, StudioLaunchpadChat } from '../browser/studioLaunchpadChat.js';
-import { LaunchpadApp, StudioChatWindow } from './studioChatWindow.js';
-import { InboxAction, launchpadAccount, LaunchpadDirectory, LaunchpadMenuAccount, SocialResult, StudioNotice, studioNoticeTitle } from '../browser/studioLaunchpadProfile.js';
+import { LaunchpadApp, StudioChatWebviews } from './studioChatWindow.js';
+import { launchpadAccount, LaunchpadDirectory, LaunchpadMenuAccount, SocialResult, StudioNotice, studioNoticeTitle } from '../browser/studioLaunchpadProfile.js';
 import { CatalogPage } from '../browser/studioLaunchpadStore.js';
 import { StudioLaunchpadStoreFrame } from '../browser/studioLaunchpadStoreFrame.js';
 import { LaunchpadProjectMetadata, projectCoverReader, setLibraryPinned } from '../browser/studioLaunchpadCards.js';
@@ -81,9 +80,8 @@ const workstationExtensionId = 'studio.studio-workstation';
 
 export class StudioLaunchpad extends Disposable {
 	private readonly view: StudioLaunchpadView;
-	private readonly chat: StudioChatWindow;
+	private readonly chat: StudioChatWebviews;
 	private readonly settings: StudioLaunchpadSettings;
-	private readonly appRequests = new Map<InboxAction, string>();
 	private windows: ProjectWindow[] = [];
 	private recent: LaunchpadProject[] = [];
 	private startVisibilitySettled = false;
@@ -149,7 +147,6 @@ export class StudioLaunchpad extends Disposable {
 		@IFileService private readonly files: IFileService,
 		@IExtensionStorageService extensionStorage: IExtensionStorageService,
 		@IWebviewViewService webviewViews: IWebviewViewService,
-		@IAuxiliaryWindowService auxiliaryWindows: IAuxiliaryWindowService,
 		@IContextMenuService contextMenu: IContextMenuService,
 		@IHoverService hoverService: IHoverService,
 		@IClipboardService clipboard: IClipboardService,
@@ -164,9 +161,8 @@ export class StudioLaunchpad extends Disposable {
 		this.cache = new StudioLibrarySnapshot(storage);
 		this.unreadPreview = new StudioLaunchpadUnreadPreview(storage);
 		this._register(storage.onWillSaveState(() => { this.rememberLibrary(); this.toolbarState(); }));
-		this.chat = this._register(new StudioChatWindow(auxiliaryWindows, webviews, opener, native, contextMenu,
-			(conversation, user) => this.view.openChat({ conversation, user }),
-			(key, link, isCurrent) => this.openProjectLink(key, link, isCurrent)));
+		this.chat = new StudioChatWebviews(webviews, opener, native, contextMenu,
+			(key, link, isCurrent) => this.openProjectLink(key, link, isCurrent));
 		const inlineChat = this._register(new StudioLaunchpadChat((en, cn) => this.language.startsWith('zh') ? cn : en, commands,
 			(key, view, surface, life, current) => this.chat.createWebview(key, view, surface, life, current)));
 		// Read the extension's profile memento synchronously; native history still owns membership and ordering.
@@ -280,8 +276,6 @@ export class StudioLaunchpad extends Disposable {
 						buttons: zh ? ['移除好友', '取消'] : ['Remove friend', 'Cancel'], cancelId: 1, defaultId: 1, noLink: true });
 					return response === 0;
 				},
-				addContact: () => run(this.openInboxAction('add-contact')),
-				createGroup: () => run(this.openInboxAction('create-group')),
 				readNotice: id => run(this.notices.read(id)),
 				readAllNotices: () => this.markAllNoticesRead(),
 			},
@@ -350,9 +344,6 @@ export class StudioLaunchpad extends Disposable {
 		this._register(CommandsRegistry.registerCommand('studio.internalPrepareLaunchpadApp', (_accessor, key: string, app: LaunchpadApp) => this.chat.prepare(key, app)));
 		this._register(CommandsRegistry.registerCommand('studio.internalShowLaunchpadApp', (_accessor, key: string, requestId: string, view: LaunchpadAppView) => {
 			if (!this.chat.isPrepared(key)) { return false; }
-			if ((view?.id === 'add-contact' || view?.id === 'create-group') && this.appRequests.get(view.id) === requestId) {
-				return this.chat.show(key, view);
-			}
 			return inlineChat.show(key, requestId, view);
 		}));
 		this._register(CommandsRegistry.registerCommand('studio.internalCloseLaunchpadApp', (_accessor, key: string) => {
@@ -434,7 +425,6 @@ export class StudioLaunchpad extends Disposable {
 			const workspaceChanged = account?.workspaceOwner !== this.account?.workspaceOwner;
 			const scopeChanged = account?.scopeKey !== this.account?.scopeKey || !!account?.signedIn !== !!this.account?.signedIn;
 			if (scopeChanged) {
-				this.appRequests.clear(); this.view.setInboxActionBusy('add-contact', false); this.view.setInboxActionBusy('create-group', false);
 				++this.noticeRevision; this.socialUnread = undefined; this.socialTrayNotices = [];
 				++this.imTrayRevision; this.imTrayNotices = undefined;
 				this.trayScope = generateUuid();
@@ -508,7 +498,6 @@ export class StudioLaunchpad extends Disposable {
 		for (const part of parts) { part.inert = true; }
 		this._register(toDisposable(() => {
 			++this.windowRevision; ++this.inboxRevision; ++this.libraryCategoryRevision; ++this.imTrayRevision; ++this.noticeRevision;
-			this.appRequests.clear();
 			this.start.setVisible('launchpad', false);
 			for (const part of parts) { part.inert = false; }
 			this.view.element.remove();
@@ -614,28 +603,6 @@ export class StudioLaunchpad extends Disposable {
 	private queueNoticeRefresh(): void {
 		// Hidden renderers throttle timers; coalesce concurrent refreshes without waiting on one.
 		if (this.account?.signedIn && !this._store.isDisposed) { void this.noticeReads.queue(() => this.readNotices()); }
-	}
-
-	private async openInboxAction(action: InboxAction): Promise<void> {
-		if (this.appRequests.has(action)) { return; }
-		const id = generateUuid();
-		this.appRequests.set(action, id);
-		this.view.closePicker();
-		this.view.setInboxActionBusy(action, true);
-		const zh = this.language.startsWith('zh');
-		const title = action === 'add-contact' ? (zh ? '添加好友' : 'Add friend') : (zh ? '发起群聊' : 'Start a group chat');
-		try {
-			const result = await this.commands.executeCommand<string | true>('studio.openLaunchpadInbox', id, undefined, undefined, action, title).catch(() => undefined);
-			if (result !== true && id === this.appRequests.get(action)) {
-				await this.view.message({ type: 'warning', message: zh ? '无法打开 IM' : 'Could not open IM', detail: typeof result === 'string' ? result : undefined,
-					buttons: [zh ? '确定' : 'OK'], noLink: true });
-			}
-		} finally {
-			if (id === this.appRequests.get(action)) {
-				this.appRequests.delete(action);
-				this.view.setInboxActionBusy(action, false);
-			}
-		}
 	}
 
 	private async openFolderInWorkbench(): Promise<void> {

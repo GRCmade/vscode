@@ -3,7 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import type { LaunchpadChatTarget, StudioLaunchpadChat } from './studioLaunchpadChat.js';
+import type { InboxAction, LaunchpadChatTarget, StudioLaunchpadChat } from './studioLaunchpadChat.js';
 import { loadingStatus, setActionLoading, StudioLoading } from './studioLoading.js';
 import { Orientation, Sash } from '../../base/browser/ui/sash/sash.js';
 import { mainWindow } from '../../base/browser/window.js';
@@ -56,11 +56,9 @@ export function studioNoticeTitle(notice: StudioNotice, t: LaunchpadLabel): stri
 
 export interface SocialAction { action: 'accept-invite' | 'decline-invite' | 'remove' | 'unfavorite' | 'read'; id: string }
 export interface ConversationAction { setting: 'pin' | 'star' | 'mute' | 'read' | 'hide'; id: string; value: boolean }
-export type InboxAction = 'add-contact' | 'create-group';
 export interface ProfileActions {
 	signIn(): void; retryConnection(): void;
 	chat: StudioLaunchpadChat;
-	addContact(): void; createGroup(): void;
 	contextMenu: IContextMenuService;
 	confirmRemoveFriend(name: string): Promise<boolean>;
 	social(query: string, directory: boolean): Promise<SocialResult>; change(action: SocialAction): Promise<void>;
@@ -119,11 +117,10 @@ export class LaunchpadProfile extends Disposable {
 	private readonly empty = element('div', 'lp-profile-empty');
 	private readonly recentTools = element('div', 'lp-recent-tools');
 	private readonly recentFilter = element('input', 'lp-query');
-	private readonly createGroup: HTMLButtonElement;
+	private readonly addMenu = element('div', 'lp-inbox-menu');
 	private readonly search = element('label', 'lp-search-field');
 	private readonly filter = element('input', 'lp-query');
 	private readonly peopleTools = element('div', 'lp-social-actions');
-	private readonly addContact: HTMLButtonElement;
 	private readonly readAll: HTMLButtonElement;
 	private readonly status = element('div', 'lp-message lp-profile-status');
 	private readonly debounce = this._register(new RunOnceScheduler(() => void this.load(), 220));
@@ -160,19 +157,16 @@ export class LaunchpadProfile extends Disposable {
 		this.recentFilter.placeholder = t('Search', '搜索');
 		this.recentFilter.setAttribute('aria-label', t('Search recent chats', '搜索最近会话'));
 		recentSearch.append(icon('search'), this.recentFilter);
-		this.createGroup = button('', 'add', this.actions.createGroup);
-		this.createGroup.title = this.createGroup.ariaLabel = t('Start a group chat', '发起群聊');
-		this.recentTools.hidden = true; this.recentTools.append(recentSearch, this.createGroup);
+		this.recentTools.hidden = true; this.recentTools.append(recentSearch, this.addButton());
 		this.recentFilter.addEventListener('input', e => { if (!(e as InputEvent).isComposing) { this.filterChats.schedule(); } });
 		this.recentFilter.addEventListener('compositionend', () => this.filterChats.schedule());
 		this.recentFilter.addEventListener('keydown', e => {
 			if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); this.clearRecentSearch(); this.renderRows(); }
 		});
-		this.addContact = button(t('Add friend', '添加好友'), 'add', this.actions.addContact, 'lp-primary');
 		this.readAll = button(t('Mark all as read', '全部已读'), 'check-all', () => void this.markAllRead(), 'lp-outline');
 		this.readAll.hidden = true;
 		this.peopleTools.hidden = true;
-		this.peopleTools.append(this.search, this.addContact);
+		this.peopleTools.append(this.search, this.addButton());
 		this.filter.addEventListener('input', () => { if (this.pending?.query !== this.query) { this.pending = undefined; } this.failure = undefined; this.renderRows(); this.debounce.schedule(); });
 		this.content.id = 'lp-profile-section'; this.content.setAttribute('role', 'tabpanel'); this.content.tabIndex = 0;
 		this.nav.setAttribute('role', 'tablist'); this.nav.setAttribute('aria-label', t('Collaboration sections', '协作分区'));
@@ -205,7 +199,8 @@ export class LaunchpadProfile extends Disposable {
 		this.info.tabIndex = -1;
 		this.detail.append(this.placeholder, this.info, actions.chat.element);
 		this.content.append(this.list, this.detail);
-		this.element.append(this.rail, this.content, this.loading.element);
+		this.element.append(this.rail, this.content, this.loading.element, this.addMenu);
+		this.setupAddMenu();
 		this.setupListResize();
 		this._register(actions.chat.onDidOpen(target => {
 			const key = this.lastChatKey;
@@ -271,7 +266,78 @@ export class LaunchpadProfile extends Disposable {
 		this._register(toDisposable(() => observer.disconnect()));
 	}
 
-	setInboxActionBusy(action: InboxAction, busy: boolean): void { (action === 'add-contact' ? this.addContact : this.createGroup).disabled = busy; }
+	private addButton(): HTMLButtonElement {
+		const add = element('button', 'lp-inbox-add');
+		add.type = 'button';
+		add.title = add.ariaLabel = this.t('Add', '添加');
+		add.setAttribute('aria-haspopup', 'menu');
+		add.popoverTargetElement = this.addMenu;
+		add.append(icon('add'));
+		add.onkeydown = e => {
+			if (e.key === 'ArrowDown') { e.preventDefault(); add.click(); }
+		};
+		return add;
+	}
+
+	private setupAddMenu(): void {
+		const menu = this.addMenu;
+		menu.popover = 'auto';
+		menu.setAttribute('role', 'menu');
+		menu.ariaLabel = this.t('Add', '添加');
+		const trigger = () => (this.section === 'people' ? this.peopleTools : this.recentTools).querySelector('button')!;
+		const item = (action: InboxAction, label: string, glyph: string) => {
+			const choice = button(label, glyph, () => {
+				menu.hidePopover();
+				this.openAction(action, label, trigger());
+			});
+			choice.setAttribute('role', 'menuitem');
+			return choice;
+		};
+		const choices = [
+			item('create-group', this.t('Start a group chat', '发起群聊'), 'comment'),
+			item('add-contact', this.t('Add friend', '添加朋友'), 'person-add'),
+		];
+		menu.append(...choices);
+		menu.addEventListener('toggle', () => {
+			if (!menu.matches(':popover-open')) { return; }
+			const rect = trigger().getBoundingClientRect();
+			menu.style.left = Math.max(6, Math.min(rect.left + (rect.width - menu.offsetWidth) / 2, mainWindow.innerWidth - menu.offsetWidth - 6)) + 'px';
+			menu.style.top = Math.max(6, Math.min(rect.bottom + 4, mainWindow.innerHeight - menu.offsetHeight - 6)) + 'px';
+			choices[0].focus({ preventScroll: true });
+		});
+		menu.onkeydown = e => {
+			if (e.key === 'Escape' || e.key === 'Tab') {
+				menu.hidePopover(); trigger().focus({ preventScroll: true });
+			} else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+				choices[mainWindow.document.activeElement === choices[0] ? 1 : 0].focus();
+			} else { return; }
+			e.preventDefault(); e.stopPropagation();
+		};
+	}
+
+	private openAction(action: InboxAction, title: string, origin: HTMLButtonElement): void {
+		if (!this.active || !this.account?.signedIn) { return; }
+		const panel = this.actions.chat.createDialog(action);
+		const body = element('div', 'lp-inbox-panel ' + action);
+		const error = element('div', 'lp-inbox-error');
+		error.setAttribute('role', 'alert');
+		body.append(panel.element, error);
+		this.picker.hosted(title, origin, body, () => panel.dispose());
+		panel.onDidNavigate(async target => {
+			if (!target) { this.picker.close(); return; }
+			if (body.inert) { return; }
+			body.inert = true;
+			error.textContent = '';
+			const opened = await this.openChat(target);
+			if (!body.isConnected) { return; }
+			if (opened) { this.picker.close(); }
+			else {
+				body.inert = false;
+				error.textContent = this.t('Could not open the chat. Try again.', '会话打开失败，请重试。');
+			}
+		});
+		void panel.open({ title });
+	}
 
 	private clearRecentSearch(): void {
 		this.filterChats.cancel();
@@ -347,6 +413,7 @@ export class LaunchpadProfile extends Disposable {
 	}
 
 	select(section: Section): void {
+		this.addMenu.hidePopover?.();
 		this.closeDetail();
 		this.restorePending = section === 'activity' && this.platform;
 		if (this.restorePending) { this.restoreChat.schedule(); }
@@ -372,7 +439,7 @@ export class LaunchpadProfile extends Disposable {
 		this.active = active; this.platform = platform; this.account = account; this.inbox = inbox; this.nativeNotices = notices; this.notificationUnread = notificationUnread;
 		this.startupPending = pending;
 		this.dismissedSocialNoticeIds = dismissedSocialNoticeIds;
-		if (changed || !active) { this.closeDetail(); this.clearRecentSearch(); }
+		if (changed || !active) { this.addMenu.hidePopover?.(); this.closeDetail(); this.clearRecentSearch(); }
 		if (changed || enter || !active) { this.restorePending = active && this.section === 'activity'; }
 		if (changed) {
 			this.actions.chat.reset();

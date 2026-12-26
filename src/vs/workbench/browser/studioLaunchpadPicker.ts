@@ -147,6 +147,17 @@ export class LaunchpadPicker {
 		this.dialog.showModal();
 	}
 
+	hosted(title: string, origin: HTMLElement, content: HTMLElement, onClose: () => void): void {
+		this.show(title, origin);
+		this.dialog.classList.add('lp-inbox-dialog');
+		this.dialog.append(content);
+		this.onClose = () => {
+			this.dialog.classList.remove('lp-inbox-dialog');
+			content.remove();
+			onClose();
+		};
+	}
+
 	message(options: { message: string; detail?: string; buttons: string[]; cancelId?: number; defaultId?: number }): Promise<{ response: number }> {
 		const origin = this.dialog.ownerDocument.activeElement;
 		this.show(options.message, origin instanceof HTMLButtonElement ? origin : undefined);

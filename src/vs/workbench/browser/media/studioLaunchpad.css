@@ -482,15 +482,31 @@
 }
 .lp-profile-toolbar,.lp-profile-title,.lp-profile-status,.lp-social-actions { display: flex; align-items: center; gap: 8px; }
 .lp-profile-toolbar { min-height: 45px; padding-block: 12px; border-bottom: 1px solid var(--lp-line); justify-content: space-between; flex-wrap: wrap; gap: 10px; }
-.lp-profile-toolbar:has(.lp-recent-tools:not([hidden])) { position: sticky; top: 0; z-index: 1; background: var(--lp-side); }
-.lp-profile-toolbar:has(.lp-recent-tools:not([hidden])) .lp-profile-title { display: none; }
-.lp-recent-tools { display: flex; width: 100%; align-items: center; gap: 10px; }
-.lp-recent-tools .lp-search-field { flex: 1; border-radius: 8px; }
-.studio-launchpad .lp-recent-tools > button { flex: none; width: 26px; height: 26px; padding: 0; border: 1.5px solid currentColor; border-radius: 50%; color: var(--lp-muted); }
-.studio-launchpad .lp-recent-tools > button:hover { color: var(--lp-strong); }
-.lp-profile-toolbar .lp-search-field { width: 230px; min-width: 0; color: var(--lp-muted); }
-.lp-profile-toolbar > .lp-social-actions { flex-wrap: nowrap; min-width: 0; max-width: 100%; gap: 8px; }
-.lp-profile-toolbar > .lp-social-actions > button { flex: none; min-height: 32px; white-space: nowrap; }
+.lp-profile-toolbar:has(:is(.lp-recent-tools,.lp-social-actions):not([hidden])) { position: sticky; top: 0; z-index: 1; background: var(--lp-side); padding: 10px 3px; border-bottom: 0; }
+.lp-profile-toolbar:has(:is(.lp-recent-tools,.lp-social-actions):not([hidden])) .lp-profile-title { display: none; }
+.lp-profile-toolbar > :is(.lp-recent-tools,.lp-social-actions) { display: flex; flex-wrap: nowrap; width: 100%; min-width: 0; align-items: center; gap: 9px; }
+.lp-profile-toolbar .lp-search-field { flex: 1; min-width: 0; padding-inline: 8px; gap: 6px; color: var(--lp-muted); border-radius: 7px; border-color: transparent; background: var(--lp-bg); }
+.lp-profile-toolbar .lp-search-field:focus-within { border-color: var(--vscode-focusBorder); }
+.lp-profile-toolbar .lp-search-field .lp-query { background: transparent; padding-inline: 0; height: 28px; }
+.studio-launchpad .lp-profile-toolbar .lp-search-field .codicon-search { font-size: 15px; color: var(--lp-muted); }
+.studio-launchpad .lp-inbox-add { flex: none; padding: 0; width: 30px; height: 30px; border-radius: 8px; }
+.studio-launchpad .lp-inbox-add > .codicon { display: grid; place-items: center; font-size: 14px; width: 18px; height: 18px; border: 1.5px solid currentColor; border-radius: 50%; }
+.lp-inbox-menu {
+	position: fixed; inset: auto; margin: 0; padding: 5px; min-width: 146px; max-width: calc(100vw - 12px);
+	background: var(--lp-bg); color: var(--lp-strong); border: 1px solid var(--lp-line); border-radius: 9px;
+	box-shadow: 0 6px 22px #0002, 0 1px 4px #0001; pointer-events: auto;
+}
+.studio-launchpad .lp-inbox-menu > button { display: flex; justify-content: flex-start; width: 100%; gap: 10px; padding: 9px 12px; border-radius: 6px; font-size: 14px; }
+.studio-launchpad .lp-inbox-menu > button > .codicon { font-size: 18px; color: inherit; }
+.studio-launchpad .lp-dialog.lp-inbox-dialog {
+	padding: 0; width: min(748px, calc(100vw - 32px)); height: min(560px, calc(100vh - 48px));
+	border-radius: 15px; background: var(--lp-bg); overflow: hidden; box-shadow: 0 16px 54px #0003;
+}
+.lp-inbox-dialog:has(.add-contact) { max-width: 378px; }
+.lp-inbox-dialog::backdrop { background: #0003; }
+.lp-inbox-dialog > .lp-modal-head { position: absolute; z-index: 1; top: 10px; right: 10px; }
+.lp-inbox-dialog > .lp-modal-head h2, .lp-inbox-dialog:has(.lp-inline-chat-status[hidden]) > .lp-modal-head { display: none; }
+.lp-inbox-error:not(:empty) { position: absolute; inset: auto 12px 75px; background: var(--lp-bg); padding: 6px; color: var(--vscode-errorForeground); border-radius: 6px; text-align: center; }
 .lp-profile-title h1 { font-size: 16px; } .lp-profile-count,.lp-unread-count { padding: 1px 6px; border-radius: 4px; font-variant-numeric: tabular-nums; font-size: 11px; }
 .lp-profile-count { color: var(--lp-muted); background: var(--lp-side); } .lp-unread-count { background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
 .lp-profile-status:not(:empty) { padding-block: 12px; flex-wrap: wrap; }

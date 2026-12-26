@@ -39,7 +39,7 @@ import { IWorkbenchLayoutService } from '../services/layout/browser/layoutServic
 import { IStatusbarService, StatusbarAlignment } from '../services/statusbar/browser/statusbar.js';
 import { IStudioStartService, StudioStartState, isStudioProjectScopeReady } from './parts/editor/studioStart.js';
 import { LaunchpadProject, StudioLaunchpadView } from './studioLaunchpadView.js';
-import { InboxAction, launchpadAccount, LaunchpadAccount, LaunchpadDirectory, LaunchpadInbox, LaunchpadMenuAccount, SocialResult } from './studioLaunchpadProfile.js';
+import { launchpadAccount, LaunchpadAccount, LaunchpadDirectory, LaunchpadInbox, LaunchpadMenuAccount, SocialResult } from './studioLaunchpadProfile.js';
 import { StudioLaunchpadSettings } from './studioLaunchpadSettings.js';
 import { projectUsageBridge } from './studioProjectUsage.js';
 import { projectHistoryFields, projectRuntimeDependencyReader } from './studioProjectDetails.js';
@@ -49,7 +49,7 @@ import { LaunchpadProjectMetadata, projectCoverReader, setLibraryPinned } from '
 import type { LibraryDetailAction } from './studioLaunchpadLibrary.js';
 import { StudioNotificationInbox } from './studioNotificationInbox.js';
 import { LaunchpadAppView, StudioLaunchpadChat } from './studioLaunchpadChat.js';
-import { createWebChatWebview, openStudioWebIm } from './studioWebLaunchpadApp.js';
+import { createWebChatWebview } from './studioWebLaunchpadApp.js';
 import './media/studioLaunchpad.css';
 
 function studioLabel(en: string, zh: string): string { return getNLSLanguage()?.startsWith('zh') ? zh : en; }
@@ -238,8 +238,6 @@ export class StudioWebLaunchpad extends Disposable {
 				signIn: () => run(commands.executeCommand('studio.launchpadSignIn')),
 				retryConnection: () => run(commands.executeCommand('studio.refreshAccount')),
 				chat: inlineChat,
-				addContact: () => this.openInboxAction('add-contact'),
-				createGroup: () => this.openInboxAction('create-group'),
 				confirmRemoveFriend: async name => (await dialogService.confirm({ custom: { classes: ['studio-message-dialog'] },
 					message: studioLabel(`Remove “${name}” from your friends?`, `从好友中移除「${name}」？`),
 					primaryButton: studioLabel('Remove friend', '移除好友'),
@@ -425,12 +423,6 @@ export class StudioWebLaunchpad extends Disposable {
 			this.socialUnread = unread;
 			this.paint();
 		}
-	}
-
-	private openInboxAction(action: InboxAction): void {
-		if (!this.account?.signedIn) { return; }
-		this.view.closePicker();
-		openStudioWebIm({ kind: action }, this.notifications);
 	}
 
 	private hostUri(uri: URI): URI | undefined {

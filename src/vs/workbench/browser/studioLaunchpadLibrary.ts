@@ -772,7 +772,7 @@ export class LaunchpadLibrary extends Disposable {
 		return caption;
 	}
 
-	static indexRow(p: LaunchpadProject, t: LaunchpadLabel, layout: 'root' | 'child' | 'shortcut' | 'instance', select: (event: MouseEvent) => void,
+	static indexRow(p: LaunchpadProject, t: LaunchpadLabel, layout: 'root' | 'child' | 'shortcut' | 'instance' | 'entry', select: (event: MouseEvent) => void,
 		{ parent, variant, location, showType = true }: { parent?: LaunchpadProject; variant?: LibraryVariant; location?: string; showType?: boolean } = {}): HTMLButtonElement {
 		const child = layout === 'child', shortcut = layout === 'shortcut';
 		const copy = edition(p, t), version = displayVersion(p.version);
@@ -792,7 +792,9 @@ export class LaunchpadLibrary extends Disposable {
 			if (!p.managed && version) { caption.append(element('small', 'lp-card-version lp-ellipsis', version)); }
 		} else {
 			row.append(projectMark(p));
-			if (layout === 'instance' || shortcut && p.managed) {
+			if (layout === 'entry') {
+				if (location) { caption.append(element('small', 'lp-variant-location lp-ellipsis', location)); }
+			} else if (layout === 'instance' || shortcut && p.managed) {
 				caption.classList.add('lp-instance-context');
 				caption.append(element('small', 'lp-ellipsis', parent?.name ?? p.path));
 			} else if (shortcut && variant) {
@@ -1108,7 +1110,7 @@ export class LaunchpadLibrary extends Disposable {
 			}
 			const usage = this.projectUsage(selected);
 			const entryAction = (entry: ProjectDetailsEntry) => {
-				const [item] = this.actions.workbenchActions?.(selected, entry) ?? [];
+				const [item, ...additional] = this.actions.workbenchActions?.(selected, entry) ?? [];
 				if (!item) { return undefined; }
 				const open = button('', item.glyph, () => item.open(open), 'studio-project-action lp-outline');
 				const label = element('span');
@@ -1122,7 +1124,17 @@ export class LaunchpadLibrary extends Disposable {
 				};
 				updateLabel();
 				this.updateWorkbenchLabels.push(updateLabel);
-				return open;
+				if (!additional.length) { return open; }
+				const controls = element('span', 'lp-entry-actions');
+				for (const option of additional) {
+					const action = button('', option.glyph, () => option.open(action), 'studio-project-action lp-outline');
+					action.dataset.key = option.id + ':' + entry.entryId;
+					action.title = option.label;
+					action.ariaLabel = option.label + ': ' + entry.name;
+					controls.append(action);
+				}
+				controls.append(open);
+				return controls;
 			};
 			// Before an entry manifest is available, the workbench can resolve the project's default entry.
 			const defaultType = selected.projectType ?? (isPlainFolder(selected) ? 'folder' : undefined);

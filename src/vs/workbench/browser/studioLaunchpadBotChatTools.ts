@@ -29,8 +29,11 @@ import { IEditorService, PreferredGroup } from '../services/editor/common/editor
 import { FolderBrowser } from './studioFolderBrowser.js';
 import { button, element, icon, type LaunchpadLabel } from './studioLaunchpadPicker.js';
 
+export interface EntryNavigation {
+	requestId: string; projectId: string; entryId: string; runId?: string; conversationId?: string; turnId?: string; params?: Record<string, unknown>;
+}
 export type BotChatPreview = { kind: 'file'; uri: URI; view?: string; line?: number; column?: number; original?: URI }
-	| { kind: 'browser'; url: string } | { kind: 'panel' };
+	| { kind: 'browser'; url: string } | { kind: 'panel' | 'project' } | { kind: 'workbench'; target: EntryNavigation };
 
 export type LaunchpadToolId = 'editor' | 'settings' | 'login' | 'assistant' | 'trace' | 'terminal' | 'browser' | 'project';
 
@@ -941,6 +944,18 @@ export class BotChatTools extends Disposable {
 	}
 
 	async open(accessor: ServicesAccessor, target: BotChatPreview): Promise<number | undefined> {
+		if (target.kind === 'project') {
+			const entry = this.ensurePart('project');
+			await entry.part.whenReady;
+			if (!this.visible || this._store.isDisposed) { return undefined; }
+			this.paneOpen = true;
+			this.tools.add('project');
+			this.active = 'project';
+			this.renderTabs();
+			this.layout();
+			const column = editorGroupToColumn(this.ctx.groups, entry.part.activeGroup);
+			return column >= 0 ? column + 1 : undefined;
+		}
 		if (target.kind === 'browser') {
 			if (!/^https?:\/\//i.test(target.url)) { return undefined; }
 			return this.openBrowserTab(accessor, target.url);

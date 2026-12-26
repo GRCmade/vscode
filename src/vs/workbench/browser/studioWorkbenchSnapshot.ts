@@ -13,6 +13,7 @@ function isHistoryResult(value: unknown): value is HistoryResult {
 }
 
 export interface PreviewEntry extends WorkbenchLocation {
+	aggregate?: { name: string; available: string[] };
 	name: string;
 	selected?: boolean;
 	managed?: true;
@@ -39,6 +40,8 @@ export function readWorkbenchSnapshot(storage: IStorageService, scope: string): 
 		if (snapshot.scope !== scope || !Array.isArray(snapshot.rows) || snapshot.rows.length > maxEntries) { return []; }
 		return snapshot.rows.filter((row: PreviewEntry) => row && entryKinds.includes(row.kind)
 			&& [row.uri, row.name, row.projectId, row.entryId].every(value => typeof value === 'string')
+			&& (!row.aggregate || typeof row.aggregate.name === 'string' && Array.isArray(row.aggregate.available) &&
+				row.aggregate.available.length <= 64 && row.aggregate.available.every(name => typeof name === 'string'))
 			&& (row.selected === undefined || typeof row.selected === 'boolean')
 			&& (row.shortcut === undefined || typeof row.shortcut === 'boolean')
 			&& (row.managed === undefined || row.managed === true)
@@ -52,7 +55,7 @@ export function readWorkbenchSnapshot(storage: IStorageService, scope: string): 
 }
 
 export function writeWorkbenchSnapshot(storage: IStorageService, scope: string, copies: readonly {
-	group: Group; hostUri: string; name: string; pinnedAt?: number; avatarUrl?: string; managed?: true;
+	group: Group; hostUri: string; name: string; aggregate?: PreviewEntry['aggregate']; pinnedAt?: number; avatarUrl?: string; managed?: true;
 }[], current?: { uri: string; key: string; id?: string; shortcut?: boolean }): void {
 	const rows: PreviewEntry[] = [];
 	const positions = new Map<PreviewEntry, number>();
@@ -76,7 +79,7 @@ export function writeWorkbenchSnapshot(storage: IStorageService, scope: string, 
 		}
 		seen.add(group);
 		const row = { kind: group.kind, uri: hostUri, projectId: group.projectId, entryId: group.entryId,
-			name: copy.name.slice(0, 160), workbenchPinnedAt: copy.pinnedAt, selected: active(copy), managed: copy.managed,
+			name: copy.name.slice(0, 160), aggregate: copy.aggregate, workbenchPinnedAt: copy.pinnedAt, selected: active(copy), managed: copy.managed,
 			id: active(copy) ? current?.id : undefined, shortcut: active(copy) ? current?.shortcut : undefined, history };
 		size += JSON.stringify(row).length + 1;
 		if (size > limit - 512) { break; }

@@ -282,7 +282,17 @@ export class StudioLaunchpadView extends Disposable {
 					},
 				});
 				const joined = entries.filter(entry => workbench.isJoined(project, entry));
-				return [action(false, entries), ...(!target && joined.length ? [action(true, joined)] : [])];
+				const primary = action(false, entries);
+				if (target && target.entryId && entries[0].type !== 'folder') {
+					const open = () => {
+						if (owner !== this.state?.account?.workspaceOwner || this.state?.libraryPreview || this.state?.libraryLoading) { return; }
+						this.select('workbench');
+						workbench.openTemporary(project, entries[0]);
+					};
+					return [primary, { id: 'previewEntry', label: t('Preview', '预览'), glyph: 'open-preview', open },
+						...(!joined.length ? [{ id: 'openWorkbench', label: t('Open in Workbench', '在工作台中打开'), glyph: 'layout', open }] : [])];
+				}
+				return [primary, ...(!target && joined.length ? [action(true, joined)] : [])];
 			},
 			openStore: () => { this.select('store'); (this.collapsed ? this.toggle : this.tabButtons.get('store'))?.focus(); },
 			readStoreUpdate: project => this.state?.platform ? commands.executeCommand<string>('studio.internalGetStoreProjectUpdate', { uri: project.uri }) : Promise.resolve(undefined),

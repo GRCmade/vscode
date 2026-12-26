@@ -14,7 +14,7 @@ import type { IInstantiationService, ServicesAccessor } from '../../platform/ins
 import type { IStorageService } from '../../platform/storage/common/storage.js';
 import type { IWebviewElement, IWebviewService } from '../contrib/webview/browser/webview.js';
 import type { IWebviewViewService } from '../contrib/webviewView/browser/webviewViewService.js';
-import { BotChatTools, type BotChatPreview, type BotChatToolsContext, type BotChatToolsFolder, type LaunchpadToolId } from './studioLaunchpadBotChatTools.js';
+import { BotChatTools, type EntryNavigation, type BotChatPreview, type BotChatToolsContext, type BotChatToolsFolder, type LaunchpadToolId } from './studioLaunchpadBotChatTools.js';
 import type { LaunchpadProject } from './studioLaunchpadCards.js';
 
 export interface BotChatActions {
@@ -46,6 +46,7 @@ export class BotChatFrame extends Disposable {
 	private readonly webview: IWebviewElement;
 	private flushRequest?: { id: string; done(value: boolean): void };
 	private ready = false;
+	private loaded = false;
 	private busy = false;
 	private tools?: BotChatTools;
 	private toolsInset = 36;
@@ -72,6 +73,7 @@ export class BotChatFrame extends Disposable {
 		this._register(webview.onFatalError(() => fail('failed')));
 		this._register(webview.onMessage(({ message }) => {
 			if (message?.type === 'workflow-frame-ready') {
+				this.loaded = true;
 				this.syncToolsInset(true);
 			}
 			if (kind === 'kanban') {
@@ -162,6 +164,23 @@ export class BotChatFrame extends Disposable {
 		if (!this.ready) {
 			if (visible) { this.deadline.schedule(); } else { this.deadline.cancel(); }
 		}
+	}
+
+	/** Only the destination document can confirm the rendered selection. */
+	navigate(target: EntryNavigation): Promise<boolean> {
+		return new Promise(resolve => {
+			const done = (ok: boolean) => { mainWindow.clearTimeout(timer); listener.dispose(); resolve(ok); };
+			const timer = mainWindow.setTimeout(() => done(false), 20000);
+			const send = () => void this.webview.postMessage({ type: 'workflow-host', entryNavigation: target });
+			const listener = this.webview.onMessage(({ message }) => {
+				if (message?.type === 'workflow-frame-ready') { send(); }
+				if (message?.type === 'workflow-entry-ready' && message.version === 1 && message.requestId === target.requestId &&
+					message.projectId === target.projectId && message.entryId === target.entryId &&
+					message.runId === target.runId && message.conversationId === target.conversationId &&
+					(!target.turnId || message.turnId === target.turnId) && !this.surface.inert) { done(true); }
+			});
+			if (this.loaded) { send(); }
+		});
 	}
 
 	post(botChat: BotChatRequest): void {

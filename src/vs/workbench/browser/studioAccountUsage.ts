@@ -29,7 +29,7 @@ interface BillingPreview {
 
 function planRow(plan: BillingPreview['plans'][number]): HTMLElement {
 	const section = element('section', 'studio-usage-plan');
-	const title = element('div', 'studio-usage-row');
+	const title = element('div', 'studio-usage-title');
 	title.append(element('strong', '', plan.name), element('span', 'studio-usage-kind', plan.kind));
 	section.append(title, element('div', 'studio-usage-detail', plan.expiry));
 	if (plan.warning) {
@@ -38,6 +38,7 @@ function planRow(plan: BillingPreview['plans'][number]): HTMLElement {
 	for (const meter of plan.meters) {
 		const item = element('div', 'studio-usage-meter');
 		const row = element('div', 'studio-usage-row');
+		item.classList.toggle('studio-usage-uncapped', meter.max === null);
 		row.append(element('span', '', meter.label), element('span', 'studio-usage-amount', meter.text));
 		item.append(row);
 		if (meter.max !== null) {
@@ -86,7 +87,7 @@ export class StudioAccountUsage extends Disposable {
 			this.hide();
 			void this.commands.executeCommand('studio.openAccount');
 		}, 'studio-usage-account');
-		header.append(icon('credit-card'), element('strong', '', label), this.refresh);
+		header.append(element('strong', '', label), this.refresh);
 		this.content.setAttribute('role', 'status');
 		this.card.append(header, this.content, account);
 		for (const target of [anchor, this.card]) {
@@ -167,7 +168,14 @@ export class StudioAccountUsage extends Disposable {
 		} else {
 			const balance = element('div', 'studio-usage-balance');
 			const label = data.separateAccount ? this.t('Separate AI account balance', '独立 AI 账户余额') : this.t('Account balance', '账户余额');
-			balance.append(element('span', '', label), element('strong', '', data.balance));
+			const amount = element('strong');
+			const parts = /^(.+?\.\d{2})(\d+)$/.exec(data.balance);
+			if (parts) {
+				amount.append(parts[1], element('span', 'studio-usage-precision', parts[2]));
+			} else {
+				amount.textContent = data.balance;
+			}
+			balance.append(icon('credit-card'), element('span', 'studio-usage-balance-label', label), amount);
 			if (data.conversion) { balance.append(element('span', 'studio-usage-detail', data.conversion)); }
 			this.content.replaceChildren(balance, ...data.plans.map(planRow));
 			if (data.empty) { this.content.append(element('p', 'studio-usage-detail', data.empty)); }

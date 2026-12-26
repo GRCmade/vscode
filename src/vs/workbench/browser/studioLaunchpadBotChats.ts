@@ -28,6 +28,7 @@ import { edition, LaunchpadProject, projectMark, typeLabel } from './studioLaunc
 import { STEAMHARNESS_ICON_DATA_URI } from '../common/studioBranding.js';
 import { studioBotIcon } from '../common/studioProjectIcons.js';
 import { WorkbenchHover, tipLine } from './studioWorkbenchHover.js';
+import { WorkbenchOrder } from './studioWorkbenchOrder.js';
 import { setActionLoading, StudioLoading } from './studioLoading.js';
 import { newTaskLabel, WorkbenchHome, type WorkbenchHomeItem } from './studioLaunchpadHome.js';
 import { LaunchpadLibrary } from './studioLaunchpadLibrary.js';
@@ -53,6 +54,7 @@ interface RowIdentity {
 interface EntryCopy extends LaunchpadProject {
 	group: Group;
 	hostUri: string;
+	orderKey: string;
 	parentProject?: LaunchpadProject;
 	identities: readonly RowIdentity[];
 }
@@ -104,6 +106,11 @@ function hoverStatusLabel(status: Chat['status'], t: LaunchpadLabel): string | u
 
 function historyKey(entry: Pick<WorkbenchLocation, 'kind' | 'projectId' | 'entryId'>, uri: string): string {
 	return JSON.stringify([entry.kind, entry.projectId, entry.entryId, uri]);
+}
+
+// History follows the underlying record when the active copy changes. A new pin starts at the top.
+function pinnedKey(group: Group, chat: Chat): string {
+	return JSON.stringify([group.key, chat.id, chat.pinnedAt]);
 }
 
 /** Pin order is for display only. A live turn always belongs to its executing copy. */
@@ -192,6 +199,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private readonly historyLimits = new Map<string, number>();
 	private readonly expandedProjects = new Set<string>();
 	private readonly tips = this._register(new WorkbenchHover(this.rail));
+	private readonly order: WorkbenchOrder;
 	private linked = new Set<string>();
 	private readonly projects = new Map<string, LaunchpadProject>();
 	readonly workspace: HTMLButtonElement;
@@ -301,6 +309,16 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.folderBot.hidden = true;
 		const importToWorkbench = () => importProjects(() => this.showAdd());
 		this.home = this._register(new WorkbenchHome(t, importToWorkbench, origin => this.showAdd(origin), commands));
+		this.order = this._register(new WorkbenchOrder(actions.storage, t, () => {
+			this.render();
+			this.saveSnapshot();
+		}, active => {
+			this.tips.setDragging(active);
+			this.hover.cancel();
+			this.pointed = undefined;
+		}));
+		this.order.listen(this.tree, sidebarScroll);
+		this.order.listen(this.home.element, this.home.element);
 		this.homeButton = button(t('New task', '新任务'), 'new-session', () => this.showHome(true), 'lp-workbench-new');
 		this.homeButton.id = 'lp-tab-workbench';
 		this.homeButton.setAttribute('aria-controls', 'lp-page-workbench');
@@ -351,6 +369,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	update(state: LaunchpadState, visible: boolean, active = visible): void {
 		const owner = state.account?.workspaceOwner ?? null;
 		const suspended = !!(state.libraryPreview || state.libraryLoading);
+		if (!visible || suspended || this.contentVisible !== active) { this.order.cancel(); }
+		this.order.setScope(owner, state.workbenchScope);
 		const platformChanged = this.platform !== state.platform;
 		this.platform = state.platform;
 		this.addButton.disabled = suspended;
@@ -645,7 +665,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			const variants = this.copyVariants(copies);
 			writeWorkbenchSnapshot(this.actions.storage, this.scope, copies.map(copy => ({
 				...copy, location: this.rowLocation(copy, variants.get(copy.uri)),
-			})), this.selected);
+				position: this.order.position(copy.pinnedAt ? 'pinned' : 'projects', copy.orderKey),
+			})), (group, chat) => this.order.position('pinned-chats', pinnedKey(group, chat)), this.selected);
 		}
 	}
 
@@ -750,9 +771,12 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			row.classList.add('lp-chat-row');
 			return row;
 		};
-		section('pinned-chats', t('Pinned history', '已固定记录'), history.filter(i => i.chat.pinnedAt).sort((a, b) => b.chat.pinnedAt! - a.chat.pinnedAt!).map(shortcut));
-		section('pinned', t('Pinned projects', '已固定项目'), rows.filter(row => row.workbenchPinnedAt).sort((a, b) => b.workbenchPinnedAt! - a.workbenchPinnedAt!).map(entry));
-		section('projects', t('Workbench projects', '工作台项目'), rows.filter(row => !row.workbenchPinnedAt).map(entry));
+		section('pinned-chats', t('Pinned history', '已固定记录'), history.filter(i => i.chat.pinnedAt)
+			.sort((a, b) => (a.chat.position ?? -1) - (b.chat.position ?? -1) || b.chat.pinnedAt! - a.chat.pinnedAt!).map(shortcut));
+		section('pinned', t('Pinned projects', '已固定项目'), rows.filter(row => row.workbenchPinnedAt)
+			.sort((a, b) => (a.position ?? -1) - (b.position ?? -1) || b.workbenchPinnedAt! - a.workbenchPinnedAt!).map(entry));
+		section('projects', t('Workbench projects', '工作台项目'), rows.filter(row => !row.workbenchPinnedAt)
+			.sort((a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER)).map(entry));
 		section('recent', t('Recents', '最近'), this.historyRows('recent', recent, shortcut));
 		this.tree.replaceChildren(nodes);
 		updateSelection();
@@ -990,7 +1014,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private renderHome(): void {
 		const projects = this.projectEntries(true);
 		const variants = libraryVariants(projects, this.t);
-		const items: WorkbenchHomeItem[] = [];
+		const items: (WorkbenchHomeItem & { rank: number })[] = [];
 		for (const project of projects) {
 			const { type, entryId } = project.entry;
 			const source = this.sources.get(type)!;
@@ -999,9 +1023,15 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			const location = variants.get(project.uri)?.location;
 			const detail = [typeLabel(type, this.t), project.builtin ? this.t('Built-in', '内置项目') : project.distribution && edition(project, this.t),
 				displayVersion(project.version), location || (!project.builtin && project.path)].filter(Boolean).join(' · ');
+			const pinnedAt = source.pinnedAt(uri, project, entryId);
+			const section = pinnedAt ? 'pinned' : 'projects';
+			const orderKey = source.orderKey(uri, project, entryId);
 			items.push({
-				project, detail, blocked, key: JSON.stringify([project.uri, project.projectId, type, entryId]), pinnedAt: source.pinnedAt(uri, project, entryId),
-				bindMenu: row => this.bindProjectMenu(row, type, uri, entryId),
+				project, detail, blocked, key: JSON.stringify([project.uri, project.projectId, type, entryId]), pinnedAt, rank: this.order.rank(section, orderKey),
+				bindMenu: row => {
+					this.bindProjectMenu(row, type, uri, entryId);
+					this.order.bind(row, section, orderKey);
+				},
 				open: () => {
 					if (this.sources.get(type) !== source || !this.contentVisible || this.home.element.hidden || !this.isJoined(project, project.entry)) { return; }
 					if (blocked) { this.actions.workspace(project, entryId); return; }
@@ -1009,7 +1039,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				},
 			});
 		}
-		this.home.update(items.sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0)), this.newTask, !this.suspended, this.incomplete);
+		this.home.update(items.sort((a, b) => Number(!!b.pinnedAt) - Number(!!a.pinnedAt) || a.rank - b.rank ||
+			(b.pinnedAt ?? 0) - (a.pinnedAt ?? 0)), this.newTask, !this.suspended, this.incomplete);
 	}
 
 	private showChoices(): void {
@@ -1162,8 +1193,9 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				const entry = project.entries?.find(e => e.type === group.kind && e.entryId === group.entryId);
 				const name = this.entryName(project, group.kind, group.entryId);
 				const identities = this.rowIdentities(project, group.kind, entry);
-				const pinnedAt = this.sources.get(group.kind)!.pinnedAt(hostUri, project, entry?.entryId);
-				copies.push({ ...project, group, hostUri, name, pinnedAt, identities,
+				const source = this.sources.get(group.kind)!;
+				const pinnedAt = source.pinnedAt(hostUri, project, entry?.entryId);
+				copies.push({ ...project, group, hostUri, name, pinnedAt, identities, orderKey: source.orderKey(hostUri, project, entry?.entryId),
 					parentProject: identities.length > 1 ? identities[0].card : undefined, avatarUrl: identities.at(-1)!.card.avatarUrl,
 					projectType: group.kind === 'folder' ? undefined : group.kind, entries: entry ? [entry] : undefined, entryTypes: [group.kind] });
 			}
@@ -1627,6 +1659,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			if (!copy.group.sessions.some(chat => chat.id === this.selected?.id)) { row.setAttribute('aria-current', 'page'); }
 		}
 		this.status(row, copy);
+		this.order.bind(row, copy.pinnedAt ? 'pinned' : 'projects', copy.orderKey);
 		let history: HTMLElement | undefined;
 		const updateHistory = () => {
 			const expanded = this.expandedProjects.has(key);
@@ -1751,16 +1784,14 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const section = (key: string, title: string, entries: HTMLElement[]) => {
 			if (entries.length) { nodes.append(LaunchpadLibrary.section(key, title, entries, this.expansion, false, 'lp-workbench-')); }
 		};
-		const mine = copies.filter(copy => !copy.pinnedAt);
 		const shortcuts = this.historyCopies(copies);
 		const recent = [...shortcuts].filter(([chat]) => !chat.pinnedAt).sort(([a], [b]) => b.updatedAt - a.updatedAt);
 		section('pinned-chats', t('Pinned history', '已固定记录'), [...shortcuts].filter(([chat]) => chat.pinnedAt > 0)
-			.sort(([a], [b]) => b.pinnedAt - a.pinnedAt || b.updatedAt - a.updatedAt)
+			.sort(([a, left], [b, right]) => this.order.rank('pinned-chats', pinnedKey(left.group, a)) - this.order.rank('pinned-chats', pinnedKey(right.group, b))
+				|| b.pinnedAt - a.pinnedAt || b.updatedAt - a.updatedAt)
 			.map(([chat, copy]) => this.row(copy, chat, true)));
 		const variants = this.copyVariants(copies);
-		const lineFor = (copy: EntryCopy) => this.indexLine(copy, variants.get(copy.uri));
-		const pinned = copies.filter(copy => copy.pinnedAt).map(copy => ({ time: copy.pinnedAt!, line: lineFor(copy) }));
-		const entries = mine.map(lineFor);
+		const entries = copies.map(copy => ({ key: copy.orderKey, time: copy.pinnedAt, line: this.indexLine(copy, variants.get(copy.uri)) }));
 		for (const source of this.sources.values()) {
 			if (source.kind === 'folder') { continue; }
 			for (const item of source.joinedBlocked) {
@@ -1775,11 +1806,16 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				const line = element('div', 'lp-index-line');
 				this.bindProjectActions(line, check, source.kind, item.uri, item.entryId, identities);
 				const time = source.pinnedAt(item.uri, p, item.entryId);
-				if (time) { pinned.push({ time, line }); } else { entries.push(line); }
+				const key = source.orderKey(item.uri, p, item.entryId);
+				this.order.bind(check, time ? 'pinned' : 'projects', key);
+				entries.push({ key, time, line });
 			}
 		}
-		section('pinned', t('Pinned projects', '已固定项目'), pinned.sort((a, b) => b.time - a.time).map(item => item.line));
-		section('projects', t('Workbench projects', '工作台项目'), entries);
+		for (const key of ['pinned', 'projects'] as const) {
+			const title = key === 'pinned' ? t('Pinned projects', '已固定项目') : t('Workbench projects', '工作台项目');
+			section(key, title, entries.filter(item => !!item.time === (key === 'pinned'))
+				.sort((a, b) => this.order.rank(key, a.key) - this.order.rank(key, b.key) || (b.time ?? 0) - (a.time ?? 0)).map(item => item.line));
+		}
 		section('recent', t('Recents', '最近'), this.historyRows('recent', recent, ([chat, copy]) => this.row(copy, chat, true)));
 		this.tree.replaceChildren(nodes);
 		if (refreshHover) { this.tips.refresh(this.tree); }
@@ -1873,6 +1909,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			open.ariaDescription = [recent ? details : undefined, folderPath].filter(Boolean).join(' · ');
 		}
 		const controls = chat.im ? undefined : element('div', 'lp-row-tools');
+		if (shortcut && chat.pinnedAt) { this.order.bind(open, 'pinned-chats', pinnedKey(group, chat)); }
 		const row = createHistoryRow(open, text, controls);
 		row.classList.add('lp-chat-row');
 		if (folderPath) {
@@ -1989,6 +2026,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 
 	private watchIntent(row: HTMLElement, copy: EntryCopy): void {
 		const enter = () => {
+			if (row.closest('.lp-order-dragging')) { return; }
 			if (this.pointed?.key === copy.group.key && this.pointed.uri === copy.hostUri) { return; }
 			this.pointed = { key: copy.group.key, uri: copy.hostUri };
 			this.hover.schedule();

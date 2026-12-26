@@ -96,6 +96,11 @@ export class WorkbenchCatalogue {
 		return project.builtin ? !keys.has(key) : keys.has(key);
 	}
 
+	orderKey(uri: string, project: LaunchpadProject, entryId?: string): string {
+		const { key } = this.membership(uri, project, entryId);
+		return JSON.stringify([this.kind, key, this.pins.get(key)]);
+	}
+
 	// Workbench pins belong to individual joined entries, independently of Library pins.
 	pinnedAt(uri: string, project: LaunchpadProject, entryId?: string): number | undefined {
 		return this.pins.get(this.membership(uri, project, entryId).key);

@@ -5,6 +5,16 @@
 .lp-row-tools { display: flex; gap: 2px; align-items: center; opacity: 0; pointer-events: none; }
 .lp-chat-tree :is(.lp-index-row,.lp-chat-blocked) > .codicon-folder:first-child { width: 18px; }
 .lp-chat-tree .lp-index-line > :is(.lp-index-row,.lp-chat-blocked) { grid-area: 1 / 1; }
+.studio-launchpad [data-order-section] > :is(img,.codicon) { cursor: grab; touch-action: none; user-select: none; }
+.studio-launchpad .lp-order-dragging, .studio-launchpad .lp-order-dragging * { cursor: grabbing !important; user-select: none !important; }
+.studio-launchpad .lp-order-source { opacity: .5; }
+.studio-launchpad [data-order-drop] { position: relative; }
+.studio-launchpad [data-order-drop]::after {
+	content: ''; position: absolute; z-index: 2; pointer-events: none; inset-inline: var(--vscode-spacing-size40,4px);
+	height: 2px; border-radius: 1px; background: var(--vscode-list-dropBetweenBackground,var(--lp-accent));
+}
+.studio-launchpad [data-order-drop=before]::after { top: -2px; }
+.studio-launchpad [data-order-drop=after]::after { bottom: -2px; }
 .lp-chat-tree .lp-index-line > .lp-row-tools { grid-area: 1 / 1; position: relative; justify-self: end; align-self: center; margin-inline-end: 3px; }
 .studio-launchpad .lp-row-tools > .lp-tool { width: 25px; height: 25px; border-radius: 50%; }
 .studio-launchpad .lp-row-tools > .lp-tool:hover:not(:disabled) { background: color-mix(in srgb, currentColor 13%, transparent); }

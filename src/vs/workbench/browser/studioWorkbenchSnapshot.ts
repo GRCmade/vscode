@@ -20,7 +20,8 @@ export interface PreviewEntry extends WorkbenchLocation {
 	managed?: true;
 	avatarUrl?: string;
 	workbenchPinnedAt?: number;
-	history: { id: string; title: string; updatedAt: number; pinnedAt?: number; result?: HistoryResult }[];
+	position?: number;
+	history: { id: string; title: string; updatedAt: number; pinnedAt?: number; position?: number; result?: HistoryResult }[];
 }
 
 const key = 'studio.launchpad.workbench.preview.v2';
@@ -49,9 +50,11 @@ export function readWorkbenchSnapshot(storage: IStorageService, scope: string): 
 			&& (row.managed === undefined || row.managed === true)
 			&& (row.id === undefined || typeof row.id === 'string')
 			&& (row.workbenchPinnedAt === undefined || Number.isFinite(row.workbenchPinnedAt))
+			&& (row.position === undefined || Number.isSafeInteger(row.position))
 			&& Array.isArray(row.history) && row.history.length <= maxRecords
 			&& row.history.every(item => item && typeof item.id === 'string' && typeof item.title === 'string' && Number.isFinite(item.updatedAt)
-				&& (item.pinnedAt === undefined || Number.isFinite(item.pinnedAt)) && (item.result === undefined || isHistoryResult(item.result))))
+				&& (item.pinnedAt === undefined || Number.isFinite(item.pinnedAt)) && (item.position === undefined || Number.isSafeInteger(item.position))
+				&& (item.result === undefined || isHistoryResult(item.result))))
 			.map((row: PreviewEntry) => ({ ...row, avatarUrl: inlineAvatar(row.avatarUrl),
 				parentProject: row.parentProject && { ...row.parentProject, avatarUrl: inlineAvatar(row.parentProject.avatarUrl) } }));
 	} catch { return []; }
@@ -68,7 +71,8 @@ export function removeSnapshotEntry(storage: IStorageService, scope: string, kin
 
 export function writeWorkbenchSnapshot(storage: IStorageService, scope: string, copies: readonly {
 	group: Group; hostUri: string; name: string; parentProject?: PreviewEntry['parentProject']; location?: string; pinnedAt?: number; avatarUrl?: string; managed?: true;
-}[], current?: { uri: string; key: string; id?: string; shortcut?: boolean }): void {
+	position?: number;
+}[], pinnedPosition: (group: Group, chat: Group['sessions'][number]) => number | undefined, current?: { uri: string; key: string; id?: string; shortcut?: boolean }): void {
 	const rows: PreviewEntry[] = [];
 	const positions = new Map<PreviewEntry, number>();
 	const seen = new Set<Group>();
@@ -86,10 +90,10 @@ export function writeWorkbenchSnapshot(storage: IStorageService, scope: string, 
 			if (history.length >= maxRecords && item.id !== current?.id) { continue; }
 			if (history.length >= maxRecords) { history.pop(); }
 			history.push({ id: item.id, title: item.title.slice(0, 160), updatedAt: item.updatedAt, pinnedAt: item.pinnedAt || undefined,
-				result: isHistoryResult(item.status) ? item.status : undefined });
+				position: item.pinnedAt ? pinnedPosition(group, item) : undefined, result: isHistoryResult(item.status) ? item.status : undefined });
 		}
 		seen.add(group);
-		const row: PreviewEntry = { kind: group.kind, uri: hostUri, projectId: group.projectId, entryId: group.entryId,
+		const row: PreviewEntry = { kind: group.kind, uri: hostUri, projectId: group.projectId, entryId: group.entryId, position: copy.position,
 			parentProject: copy.parentProject && { name: copy.parentProject.name.slice(0, 160), projectType: copy.parentProject.projectType },
 			name: copy.name.slice(0, 160), location: copy.location?.slice(0, 160), workbenchPinnedAt: copy.pinnedAt, selected: active(copy), managed: copy.managed,
 			id: active(copy) ? current?.id : undefined, shortcut: active(copy) ? current?.shortcut : undefined, history };

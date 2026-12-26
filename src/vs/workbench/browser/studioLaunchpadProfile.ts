@@ -6,11 +6,14 @@
 import { LaunchpadSearch } from './studioLaunchpadSearch.js';
 import type { InboxAction, LaunchpadChatTarget, StudioLaunchpadChat } from './studioLaunchpadChat.js';
 import { loadingStatus, setActionLoading, StudioLoading } from './studioLoading.js';
+import { addDisposableListener, EventType } from '../../base/browser/dom.js';
 import { Orientation, Sash } from '../../base/browser/ui/sash/sash.js';
+import { DomScrollableElement } from '../../base/browser/ui/scrollbar/scrollableElement.js';
 import { mainWindow } from '../../base/browser/window.js';
 import { IAction, Separator, toAction } from '../../base/common/actions.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
 import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
+import { ScrollbarVisibility } from '../../base/common/scrollable.js';
 import { hasKey } from '../../base/common/types.js';
 import { IContextMenuService } from '../../platform/contextview/browser/contextView.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../platform/storage/common/storage.js';
@@ -107,7 +110,7 @@ export class LaunchpadProfile extends Disposable {
 	private readonly openIm: HTMLButtonElement;
 	private readonly tabs = new Map<Section, HTMLButtonElement>();
 	private readonly content = element('section', 'lp-profile-content');
-	private readonly list = element('div', 'lp-profile-list lp-scroll');
+	private readonly list = element('div', 'lp-profile-list');
 	private readonly detail = element('section', 'lp-profile-detail');
 	private readonly placeholder = element('div', 'lp-profile-placeholder');
 	private readonly info = element('article', 'lp-profile-info lp-scroll');
@@ -215,16 +218,14 @@ export class LaunchpadProfile extends Disposable {
 		this.openIm.ariaLabel = this.openIm.title = t('Open IM in a new window', '在新窗口中打开 IM');
 		this.rail.append(this.nav, this.openIm);
 		body.append(toolbar, this.status, this.rows, this.empty);
-		this.list.append(body);
 		this.placeholder.setAttribute('aria-hidden', 'true');
 		this.placeholder.append(icon(groupGlyph));
 		this.info.hidden = true;
 		this.info.tabIndex = -1;
 		this.detail.append(this.placeholder, this.info, actions.chat.element);
-		this.content.append(this.list, this.detail);
+		this.setupList(body);
 		this.element.append(this.rail, this.content, this.loading.element, this.addMenu, this.inboxSearch.popup);
 		this.setupAddMenu();
-		this.setupListResize();
 		this._register(actions.chat.onDidOpen(target => {
 			const key = this.lastChatKey;
 			if (key && this.selected?.kind === 'chat') {
@@ -243,7 +244,18 @@ export class LaunchpadProfile extends Disposable {
 		});
 	}
 
-	private setupListResize(): void {
+	private setupList(body: HTMLElement): void {
+		this.list.append(body);
+		const scroll = this._register(new DomScrollableElement(this.list, {
+			className: 'lp-profile-scroll', horizontal: ScrollbarVisibility.Hidden,
+			verticalScrollbarSize: 10, verticalSliderSize: 6, useShadows: false, handleMouseWheel: false,
+		}));
+		scroll.setRevealOnScroll(false);
+		// Keep native wheel, touch and keyboard scrolling. Only the thumb is drawn by the workbench.
+		this.list.style.overflowY = 'auto';
+		this._register(addDisposableListener(this.list, EventType.SCROLL, () => scroll.setScrollPosition({ scrollTop: this.list.scrollTop })));
+		this.content.append(scroll.getDomNode(), this.detail);
+
 		const storage = this.storage;
 		const key = 'studio.launchpad.collaborationListWidth';
 		const handle = element('div', 'lp-profile-resize');
@@ -280,12 +292,14 @@ export class LaunchpadProfile extends Disposable {
 			save();
 		};
 		const observer = new mainWindow.ResizeObserver(() => {
+			scroll.scanDomNode();
 			if (!handle.offsetWidth) { return; }
 			handle.setAttribute('aria-valuemax', String(Math.min(520, this.content.clientWidth - 340)));
 			handle.setAttribute('aria-valuenow', String(this.list.offsetWidth));
 		});
 		observer.observe(this.content);
 		observer.observe(this.list);
+		observer.observe(body);
 		this._register(toDisposable(() => observer.disconnect()));
 	}
 

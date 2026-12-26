@@ -454,7 +454,7 @@
 	margin-top: 16px;
 	border-top: 1px solid var(--lp-line);
 }
-.lp-profile-list { min-width: 0; padding: 0 10px 24px; scroll-padding-top: 60px; border-inline-end: 1px solid var(--lp-line); background: var(--lp-side); }
+.lp-profile-list { height: 100%; padding: 0 10px 24px; scrollbar-width: none; scroll-padding-top: 60px; border-inline-end: 1px solid var(--lp-line); background: var(--lp-side); }
 .lp-profile-placeholder { position: absolute; inset: 0; display: grid; place-items: center; }
 .studio-launchpad .lp-profile-placeholder > .codicon { font-size: 76px; color: var(--lp-muted); opacity: .16; }
 .lp-profile-content .lp-social-actions { flex: 1 1 100%; }
@@ -486,7 +486,7 @@
 .studio-launchpad .lp-favorite-preview p { margin-top: 12px; white-space: pre-wrap; line-height: 1.7; font-size: 14px; }
 @container collaboration (max-width: 739px) {
 	.lp-profile-content { grid-template-columns: minmax(0,1fr); }
-	.lp-profile-content:not(.has-detail) .lp-profile-detail, .lp-profile-content.has-detail .lp-profile-list, .lp-profile-resize { display: none; }
+	.lp-profile-content:not(.has-detail) .lp-profile-detail, .lp-profile-content.has-detail .lp-profile-scroll, .lp-profile-resize { display: none; }
 	.lp-profile-list { border: 0; }
 }
 .lp-profile-toolbar,.lp-profile-title,.lp-profile-status,.lp-social-actions { display: flex; align-items: center; gap: 8px; }

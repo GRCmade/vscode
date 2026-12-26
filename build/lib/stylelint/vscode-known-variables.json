@@ -1032,6 +1032,7 @@
 		"--lp-hover",
 		"--lp-icon",
 		"--lp-line",
+		"--lp-list-width",
 		"--lp-muted",
 		"--lp-pad",
 		"--lp-panel",

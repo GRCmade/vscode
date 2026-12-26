@@ -3,8 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 .lp-row-tools { display: flex; gap: 2px; align-items: center; opacity: 0; pointer-events: none; }
-.lp-chat-tree .lp-index-header { grid-template-columns: minmax(0,1fr) 20px; }
-.lp-chat-tree .lp-index-children { margin-inline-start: 15px; }
+.lp-chat-tree :is(.lp-index-row,.lp-chat-blocked) > .codicon-folder:first-child { width: 18px; }
 .lp-chat-tree .lp-index-line > :is(.lp-index-row,.lp-chat-blocked) { grid-area: 1 / 1; }
 .lp-chat-tree .lp-index-line > .lp-row-tools { grid-area: 1 / 1; position: relative; justify-self: end; align-self: center; margin-inline-end: 3px; }
 .studio-launchpad .lp-row-tools > .lp-tool { width: 25px; height: 25px; border-radius: 50%; }
@@ -51,7 +50,6 @@
 .monaco-workbench .studio-workbench-menu .monaco-menu .menu-item-check.studio-menu-symbol { visibility: visible; opacity: 1; }
 .lp-chat-tree p { color: var(--lp-muted); text-align: center; }
 .lp-chat-history { display: grid; gap: 2px; min-width: 0; margin: 2px 0 6px 21px; }
-.lp-index-children .lp-chat-history { margin-inline-start: 14px; }
 .lp-chat-history .lp-chat-none { padding: 6px; }
 .lp-chat-tree .lp-index-dot-waiting { color: var(--vscode-editorWarning-foreground); }
 .lp-chat-link > :is(img,.lp-chat-project-mark) { flex: none; width: 18px; height: 18px; border-radius: 3px; }

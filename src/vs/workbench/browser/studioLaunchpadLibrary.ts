@@ -776,7 +776,7 @@ export class LaunchpadLibrary extends Disposable {
 		{ parent, variant, location, showType = true }: { parent?: LaunchpadProject; variant?: LibraryVariant; location?: string; showType?: boolean } = {}): HTMLButtonElement {
 		const child = layout === 'child', shortcut = layout === 'shortcut';
 		const copy = edition(p, t), version = displayVersion(p.version);
-		const prefix = parent ? parent.name + ' · ' : '';
+		const prefix = parent && !(layout === 'entry' && p.managed) ? parent.name + ' · ' : '';
 		const shortName = prefix && p.name.startsWith(prefix) ? p.name.slice(prefix.length) || p.name : p.name;
 		const name = child && !p.managed ? copy : shortName;
 		const row = button('', '', select, 'lp-index-row');
@@ -791,7 +791,7 @@ export class LaunchpadLibrary extends Disposable {
 			if (p.managed && showType) { caption.append(element('small', 'lp-purpose lp-ellipsis', t('Instance', '分身'))); }
 			if (!p.managed && version) { caption.append(element('small', 'lp-card-version lp-ellipsis', version)); }
 		} else {
-			if (layout === 'entry' && parent) { row.append(projectMark(parent)); }
+			if (layout === 'entry' && (parent || p.managed)) { row.append(parent ? projectMark(parent) : icon('folder')); }
 			row.append(projectMark(p));
 			if (layout === 'entry') {
 				if (location) { caption.append(element('small', 'lp-variant-location lp-ellipsis', location)); }

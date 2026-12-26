@@ -28,7 +28,7 @@ import { edition, LaunchpadProject, projectMark, typeLabel } from './studioLaunc
 import { STEAMHARNESS_ICON_DATA_URI } from '../common/studioBranding.js';
 import { studioBotIcon } from '../common/studioProjectIcons.js';
 import { WorkbenchHover, tipLine } from './studioWorkbenchHover.js';
-import { StudioLoading } from './studioLoading.js';
+import { setActionLoading, StudioLoading } from './studioLoading.js';
 import { newTaskLabel, WorkbenchHome, type WorkbenchHomeItem } from './studioLaunchpadHome.js';
 import { LaunchpadLibrary } from './studioLaunchpadLibrary.js';
 import { displayVersion, libraryVariants, type LibraryVariant } from './studioLaunchpadVariants.js';
@@ -229,6 +229,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private pointed?: { key: string; uri: string };
 	readonly returnToSource: HTMLButtonElement;
 	private back?: { key: string; uri: string; id?: string; destination: string };
+	private sourceRequest = 0;
 	private pending?: { kind: EntryKind; uri: string; entryId?: string; newTask?: boolean; preview?: LaunchpadProject; navigation?: EntryNavigation; complete?(result?: number): void };
 	private readonly imports = new Map<string, { added: number; reveal: boolean }>();
 	private readonly retryImports = this._register(new RunOnceScheduler(() => this.applyImports(), 0));
@@ -908,7 +909,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			const first = this.copies().find(copy => !hasHistory(copy.group.kind) && !copy.group.unavailable);
 			if (first) { this.selectEntry(first.group, first.hostUri); return; }
 		}
-		this.render();
+		this.render(!!refreshed);
 		if (!this.selected) { this.empty(); }
 	}
 
@@ -1453,6 +1454,45 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		return { menu, details, pinned, label, toggle, focusKey };
 	}
 
+	/** Resolve the registered copy on click, never by a display name or an ID shared by multiple installations. */
+	private async openBotSource(uri: string, row: HTMLButtonElement, openEntry: boolean): Promise<void> {
+		if (row.ariaBusy === 'true') { return; }
+		const membership = this.sources, visit = this.navigation, request = ++this.sourceRequest;
+		setActionLoading(row, true);
+		const target = await this.commands.executeCommand<{ projectId: string; entryId: string; projectDirectory?: string } | undefined>(
+			'studio.internalResolveFolderBotUsage', uri).catch(() => undefined).finally(() => setActionLoading(row, false));
+		if (!this.visible || this._store.isDisposed || membership !== this.sources || visit !== this.navigation || request !== this.sourceRequest) { return; }
+		const instance = this.projects.get(uri);
+		if (!instance?.managed || !instance.botSource || !membership.get('bot')?.isJoined(uri, instance)) { return; }
+		const project = target && (typeof target.projectDirectory === 'string' && target.projectDirectory
+			? this.projects.get(URI.file(target.projectDirectory).toString())
+			: [...this.projects.values()].find(p => p.builtin && p.projectId === target.projectId));
+		const entry = project && workbenchEntries(project).find(item => item.type === 'bot' && item.entryId === target?.entryId);
+		if (!target || !project || !entry || project.managed || project.projectId !== target.projectId ||
+			(instance.projectId && instance.projectId !== target.projectId)) {
+			this.notifications.warn(this.t('This Bot source is unavailable. Check the project in Library.', '此 Bot 的来源不可用，请在仓库中检查项目。'));
+			return;
+		}
+		if (openEntry) { this.openPreview(project, entry); }
+		else { this.library(project.uri); }
+	}
+
+	private revealHistory(copy: EntryCopy, row: HTMLButtonElement): void {
+		const { group, hostUri } = copy;
+		const first = group.sessions[0];
+		if (!first || group.unavailable) { this.selectEntry(group, hostUri); return; }
+		if (!group.sessions.some(chat => !chat.pinnedAt)) {
+			const pinned = this.tree.querySelector<HTMLElement>(`[data-chat-focus="${CSS.escape('pin:' + group.key + ':' + first.id)}"]`);
+			if (pinned) { this.revealRow(pinned); pinned.focus({ preventScroll: true }); }
+			return;
+		}
+		if (row.getAttribute('aria-expanded') !== 'true') { row.click(); }
+		const history = row.parentElement?.querySelector<HTMLElement>('.lp-chat-history');
+		const record = history?.querySelector<HTMLElement>('[aria-current=true]') ?? history?.querySelector<HTMLElement>('.lp-chat-link');
+		record?.focus({ preventScroll: true });
+		record?.scrollIntoView({ block: 'nearest' });
+	}
+
 	private bindProjectActions(line: HTMLElement, row: HTMLButtonElement, kind: EntryKind, uri: string, entryId: string | undefined, identities: readonly RowIdentity[], copy?: EntryCopy): void {
 		const more = this.tool(this.t('Project actions', '项目操作'), 'ellipsis', () => menu());
 		const { menu, details, pinned, label, toggle, focusKey } = this.bindProjectMenu(row, kind, uri, entryId, more);
@@ -1473,25 +1513,46 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const description = identities.map(({ card }, i) => `${labels[i]}: ${card.name}`);
 		if (blocked) { description.push(blocked); }
 		row.ariaDescription = description.join(' · ');
+		const open = () => copy ? this.selectEntry(copy.group, uri) : this.actions.workspace(project, entryId);
+		const openIdentity = (role: RowIdentity['role']) => {
+			switch (role) {
+				case 'project': return details();
+				case 'source': case 'workingProject': return void this.openBotSource(uri, row, false);
+				case 'folder': {
+					const folder = this.instanceFolder(project);
+					const entry = folder && workbenchEntries(folder).find(e => e.type === 'folder');
+					if (!project.managed) { open(); }
+					else if (folder && entry && this.isJoined(folder, entry) && this.projects.get(this.actions.localUri(folder)!) === folder) { this.openPreview(folder, entry); }
+					else { this.openFolderInTools(project.path); }
+					return;
+				}
+				case 'entry': if (project.managed) { void this.openBotSource(uri, row, true); return; }
+			}
+			open();
+		};
 		this.tips.bind(row, card => {
+			const heading = element('div', 'lp-tip-heading');
+			card.append(heading);
 			if (project.managed && project.botSource) {
-				const heading = element('div', 'lp-tip-line lp-tip-heading');
-				heading.append(element('span', '', project.name), pin);
-				card.append(heading);
+				const title = button('', '', () => { this.tips.hide(); open(); }, 'lp-tip-line lp-tip-action');
+				title.append(element('span', '', project.name));
+				heading.append(title);
 			}
 			for (const [index, identity] of identities.entries()) {
-				const line = element('div', 'lp-tip-line lp-tip-identity');
+				const line = button('', '', () => { this.tips.hide(); openIdentity(identity.role); }, 'lp-tip-line lp-tip-identity lp-tip-action');
 				line.dataset.identity = identity.role;
 				line.append(projectMark(identity.card), element('span', '', identity.card.name), element('small', '', labels[index]));
-				if (!card.firstChild) { line.append(pin); }
-				card.append(line);
+				(heading.firstChild ? card : heading).append(line);
 			}
-			if (blocked) { card.append(tipLine('lock', blocked)); }
+			heading.append(pin);
+			if (blocked) { card.append(tipLine('lock', blocked, () => { this.tips.hide(); open(); })); }
 			if (copy && hasHistory(kind)) {
 				const count = copy.group.sessions.length;
-				card.append(tipLine('comment-discussion', kind === 'bot' ? this.t(`${count} chats`, `${count} 条对话`) : this.t(`${count} runs`, `${count} 条运行记录`)));
+				card.append(tipLine('comment-discussion', kind === 'bot' ? this.t(`${count} chats`, `${count} 条对话`) : this.t(`${count} runs`, `${count} 条运行记录`),
+					() => { this.tips.hide(); this.revealHistory(copy, row); }));
 			}
-			card.append(tipLine('folder', project.path), button(this.t('Project details', '项目详情'), 'settings-gear', details, 'lp-tip-details'));
+			if (project.path) { card.append(tipLine('folder', project.path, () => { this.tips.hide(); this.openFolderInTools(project.path); })); }
+			card.append(button(this.t('Project details', '项目详情'), 'settings-gear', details, 'lp-tip-details'));
 		});
 	}
 
@@ -1651,8 +1712,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		});
 	}
 
-	private render(): void {
-		this.tips.hide();
+	private render(refreshHover = false): void {
+		if (!refreshHover || this.preview.length) { this.tips.hide(); }
 		if (!this.home.element.hidden) { this.renderHome(); }
 		this.returnToSource.hidden = !this.back || !this.home.element.hidden || !this.groups.some(group =>
 			group.key === this.back?.key && group.uris.includes(this.back.uri));
@@ -1721,6 +1782,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		section('projects', t('Workbench projects', '工作台项目'), entries);
 		section('recent', t('Recents', '最近'), this.historyRows('recent', recent, ([chat, copy]) => this.row(copy, chat, true)));
 		this.tree.replaceChildren(nodes);
+		if (refreshHover) { this.tips.refresh(this.tree); }
 		if (previous) { this.tree.querySelector<HTMLElement>(`[data-chat-focus="${CSS.escape(previous)}"]`)?.focus({ preventScroll: true }); }
 		// The selected page can announce a new ID before the history provider lists it.
 		if (this.selected?.revealRecord && selection?.group.sessions.some(chat => chat.id === this.selected?.id)) {
@@ -1823,8 +1885,9 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			open.after(folder);
 		}
 		this.tips.bind(folderPath ? row : open, card => {
-			card.append(tipLine(workflow ? 'history' : 'comment-discussion', title), tipLine(folderPath ? 'project' : 'folder', details));
-			if (folderPath) { card.append(tipLine('folder', folderPath)); }
+			card.append(tipLine(workflow ? 'history' : 'comment-discussion', title, () => { this.tips.hide(); open.click(); }),
+				tipLine(folderPath ? 'project' : 'folder', details, () => { this.tips.hide(); this.library(copy.uri); }));
+			if (folderPath) { card.append(tipLine('folder', folderPath, () => { this.tips.hide(); this.openFolderInTools(folderPath); })); }
 			const isActive = active(chat);
 			const startedAt = validTimestamp(chat.createdAt) ? chat.createdAt : undefined;
 			const endedAt = !isActive && validTimestamp(chat.endedAt) ? chat.endedAt

@@ -21,18 +21,22 @@
 }
 .lp-workbench-tip .lp-tip-line { display: flex; align-items: center; gap: 9px; padding: 8px; color: var(--lp-muted); }
 .lp-workbench-tip .lp-tip-line:first-child { color: var(--lp-strong); font-weight: 550; }
-.lp-workbench-tip .lp-tip-line > span:nth-child(2),.lp-workbench-tip .lp-tip-heading > span:first-child { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.lp-workbench-tip .lp-tip-heading { display: flex; align-items: center; gap: var(--vscode-spacing-size40,4px); }
+.lp-workbench-tip .lp-tip-heading > .lp-tip-action { min-width: 0; flex: 1; }
+.studio-launchpad .lp-workbench-tip .lp-tip-action { width: 100%; justify-content: start; white-space: normal; }
+.studio-launchpad .lp-workbench-tip .lp-tip-action:is(:hover,:focus-visible) { background: var(--lp-hover); color: var(--lp-strong); }
+.lp-workbench-tip .lp-tip-line > span:not(.codicon) { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .lp-workbench-tip .lp-tip-identity > :is(img,.codicon) { flex: none; width: 18px; height: 18px; border-radius: 3px; }
 .lp-workbench-tip .lp-tip-identity > span:nth-child(2) { color: var(--lp-strong); }
 .lp-workbench-tip .lp-tip-identity > small { max-width: 42%; text-align: end; overflow-wrap: anywhere; color: var(--lp-muted); font-weight: 400; }
 .lp-workbench-tip .lp-tip-identity + .lp-tip-line:not(.lp-tip-identity) { border-top: 1px solid var(--lp-line); }
-.lp-workbench-tip .lp-tip-line:last-of-type:not(:first-child) { border-top: 1px solid var(--lp-line); }
+.lp-workbench-tip .lp-tip-line + .lp-tip-line:has(> .codicon-folder) { border-top: 1px solid var(--lp-line); }
 .lp-workbench-tip .lp-tip-meta { display: grid; gap: 5px; margin: 0; padding: 8px; border-top: 1px solid var(--lp-line); font-size: 12px; }
 .lp-workbench-tip .lp-tip-meta-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .lp-workbench-tip .lp-tip-meta-row dt { color: var(--lp-muted); flex: none; }
 .lp-workbench-tip .lp-tip-meta-row dd { margin: 0; color: var(--lp-text); text-align: end; font-variant-numeric: tabular-nums; }
 .studio-launchpad .lp-tip-details { width: 100%; justify-content: start; gap: 9px; padding: 8px; }
-.studio-launchpad .lp-tip-line .lp-index-pin { width: 24px; height: 24px; }
+.studio-launchpad .lp-tip-heading .lp-index-pin { flex: none; width: 24px; height: 24px; }
 /* The host moves the shadow between the container and scroller for glass and motion. */
 .monaco-workbench .context-view.monaco-menu-container:is(.studio-workbench-menu,.studio-launchpad-menu),
 .monaco-workbench.studio-launchpad-window .context-view.monaco-menu-container {

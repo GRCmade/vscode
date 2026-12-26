@@ -432,11 +432,19 @@
 .lp-community { display: grid; justify-items: center; align-content: center; gap: 12px; } .lp-community > .codicon { font-size: 34px; color: var(--lp-muted); }
 .lp-profile { display: grid; container: collaboration / inline-size; grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
 .lp-profile > .studio-loading { grid-area: 1 / 1 / -1 / -1; place-self: center; }
-.lp-profile-rail { min-width: 0; padding: 16px var(--lp-pad) 0; }
+.lp-profile-rail { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 16px var(--lp-pad) 0; }
+.studio-launchpad .lp-profile-popout { margin-inline-start: auto; align-self: flex-start; margin-top: 2px; color: var(--lp-muted); width: 32px; height: 32px; }
+.studio-launchpad .lp-profile-popout:hover { color: var(--lp-strong); background: var(--lp-hover); }
+.studio-launchpad .lp-profile-popout > .codicon { font-size: 17px; }
 .lp-profile-nav { display: flex; flex-wrap: wrap; gap: 4px; }
 .studio-launchpad .lp-profile-nav button { justify-content: center; width: auto; min-height: 36px; gap: 10px; padding: 6px 10px; border-radius: 16px; color: var(--lp-muted); }
 .studio-launchpad .lp-profile-nav [aria-selected=true] { color: var(--lp-strong); font-weight: 600; background: var(--vscode-list-inactiveSelectionBackground,var(--lp-hover)); }
 .lp-profile-short { display: none; }
+@container collaboration (max-width: 440px) {
+	.studio-launchpad .lp-profile-nav button { gap: 5px; padding-inline: 6px; }
+	.lp-profile-label { display: none; }
+	.lp-profile-short { display: inline; }
+}
 .lp-profile-content {
 	display: grid;
 	grid-template-columns: clamp(240px, var(--lp-list-width, clamp(264px, 33%, 360px)), min(520px, 100% - 340px)) minmax(0,1fr);
@@ -604,6 +612,8 @@
 .studio-launchpad-app-close > .codicon { display: grid; place-items: center; flex: none; width: 16px; height: 16px; line-height: 16px; }
 .studio-launchpad-app-close.lp-pointer:focus { outline: none !important; }
 .studio-chat-window { position: absolute; inset: 0; overflow: hidden; background: var(--vscode-editor-background); }
+.studio-chat-window > .lp-inline-chat-status[hidden] { display: none; }
+.studio-chat-window > .lp-inline-chat-status { color: var(--vscode-foreground); }
 .monaco-workbench.studio-web-im-window .part { visibility: hidden; }
 .studio-web-im-window :is(.studio-chat-window,.studio-chat-status) { position: fixed; inset: 0; z-index: 24; background: var(--vscode-editor-background); }
 .studio-chat-status { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; text-align: center; padding: 16px; color: var(--vscode-foreground); }

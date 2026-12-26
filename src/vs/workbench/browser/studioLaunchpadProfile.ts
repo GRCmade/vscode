@@ -59,6 +59,7 @@ export interface SocialAction { action: 'accept-invite' | 'decline-invite' | 're
 export interface ConversationAction { setting: 'pin' | 'star' | 'mute' | 'read' | 'hide'; id: string; value: boolean }
 export interface ProfileActions {
 	signIn(): void; retryConnection(): void;
+	openImWindow(): void;
 	chat: StudioLaunchpadChat;
 	contextMenu: IContextMenuService;
 	confirmRemoveFriend(name: string): Promise<boolean>;
@@ -103,6 +104,7 @@ export class LaunchpadProfile extends Disposable {
 	private readonly rail = element('aside', 'lp-profile-rail lp-scroll');
 	private startupPending = true;
 	private readonly nav = element('div', 'lp-profile-nav');
+	private readonly openIm: HTMLButtonElement;
 	private readonly tabs = new Map<Section, HTMLButtonElement>();
 	private readonly content = element('section', 'lp-profile-content');
 	private readonly list = element('div', 'lp-profile-list lp-scroll');
@@ -209,7 +211,10 @@ export class LaunchpadProfile extends Disposable {
 		});
 		const body = element('div', 'lp-profile-body'), toolbar = element('header', 'lp-profile-toolbar');
 		const title = element('div', 'lp-profile-title'); title.append(this.heading, this.count); toolbar.append(title, this.recentTools, this.peopleTools, this.readAll);
-		this.rail.append(this.nav); body.append(toolbar, this.status, this.rows, this.empty);
+		this.openIm = button('', 'open-in-window', () => actions.openImWindow(), 'lp-tool lp-profile-popout');
+		this.openIm.ariaLabel = this.openIm.title = t('Open IM in a new window', '在新窗口中打开 IM');
+		this.rail.append(this.nav, this.openIm);
+		body.append(toolbar, this.status, this.rows, this.empty);
 		this.list.append(body);
 		this.placeholder.setAttribute('aria-hidden', 'true');
 		this.placeholder.append(icon(groupGlyph));
@@ -785,6 +790,7 @@ export class LaunchpadProfile extends Disposable {
 	}
 
 	private renderSection(): void {
+		this.openIm.hidden = !this.platform || !this.account?.signedIn;
 		for (const [id, b] of this.tabs) {
 			const selected = this.section === id; b.hidden = !this.platform && id !== 'notifications'; b.setAttribute('aria-selected', String(selected)); b.tabIndex = selected ? 0 : -1;
 			if (selected) { this.heading.textContent = b.title; this.content.setAttribute('aria-labelledby', b.id); }

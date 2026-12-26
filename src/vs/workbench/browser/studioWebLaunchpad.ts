@@ -36,6 +36,7 @@ import { IWebviewViewService } from '../contrib/webviewView/browser/webviewViewS
 import type { BrowserHostService } from '../services/host/browser/browserHostService.js';
 import { IHostService } from '../services/host/browser/host.js';
 import { IWorkbenchLayoutService } from '../services/layout/browser/layoutService.js';
+import { IAuxiliaryWindowService } from '../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import { IStatusbarService, StatusbarAlignment } from '../services/statusbar/browser/statusbar.js';
 import { IStudioStartService, StudioStartState, isStudioProjectScopeReady } from './parts/editor/studioStart.js';
 import { LaunchpadProject, StudioLaunchpadView } from './studioLaunchpadView.js';
@@ -155,6 +156,7 @@ export class StudioWebLaunchpad extends Disposable {
 		@IStorageService storage: IStorageService,
 		@IQuickInputService quickInput: IQuickInputService,
 		@IInstantiationService instantiation: IInstantiationService,
+		@IAuxiliaryWindowService auxiliaryWindows: IAuxiliaryWindowService,
 	) {
 		super();
 		const run = (operation: Promise<unknown>) => { void operation.catch(error => notifications.error(error)); };
@@ -238,6 +240,7 @@ export class StudioWebLaunchpad extends Disposable {
 				signIn: () => run(commands.executeCommand('studio.launchpadSignIn')),
 				retryConnection: () => run(commands.executeCommand('studio.refreshAccount')),
 				chat: inlineChat,
+				openImWindow: () => run(inlineChat.openWindow(auxiliaryWindows, target => this.host.focus(target))),
 				confirmRemoveFriend: async name => (await dialogService.confirm({ custom: { classes: ['studio-message-dialog'] },
 					message: studioLabel(`Remove “${name}” from your friends?`, `从好友中移除「${name}」？`),
 					primaryButton: studioLabel('Remove friend', '移除好友'),

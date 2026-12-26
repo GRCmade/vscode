@@ -3,12 +3,14 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { CodeWindow, mainWindow } from '../../base/browser/window.js';
+import { getWindow, position } from '../../base/browser/dom.js';
+import type { CodeWindow } from '../../base/browser/window.js';
 import { DeferredPromise, RunOnceScheduler } from '../../base/common/async.js';
 import { Emitter, Event } from '../../base/common/event.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../base/common/lifecycle.js';
 import { generateUuid } from '../../base/common/uuid.js';
 import { ICommandService } from '../../platform/commands/common/commands.js';
+import type { IAuxiliaryWindowService } from '../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import { setOverlayLoading, StudioLoading } from './studioLoading.js';
 import { button, element, type StudioLabel } from './studioUiElements.js';
 
@@ -48,6 +50,7 @@ export class StudioLaunchpadChat extends Disposable {
 	private readonly frames = this._register(new DisposableMap<string, ChatFrame>());
 	private active?: ChatFrame;
 	private dialog?: StudioLaunchpadChat;
+	private imWindow?: StudioLaunchpadChat;
 	private previewKey?: string;
 	private request?: { id: string; target: LaunchpadChatTarget; verifyTarget: boolean; mounting?: DisposableStore; switching?: DeferredPromise<boolean> };
 	private readonly deadline = this._register(new RunOnceScheduler(() => this.fail(), 30_000));
@@ -56,7 +59,7 @@ export class StudioLaunchpadChat extends Disposable {
 		private readonly t: StudioLabel,
 		private readonly commands: ICommandService,
 		private readonly createWebview: CreateChatWebview,
-		private readonly action?: InboxAction,
+		private readonly action?: InboxAction | 'home',
 	) {
 		super();
 		this.element.hidden = true;
@@ -64,7 +67,40 @@ export class StudioLaunchpadChat extends Disposable {
 		this.element.append(this.status);
 	}
 
-	get opening(): boolean { return !!this.request && !this.active || !!this.dialog?.opening; }
+	get opening(): boolean { return !!this.request && !this.active || !!this.dialog?.opening || !!this.imWindow?.opening; }
+
+	/** The full IM document shares the current account's preview, with its own navigation and drafts. */
+	async openWindow(windows: IAuxiliaryWindowService, focus: (target: CodeWindow) => Promise<void>): Promise<void> {
+		if (this._store.isDisposed) { return; }
+		if (this.imWindow) {
+			if (this.imWindow.element.isConnected) { await focus(getWindow(this.imWindow.element)); }
+			return;
+		}
+		const app = this.imWindow = new StudioLaunchpadChat(this.t, this.commands, this.createWebview, 'home');
+		app._register(toDisposable(() => { if (this.imWindow === app) { this.imWindow = undefined; } }));
+		try {
+			const window = await windows.open({ bounds: { width: 1100, height: 760 }, nativeTitlebar: true, studioChat: true });
+			if (this.imWindow !== app || window.window.closed) { window.dispose(); app.dispose(); return; }
+			app._register(window.onUnload(() => app.dispose()));
+			app._register(window);
+			app._register(app.onDidNavigate(target => { if (!target) { app.dispose(); } }));
+			window.window.document.title = 'IM';
+			app.element.classList.add('studio-chat-window');
+			// The auxiliary document can render before the workbench stylesheet is available.
+			// Size the IM surface from the viewport so the iframe never falls back to 150px.
+			window.window.document.body.style.margin = '0';
+			position(app.element, 0, 0, 0, 0, 'fixed');
+			app.element.style.overflow = 'clip';
+			app.status.style.alignContent = 'center';
+			app.status.style.textAlign = 'center';
+			position(app.status, 0, 0, 0, 0);
+			window.container.append(app.element);
+			await app.open({ title: 'IM' });
+		} catch (error) {
+			app.dispose();
+			throw error;
+		}
+	}
 
 	search(kind: InboxSearchSection, keyword: string, skip: number): Promise<InboxSearchPage | undefined> {
 		return this.commands.executeCommand<InboxSearchPage | undefined>('studio.searchLaunchpadInbox', { kind, keyword, skip });
@@ -100,6 +136,7 @@ export class StudioLaunchpadChat extends Disposable {
 	}
 
 	reset(): void {
+		this.imWindow?.dispose();
 		this.dialog?.navigation.fire(undefined);
 		this.hide();
 		this.previewKey = undefined;
@@ -138,7 +175,7 @@ export class StudioLaunchpadChat extends Disposable {
 	private fail(reason?: string): void {
 		const request = this.request;
 		if (request?.switching) { this.frames.deleteAndDispose(sharedChat); }
-		const focused = this.element.contains(mainWindow.document.activeElement);
+		const focused = this.element.contains(this.element.ownerDocument.activeElement);
 		this.hide();
 		if (!request) { return; }
 		this.element.hidden = false;
@@ -150,6 +187,9 @@ export class StudioLaunchpadChat extends Disposable {
 	}
 
 	async show(key: string, requestId: string, view: LaunchpadAppView): Promise<boolean> {
+		if (this.imWindow?.request?.id === requestId && view?.id === 'home') {
+			return this.imWindow.show(key, requestId, view);
+		}
 		if (this.dialog?.request?.id === requestId && view?.id === this.dialog.action) {
 			return this.dialog.show(key, requestId, view);
 		}
@@ -178,6 +218,10 @@ export class StudioLaunchpadChat extends Disposable {
 			const life = new DisposableStore();
 			request.mounting = life;
 			const surface = element('div', 'lp-inline-chat-frame');
+			if (this.action === 'home') {
+				position(surface, 0, 0, 0, 0);
+				surface.style.overflow = 'clip';
+			}
 			surface.setAttribute('role', 'document');
 			surface.setAttribute('aria-label', view.title);
 			setOverlayLoading(surface, true);
@@ -207,7 +251,7 @@ export class StudioLaunchpadChat extends Disposable {
 					if (message?.type === 'studio-launchpad-search-history' && !this.action && typeof message.conversation === 'string') {
 						this.searchHistory.fire(message.conversation);
 					}
-					if (message?.type === 'studio-launchpad-inbox-changed' && !this.action) {
+					if (message?.type === 'studio-launchpad-inbox-changed' && (!this.action || this.action === 'home')) {
 						void this.commands.executeCommand('studio.refreshLaunchpadInbox');
 					}
 					if (message?.type === 'studio-launchpad-close') { this.navigation.fire(undefined); }
@@ -216,7 +260,7 @@ export class StudioLaunchpadChat extends Disposable {
 						else if (typeof message.user === 'string') { this.navigation.fire({ user: message.user }); }
 					}
 				}));
-				webview.mountTo(surface, mainWindow);
+				webview.mountTo(surface, getWindow(surface));
 				webview.setHtml(view.html);
 				if (!await ready.p || life.isDisposed || this.request !== request) { return false; }
 				frame = { surface, webview, dispose: () => life.dispose() };
@@ -230,7 +274,7 @@ export class StudioLaunchpadChat extends Disposable {
 		this.active = frame;
 		if (this.frames.get(sharedChat) !== frame) { this.frames.set(frameKey, frame); }
 		if (this.frames.size > maxIdleChats + 1) { this.frames.deleteAndDispose(this.frames.keys().next().value!); }
-		const focus = mainWindow.document.activeElement === this.status;
+		const focus = this.element.ownerDocument.activeElement === this.status;
 		this.element.removeAttribute('aria-busy');
 		this.status.hidden = true;
 		this.status.replaceChildren();
@@ -238,11 +282,12 @@ export class StudioLaunchpadChat extends Disposable {
 		setOverlayLoading(frame.surface, false);
 		this.opened.fire({ conversation: view.id, user: request.target.user });
 		if (focus) { frame.webview.focus(); }
-		if (this.action) { void frame.webview.postMessage({ type: 'studio-launchpad-focus-search', requestId }); }
+		if (this.action && this.action !== 'home') { void frame.webview.postMessage({ type: 'studio-launchpad-focus-search', requestId }); }
 		return true;
 	}
 
 	override dispose(): void {
+		this.imWindow?.dispose();
 		this.dialog?.dispose();
 		this.hide();
 		super.dispose();

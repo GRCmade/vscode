@@ -51,6 +51,7 @@ import { IWebviewService } from '../contrib/webview/browser/webview.js';
 import type { StudioNotificationInbox } from '../browser/studioNotificationInbox.js';
 import { IWebviewViewService } from '../contrib/webviewView/browser/webviewViewService.js';
 import { IWorkbenchLayoutService, Parts } from '../services/layout/browser/layoutService.js';
+import { IAuxiliaryWindowService } from '../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import { removeStudioLaunchpadSplash } from './studioLaunchpadSplash.js';
 import { STUDIO_LAUNCHPAD_BAR_HEIGHT } from '../common/studioBranding.js';
 import { type LibraryPreviewScope, type LibrarySnapshot, StudioLibrarySnapshot, validPreviewScope } from './studioLibrarySnapshot.js';
@@ -156,6 +157,7 @@ export class StudioLaunchpad extends Disposable {
 		@IUpdateService updates: IUpdateService,
 		@IQuickInputService quickInput: IQuickInputService,
 		@IInstantiationService instantiation: IInstantiationService,
+		@IAuxiliaryWindowService auxiliaryWindows: IAuxiliaryWindowService,
 	) {
 		super();
 		this.cache = new StudioLibrarySnapshot(storage);
@@ -256,6 +258,7 @@ export class StudioLaunchpad extends Disposable {
 				signIn: () => run(commands.executeCommand('studio.launchpadSignIn')),
 				retryConnection: () => run(commands.executeCommand('studio.refreshAccount')),
 				chat: inlineChat,
+				openImWindow: () => run(inlineChat.openWindow(auxiliaryWindows, target => native.focusWindow({ targetWindowId: target.vscodeWindowId }))),
 				social: async (query, includeDirectory) => {
 					const [result, directory] = await Promise.all([
 						commands.executeCommand<SocialResult>('studio.getSocialSnapshot', query),

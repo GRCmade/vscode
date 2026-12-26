@@ -264,7 +264,7 @@ export class CompositeBarActionViewItem extends BaseActionViewItem {
 		}));
 
 		this._register(this.hoverService.setupDelayedHover(this.container, () => ({
-			content: this.computeTitle(),
+			content: this.computeHoverTitle(),
 			style: HoverStyle.Pointer,
 			position: {
 				hoverPosition: this.options.hoverOptions.position(),
@@ -430,6 +430,10 @@ export class CompositeBarActionViewItem extends BaseActionViewItem {
 				element.removeAttribute('title');
 			}
 		});
+	}
+
+	protected computeHoverTitle(): string {
+		return this.computeTitle();
 	}
 
 	protected computeTitle(): string {

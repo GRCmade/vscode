@@ -53,6 +53,7 @@ import { IDefaultAccountService } from '../../../platform/defaultAccount/common/
 import { WORKBENCH_MENU_MOTION_CLASS, workbenchMenuCloseAnimation } from '../actions/menuMotion.js';
 import { createCodexAccountMenuActions, ICodexAccountService, shouldShowCodexAccount } from '../../services/agentHost/browser/codexAccountService.js';
 import { StudioAccountMenu } from './studioAccountMenu.js';
+import { StudioAccountUsage } from '../studioAccountUsage.js';
 
 export class GlobalCompositeBar extends Disposable {
 
@@ -295,6 +296,7 @@ export class AccountsActivityActionViewItem extends AbstractGlobalActivityAction
 	private avatarImg: HTMLImageElement | undefined;
 	private profileName: HTMLSpanElement | undefined;
 	private readonly studioAccountMenu: StudioAccountMenu;
+	private usageHover?: StudioAccountUsage;
 
 	constructor(
 		contextMenuActionsProvider: () => IAction[],
@@ -422,6 +424,7 @@ export class AccountsActivityActionViewItem extends AbstractGlobalActivityAction
 		append(this.label, this.avatarImg);
 		this.profileName = append(this.label, $('span.studio-profile-name'));
 		container.classList.add('studio-profile-item');
+		this.usageHover = this._register(new StudioAccountUsage(container, this.commandService, language));
 		this._register(this.studioAccountMenu.onDidChangeIdentity(() => this.updateAvatar()));
 
 		this.updateAvatar();
@@ -434,6 +437,7 @@ export class AccountsActivityActionViewItem extends AbstractGlobalActivityAction
 
 		let avatarIcon: URI | undefined;
 		const identity = this.studioAccountMenu.identity;
+		this.usageHover?.update(identity?.hasAccount && identity.status === 'authenticated' ? identity.billingScope : undefined);
 		if (identity) {
 			if (identity.hasAccount && identity.avatarUrl) { avatarIcon = URI.parse(identity.avatarUrl); }
 		} else if (this.configurationService.getValue<boolean>(ACCOUNTS_AVATAR_SETTING)) {
@@ -484,8 +488,13 @@ export class AccountsActivityActionViewItem extends AbstractGlobalActivityAction
 
 	//#region overrides
 
+	protected override computeHoverTitle(): string {
+		return this.usageHover?.enabled ? '' : super.computeHoverTitle();
+	}
+
 	protected override async run(): Promise<void> {
 		if (this.studioAccountMenu.isAvailable) {
+			this.usageHover?.hide();
 			await this.studioAccountMenu.toggle(this.container, this.contextMenuAlignmentOptions());
 			return;
 		}

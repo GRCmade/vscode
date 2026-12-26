@@ -34,6 +34,8 @@ export interface LaunchpadProject extends StudioProjectDetails {
 	builtin?: true;
 	managed?: true;
 	parentUri?: string;
+	/** Verified presentation only. Not a project reference or an entry to register. */
+	botSource?: { name: string; entryName: string; entryAvatarUrl?: string; sameDirectory?: true };
 }
 
 export function isPlainFolder(project: LaunchpadProject): boolean {

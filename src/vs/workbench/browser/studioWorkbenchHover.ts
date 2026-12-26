@@ -22,7 +22,9 @@ export class WorkbenchHover extends Disposable {
 		rail.append(this.card);
 		this.card.onpointerenter = () => this.dismiss.cancel();
 		this.card.onpointerleave = () => this.dismiss.schedule();
-		this._register(addDisposableListener(rail, 'scroll', () => this.hide(), true));
+		this._register(addDisposableListener(rail, 'scroll', event => {
+			if (event.target !== this.card) { this.hide(); }
+		}, true));
 		this._register(addDisposableListener(rail.ownerDocument, 'keydown', event => { if (event.key === 'Escape') { this.hide(); } }));
 		this._register(addDisposableListener(rail.ownerDocument, 'pointerdown', event => {
 			if (!this.card.contains(event.target as Node)) { this.hide(); }

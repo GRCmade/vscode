@@ -57,7 +57,8 @@ import { STUDIO_LAUNCHPAD_BAR_HEIGHT } from '../common/studioBranding.js';
 import { type LibraryPreviewScope, type LibrarySnapshot, StudioLibrarySnapshot, validPreviewScope } from './studioLibrarySnapshot.js';
 import { StudioLaunchpadUnreadPreview } from './studioLaunchpadUnreadPreview.js';
 import { LaunchpadInbox, LaunchpadProject, LaunchpadState, type LaunchpadToolbar, StudioLaunchpadView } from '../browser/studioLaunchpadView.js';
-import { LaunchpadApp, LaunchpadAppView, StudioChatWindow } from './studioChatWindow.js';
+import { LaunchpadAppView, StudioLaunchpadChat } from '../browser/studioLaunchpadChat.js';
+import { LaunchpadApp, StudioChatWindow } from './studioChatWindow.js';
 import { InboxAction, launchpadAccount, LaunchpadDirectory, LaunchpadMenuAccount, SocialResult, StudioNotice, studioNoticeTitle } from '../browser/studioLaunchpadProfile.js';
 import { CatalogPage } from '../browser/studioLaunchpadStore.js';
 import { StudioLaunchpadStoreFrame } from '../browser/studioLaunchpadStoreFrame.js';
@@ -82,7 +83,7 @@ export class StudioLaunchpad extends Disposable {
 	private readonly view: StudioLaunchpadView;
 	private readonly chat: StudioChatWindow;
 	private readonly settings: StudioLaunchpadSettings;
-	private readonly appRequests = new Map<string, string>();
+	private readonly appRequests = new Map<InboxAction, string>();
 	private windows: ProjectWindow[] = [];
 	private recent: LaunchpadProject[] = [];
 	private startVisibilitySettled = false;
@@ -164,8 +165,10 @@ export class StudioLaunchpad extends Disposable {
 		this.unreadPreview = new StudioLaunchpadUnreadPreview(storage);
 		this._register(storage.onWillSaveState(() => { this.rememberLibrary(); this.toolbarState(); }));
 		this.chat = this._register(new StudioChatWindow(auxiliaryWindows, webviews, opener, native, contextMenu,
-			(conversation, user) => this.openInbox(conversation, user).catch(error => { notifications.error(error); return false; }),
+			(conversation, user) => this.view.openChat({ conversation, user }),
 			(key, link, isCurrent) => this.openProjectLink(key, link, isCurrent)));
+		const inlineChat = this._register(new StudioLaunchpadChat((en, cn) => this.language.startsWith('zh') ? cn : en, commands,
+			(key, view, surface, life, current) => this.chat.createWebview(key, view, surface, life, current)));
 		// Read the extension's profile memento synchronously; native history still owns membership and ordering.
 		const saved = extensionStorage.getExtensionState(workstationExtensionId, true)?.['studio.recentProjects'];
 		if (Array.isArray(saved)) {
@@ -247,7 +250,7 @@ export class StudioLaunchpad extends Disposable {
 						return;
 					}
 					const result = await commands.executeCommand<{ chatUser?: string }>('studio.runLibraryProjectAction', project.uri, id);
-					if (result?.chatUser) { await this.openInbox(undefined, result.chatUser, undefined, project.name); }
+					if (result?.chatUser) { await this.view.openChat({ user: result.chatUser, title: project.name }); }
 				} catch (error) { notifications.error(error); }
 			},
 			catalog: async request => { const page = await commands.executeCommand<CatalogPage>('studio.getLocalCatalog', request); if (!page) { throw new Error('Catalog unavailable'); } return page; },
@@ -256,7 +259,7 @@ export class StudioLaunchpad extends Disposable {
 				contextMenu,
 				signIn: () => run(commands.executeCommand('studio.launchpadSignIn')),
 				retryConnection: () => run(commands.executeCommand('studio.refreshAccount')),
-				inbox: (conversation, title) => run(this.openInbox(conversation, undefined, undefined, title)),
+				chat: inlineChat,
 				social: async (query, includeDirectory) => {
 					const [result, directory] = await Promise.all([
 						commands.executeCommand<SocialResult>('studio.getSocialSnapshot', query),
@@ -277,9 +280,8 @@ export class StudioLaunchpad extends Disposable {
 						buttons: zh ? ['移除好友', '取消'] : ['Remove friend', 'Cancel'], cancelId: 1, defaultId: 1, noLink: true });
 					return response === 0;
 				},
-				chatUser: (user, title) => run(this.openInbox(undefined, user, undefined, title)),
-				addContact: () => run(this.openInbox(undefined, undefined, 'add-contact')),
-				createGroup: () => run(this.openInbox(undefined, undefined, 'create-group')),
+				addContact: () => run(this.openInboxAction('add-contact')),
+				createGroup: () => run(this.openInboxAction('create-group')),
 				readNotice: id => run(this.notices.read(id)),
 				readAllNotices: () => this.markAllNoticesRead(),
 			},
@@ -346,8 +348,16 @@ export class StudioLaunchpad extends Disposable {
 		this._register(CommandsRegistry.registerCommand('studio.internalCloseLaunchpadSettings', () => { if (this.settings.isOpen) { this.showHome(); } }));
 		this._register(CommandsRegistry.registerCommand('studio.internalOpenLaunchpadInbox', () => { this.showHome(); this.view.showSocial('activity'); }));
 		this._register(CommandsRegistry.registerCommand('studio.internalPrepareLaunchpadApp', (_accessor, key: string, app: LaunchpadApp) => this.chat.prepare(key, app)));
-		this._register(CommandsRegistry.registerCommand('studio.internalShowLaunchpadApp', (_accessor, key: string, requestId: string, view: LaunchpadAppView) => Array.from(this.appRequests.values()).includes(requestId) && this.chat.show(key, view)));
-		this._register(CommandsRegistry.registerCommand('studio.internalCloseLaunchpadApp', (_accessor, key: string) => this.chat.clear(key)));
+		this._register(CommandsRegistry.registerCommand('studio.internalShowLaunchpadApp', (_accessor, key: string, requestId: string, view: LaunchpadAppView) => {
+			if (!this.chat.isPrepared(key)) { return false; }
+			if ((view?.id === 'add-contact' || view?.id === 'create-group') && this.appRequests.get(view.id) === requestId) {
+				return this.chat.show(key, view);
+			}
+			return inlineChat.show(key, requestId, view);
+		}));
+		this._register(CommandsRegistry.registerCommand('studio.internalCloseLaunchpadApp', (_accessor, key: string) => {
+			if (this.chat.isPrepared(key)) { inlineChat.revoke(); this.chat.clear(key); }
+		}));
 		this._register(CommandsRegistry.registerCommand('studio.internalProjectTransfer', (_accessor, progress: ProjectTransfer, reveal?: boolean) => {
 			const accepted = this.view.projectTransfer(progress, !!reveal);
 			if (accepted && reveal) { this.showHome(); }
@@ -606,32 +616,24 @@ export class StudioLaunchpad extends Disposable {
 		if (this.account?.signedIn && !this._store.isDisposed) { void this.noticeReads.queue(() => this.readNotices()); }
 	}
 
-	private async openInbox(conversation?: string, user?: string, action?: InboxAction, title?: string): Promise<boolean> {
-		const target = conversation ? `conversation:${conversation}` : user ? `user:${user}` : action;
-		if (!target || this.appRequests.has(target)) { return false; }
+	private async openInboxAction(action: InboxAction): Promise<void> {
+		if (this.appRequests.has(action)) { return; }
 		const id = generateUuid();
-		this.appRequests.set(target, id);
+		this.appRequests.set(action, id);
 		this.view.closePicker();
+		this.view.setInboxActionBusy(action, true);
 		const zh = this.language.startsWith('zh');
-		if (action) {
-			this.view.setInboxActionBusy(action, true);
-			title = action === 'add-contact' ? (zh ? '添加好友' : 'Add friend') : (zh ? '发起群聊' : 'Start a group chat');
-		}
+		const title = action === 'add-contact' ? (zh ? '添加好友' : 'Add friend') : (zh ? '发起群聊' : 'Start a group chat');
 		try {
-			let reason: string | undefined; let opened = false;
-			try {
-				const result = await this.commands.executeCommand<string | true>('studio.openLaunchpadInbox', id, conversation, user, action, title);
-				opened = result === true; reason = typeof result === 'string' ? result : undefined;
-			} catch { /* An unavailable extension or webview gets the same modal, never an editor fallback. */ }
-			if (!opened && id === this.appRequests.get(target)) {
-				await this.view.message({ type: 'warning', message: zh ? '无法打开 IM' : 'Could not open IM', detail: reason,
+			const result = await this.commands.executeCommand<string | true>('studio.openLaunchpadInbox', id, undefined, undefined, action, title).catch(() => undefined);
+			if (result !== true && id === this.appRequests.get(action)) {
+				await this.view.message({ type: 'warning', message: zh ? '无法打开 IM' : 'Could not open IM', detail: typeof result === 'string' ? result : undefined,
 					buttons: [zh ? '确定' : 'OK'], noLink: true });
 			}
-			return opened && id === this.appRequests.get(target);
 		} finally {
-			if (id === this.appRequests.get(target)) {
-				this.appRequests.delete(target);
-				if (action) { this.view.setInboxActionBusy(action, false); }
+			if (id === this.appRequests.get(action)) {
+				this.appRequests.delete(action);
+				this.view.setInboxActionBusy(action, false);
 			}
 		}
 	}

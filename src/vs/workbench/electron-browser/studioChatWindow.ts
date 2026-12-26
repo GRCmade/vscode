@@ -16,16 +16,16 @@ import { IContextMenuService } from '../../platform/contextview/browser/contextV
 import { INativeHostService } from '../../platform/native/common/native.js';
 import { IOpenerService } from '../../platform/opener/common/opener.js';
 import { COMPACT_AUXILIARY_TITLEBAR_HEIGHT, IRectangle } from '../../platform/window/common/window.js';
+import { LaunchpadAppView } from '../browser/studioLaunchpadChat.js';
 import { StudioLoading, setOverlayLoading } from '../browser/studioLoading.js';
 import { IWebviewElement, IWebviewService } from '../contrib/webview/browser/webview.js';
 import { IAuxiliaryWindow, IAuxiliaryWindowService } from '../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import { chatTitlebarDragRegions } from './studioChatTitlebarDrag.js';
 
 export interface LaunchpadApp { port: number; accountUrl?: string }
-export interface LaunchpadAppView { id: string; title: string; html: string; titlebarOverlay?: boolean }
 interface MountedChat { window: IAuxiliaryWindow; webview: IWebviewElement; ready: Promise<boolean>; dispose(): void }
 
-/** The runtime belongs to the resident host, but the chat document only ever lives in its own window. */
+/** The desktop bridge is shared by inline conversations and auxiliary add-contact / create-group windows. */
 export class StudioChatWindow extends Disposable {
 	private prepared?: { key: string; app: LaunchpadApp };
 	private readonly chats = this._register(new DisposableMap<string, MountedChat>());
@@ -35,6 +35,8 @@ export class StudioChatWindow extends Disposable {
 		private readonly native: INativeHostService, private readonly contextMenu: IContextMenuService,
 		private readonly openConversation: (conversation?: string, user?: string) => Promise<boolean>,
 		private readonly openProjectLink: (key: string, link: string, isCurrent: () => boolean) => Promise<boolean>) { super(); }
+
+	isPrepared(key: string): boolean { return this.prepared?.key === key; }
 
 	prepare(key: string, app: LaunchpadApp): boolean {
 		if (this.prepared?.key !== key) { this.clear(this.prepared?.key); this.prepared = { key, app }; }
@@ -63,7 +65,7 @@ export class StudioChatWindow extends Disposable {
 		if (this.prepared !== prepared || this._store.isDisposed) { window.dispose(); return undefined; }
 		const life = new DisposableStore();
 		try {
-			const app = prepared.app, ready = new DeferredPromise<boolean>(); life.add(toDisposable(() => { void ready.complete(false); }));
+			const ready = new DeferredPromise<boolean>(); life.add(toDisposable(() => { void ready.complete(false); }));
 			window.window.document.title = view.title;
 			// Auxiliary windows adopt workbench elements from the main document.
 			const host = window.container.appendChild($('.studio-chat-window'));
@@ -71,11 +73,10 @@ export class StudioChatWindow extends Disposable {
 			const content = host.appendChild($('.studio-chat-content'));
 			setOverlayLoading(content, true);
 			host.append(loading);
-			const webview = life.add(this.webviews.createWebviewElement({ title: view.title, options: { preserveNativeMenuShortcuts: true, nativeClipboard: true }, extension: undefined,
-				contentOptions: { allowScripts: true, localResourceRoots: [], portMapping: [{ webviewPort: app.port, extensionHostPort: app.port }] } }));
+			const isCurrent = (): boolean => this.chats.get(view.id) === chat && this.prepared === prepared;
+			const webview = this.createWebview(prepared.key, view, host, life, isCurrent);
 			const chat = { window, webview, ready: ready.p, dispose: () => life.dispose() };
 			const close = () => { if (this.chats.get(view.id) === chat) { this.chats.deleteAndLeak(view.id)?.dispose(); } };
-			const isCurrent = () => this.chats.get(view.id) === chat && this.prepared === prepared;
 			this.chats.set(view.id, chat); life.add(window.onUnload(close)); life.add(webview.onFatalError(close));
 			life.add(window);
 			const deadline = life.add(new RunOnceScheduler(close, 20_000));
@@ -91,34 +92,6 @@ export class StudioChatWindow extends Disposable {
 					if (typeof conversation === 'string') {
 						void this.openConversation(conversation).then(opened => { if (opened && closeSource === true && conversation !== view.id) { close(); } });
 					} else if (typeof user === 'string') { void this.openConversation(undefined, user); }
-				} else if (message?.type === 'studio-sidebar-account' && app.accountUrl) {
-					const uri = URI.parse(app.accountUrl); if (uri.scheme === 'https' || uri.scheme === 'http') { void this.opener.open(uri, { openExternal: true }); }
-				} else if (message?.type === 'studio-web-app-project-link') {
-					const { requestId, link } = message;
-					if (validRequestId(requestId) && typeof link === 'string' && link.length <= 256 && window.window.document.hasFocus()) {
-						void this.openProjectLink(prepared.key, link, isCurrent).catch(() => false).then(ok => {
-							if (isCurrent()) { void webview.postMessage({ type: 'studio-web-app-project-link-result', requestId, ok }); }
-						});
-					}
-				} else if (message?.type === 'studio-web-app-clipboard') {
-					const { requestId, text } = message;
-					if (validRequestId(requestId) && typeof text === 'string' && text.length > 0 && text.length <= 1_000_000 && window.window.document.hasFocus()) {
-						void this.native.writeClipboardText(text).then(() => {
-							if (isCurrent()) { void webview.postMessage({ type: 'studio-web-app-clipboard-result', requestId, ok: true }); }
-						}, () => {
-							if (isCurrent()) { void webview.postMessage({ type: 'studio-web-app-clipboard-result', requestId, ok: false }); }
-						});
-					}
-				} else if (message?.type === 'studio-web-app-contextmenu' && window.window.document.hasFocus()) {
-					const { requestId, x, y, editable, selection } = message;
-					if (validRequestId(requestId) && Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 && x <= host.clientWidth && y <= host.clientHeight
-						&& typeof editable === 'boolean' && typeof selection === 'boolean') {
-						this.showClipboardMenu(host, x, y, editable, selection, command => {
-							if (isCurrent() && window.window.document.hasFocus()) {
-								void webview.postMessage({ type: 'studio-web-app-contextmenu-action', requestId, command });
-							}
-						});
-					}
 				}
 			}));
 			webview.mountTo(content, window.window); deadline.schedule(); webview.setHtml(view.html); return chat;
@@ -126,6 +99,47 @@ export class StudioChatWindow extends Disposable {
 			if (this.chats.get(view.id)?.window === window) { this.chats.deleteAndLeak(view.id); }
 			life.dispose(); window.dispose(); throw e;
 		}
+	}
+
+	createWebview(key: string, view: LaunchpadAppView, host: HTMLElement, life: DisposableStore, isCurrent: () => boolean): IWebviewElement {
+		const prepared = this.prepared;
+		if (!prepared || prepared.key !== key) { throw new Error('IM preview revoked'); }
+		const { app } = prepared;
+		const webview = life.add(this.webviews.createWebviewElement({ title: view.title, options: { preserveNativeMenuShortcuts: true, nativeClipboard: true }, extension: undefined,
+			contentOptions: { allowScripts: true, localResourceRoots: [], portMapping: [{ webviewPort: app.port, extensionHostPort: app.port }] } }));
+		life.add(webview.onMessage(({ message }) => {
+			if (!isCurrent()) { return; }
+			if (message?.type === 'studio-sidebar-account' && app.accountUrl) {
+				const uri = URI.parse(app.accountUrl); if (uri.scheme === 'https' || uri.scheme === 'http') { void this.opener.open(uri, { openExternal: true }); }
+			} else if (message?.type === 'studio-web-app-project-link') {
+				const { requestId, link } = message;
+				if (validRequestId(requestId) && typeof link === 'string' && link.length <= 256 && host.ownerDocument.hasFocus()) {
+					void this.openProjectLink(prepared.key, link, isCurrent).catch(() => false).then(ok => {
+						if (isCurrent()) { void webview.postMessage({ type: 'studio-web-app-project-link-result', requestId, ok }); }
+					});
+				}
+			} else if (message?.type === 'studio-web-app-clipboard') {
+				const { requestId, text } = message;
+				if (validRequestId(requestId) && typeof text === 'string' && text.length > 0 && text.length <= 1_000_000 && host.ownerDocument.hasFocus()) {
+					void this.native.writeClipboardText(text).then(() => {
+						if (isCurrent()) { void webview.postMessage({ type: 'studio-web-app-clipboard-result', requestId, ok: true }); }
+					}, () => {
+						if (isCurrent()) { void webview.postMessage({ type: 'studio-web-app-clipboard-result', requestId, ok: false }); }
+					});
+				}
+			} else if (message?.type === 'studio-web-app-contextmenu' && host.ownerDocument.hasFocus()) {
+				const { requestId, x, y, editable, selection } = message;
+				if (validRequestId(requestId) && Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 && x <= host.clientWidth && y <= host.clientHeight
+					&& typeof editable === 'boolean' && typeof selection === 'boolean') {
+					this.showClipboardMenu(host, x, y, editable, selection, command => {
+						if (isCurrent() && host.ownerDocument.hasFocus()) {
+							void webview.postMessage({ type: 'studio-web-app-contextmenu-action', requestId, command });
+						}
+					});
+				}
+			}
+		}));
+		return webview;
 	}
 
 	private showClipboardMenu(host: HTMLElement, x: number, y: number, editable: boolean, selection: boolean, run: (command: 'copy' | 'paste') => void): void {

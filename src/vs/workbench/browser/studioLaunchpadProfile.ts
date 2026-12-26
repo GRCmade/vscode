@@ -3,11 +3,13 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import type { LaunchpadChatTarget, StudioLaunchpadChat } from './studioLaunchpadChat.js';
 import { loadingStatus, setActionLoading } from './studioLoading.js';
 import { mainWindow } from '../../base/browser/window.js';
 import { IAction, Separator, toAction } from '../../base/common/actions.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
 import { Disposable } from '../../base/common/lifecycle.js';
+import { hasKey } from '../../base/common/types.js';
 import { IContextMenuService } from '../../platform/contextview/browser/contextView.js';
 import { studioProjectGlyphMask } from '../common/studioProjectIcons.js';
 import { picture } from './studioLaunchpadCards.js';
@@ -53,7 +55,8 @@ export interface SocialAction { action: 'accept-invite' | 'decline-invite' | 're
 export interface ConversationAction { setting: 'pin' | 'star' | 'mute' | 'read' | 'hide'; id: string; value: boolean }
 export type InboxAction = 'add-contact' | 'create-group';
 export interface ProfileActions {
-	signIn(): void; retryConnection(): void; inbox(id: string, title?: string): void; chatUser(id: string, title?: string): void;
+	signIn(): void; retryConnection(): void;
+	chat: StudioLaunchpadChat;
 	addContact(): void; createGroup(): void;
 	contextMenu: IContextMenuService;
 	confirmRemoveFriend(name: string): Promise<boolean>;
@@ -77,6 +80,7 @@ export function avatar(name: string, src?: string, glyph = 'account'): HTMLEleme
 
 type Section = 'activity' | 'people' | 'favorites' | 'notifications';
 type Failure = 'unsupported' | 'unavailable' | 'change';
+interface ProfileDetail { key: string; label: string; kind: 'contact' | 'favorite' | 'chat'; action?: HTMLButtonElement }
 
 function socialText(name: string, detail: string): HTMLElement {
 	const text = element('span', 'lp-social-text');
@@ -96,10 +100,16 @@ export class LaunchpadProfile extends Disposable {
 	private readonly header = element('header', 'lp-profile-header');
 	private readonly nav = element('div', 'lp-profile-nav');
 	private readonly tabs = new Map<Section, HTMLButtonElement>();
-	private readonly content = element('section', 'lp-profile-content lp-scroll');
+	private readonly content = element('section', 'lp-profile-content');
+	private readonly list = element('div', 'lp-profile-list lp-scroll');
+	private readonly detail = element('section', 'lp-profile-detail');
+	private readonly info = element('article', 'lp-profile-info lp-scroll');
+	private selected?: ProfileDetail;
+	private previousContact?: ProfileDetail;
 	private readonly heading = element('h1');
 	private readonly count = element('span', 'lp-profile-count');
 	private readonly rows = element('ul', 'lp-profile-rows');
+	private readonly rowByKey = new Map<string, HTMLButtonElement>();
 	private readonly empty = element('div', 'lp-profile-empty');
 	private readonly recentTools = element('div', 'lp-recent-tools');
 	private readonly recentSearch = element('label', 'lp-search-field lp-recent-search');
@@ -114,7 +124,7 @@ export class LaunchpadProfile extends Disposable {
 	private readonly status = element('div', 'lp-message lp-profile-status');
 	private readonly debounce = this._register(new RunOnceScheduler(() => void this.load(), 220));
 	private readonly filterChats = this._register(new RunOnceScheduler(() => {
-		if (this.active && this.section === 'activity') { this.renderRows(); this.content.scrollTop = 0; }
+		if (this.active && this.section === 'activity') { this.renderRows(); this.list.scrollTop = 0; }
 	}, 120));
 	// The default snapshot serves all sections. Keep at most one additional friend search, in memory only.
 	private readonly cache = new Map<string, { snapshot: SocialSnapshot; generation: number; directory: boolean }>();
@@ -134,7 +144,7 @@ export class LaunchpadProfile extends Disposable {
 	private platform = false;
 	private account?: LaunchpadAccount;
 
-	constructor(private readonly t: LaunchpadLabel, private readonly actions: ProfileActions, private readonly readNative: (id: string) => void, private readonly picker: LaunchpadPicker) {
+	constructor(private readonly t: LaunchpadLabel, private readonly actions: ProfileActions, private readonly readNative: (id: string) => void, private readonly picker: LaunchpadPicker, private readonly navigate: () => void) {
 		super();
 		this.status.setAttribute('role', 'status'); this.filter.type = 'search'; this.filter.maxLength = 100;
 		this.filter.placeholder = t('Search friends and groups', '搜索好友和群聊'); this.filter.setAttribute('aria-label', this.filter.placeholder);
@@ -185,7 +195,23 @@ export class LaunchpadProfile extends Disposable {
 		});
 		const rail = element('aside', 'lp-profile-rail lp-scroll'), body = element('div', 'lp-profile-body'), toolbar = element('header', 'lp-profile-toolbar');
 		const title = element('div', 'lp-profile-title'); title.append(this.heading, this.count); toolbar.append(title, this.recentTools, this.peopleTools, this.readAll);
-		rail.append(this.header, this.nav); body.append(toolbar, this.recentSearch, this.status, this.rows, this.empty); this.content.append(body); this.element.append(rail, this.content);
+		rail.append(this.header, this.nav); body.append(toolbar, this.recentSearch, this.status, this.rows, this.empty);
+		this.list.append(body);
+		this.detail.hidden = true;
+		this.info.tabIndex = -1;
+		this.detail.append(this.info, actions.chat.element);
+		this.content.append(this.list, this.detail);
+		this.element.append(rail, this.content);
+		this._register(actions.chat.onDidNavigate(target => {
+			if (this.selected?.kind !== 'chat') { return; }
+			if (target) { void this.openChat(target); }
+			else { this.back(); }
+		}));
+		this.content.addEventListener('keydown', event => {
+			if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && this.selected) {
+				event.preventDefault(); event.stopPropagation(); this.back();
+			}
+		});
 	}
 
 	setInboxActionBusy(action: InboxAction, busy: boolean): void { (action === 'add-contact' ? this.addContact : this.createGroup).disabled = busy; }
@@ -199,16 +225,64 @@ export class LaunchpadProfile extends Disposable {
 		}
 	}
 
+	get detailLabel(): string | undefined { return this.selected?.label; }
+	get parentLabel(): string | undefined { return this.previousContact?.label ?? this.tabs.get(this.section)?.title; }
+
+	private showDetail(detail?: ProfileDetail): void {
+		if (this.selected) { this.rowByKey.get(this.selected.key)?.removeAttribute('aria-current'); }
+		this.selected = detail;
+		if (detail) { this.rowByKey.get(detail.key)?.setAttribute('aria-current', 'true'); }
+		this.detail.hidden = !detail;
+		this.content.classList.toggle('has-detail', !!detail);
+		this.detail.ariaLabel = detail?.label ?? null;
+		this.info.hidden = detail?.kind === 'chat';
+		if (detail?.kind !== 'chat') { this.actions.chat.hide(); }
+		if (!detail || (this.info.hidden && !this.previousContact)) { this.info.replaceChildren(); }
+		this.filter.placeholder = detail ? this.t('Search', '搜索') : this.t('Search friends and groups', '搜索好友和群聊');
+		this.navigate();
+	}
+
+	openChat(target: LaunchpadChatTarget, key?: string): Promise<boolean> {
+		if (!this.active || !this.account?.signedIn || !(target.conversation || target.user)) { return Promise.resolve(false); }
+		if (!key) {
+			const id = target.conversation ?? this.inbox?.items.find(chat => chat.peerId === target.user)?.id;
+			key = id ? 'chat:' + id : 'person:' + target.user;
+		}
+		this.previousContact = this.selected?.kind === 'contact' && this.selected.key === key ? this.selected : undefined;
+		this.showDetail({ key, kind: 'chat', label: this.t('Chat', '聊天') });
+		return this.actions.chat.open(target);
+	}
+
+	back(restoreFocus = true): void {
+		if (!this.selected) { return; }
+		const { key } = this.selected;
+		const parent = this.previousContact;
+		this.previousContact = undefined;
+		this.showDetail(parent);
+		if (restoreFocus) {
+			const target = parent?.action ?? this.rowByKey.get(key);
+			(target ?? this.tabs.get(this.section))?.focus({ preventScroll: true });
+		}
+	}
+
+	closeDetail(): void {
+		this.previousContact = undefined;
+		this.back(false);
+	}
+
 	select(section: Section): void {
+		this.closeDetail();
 		if (this.section === section || (!this.platform && section !== 'notifications')) { return; }
 		if (this.section === 'activity') { this.toggleRecentSearch(false, false); }
 		this.debounce.cancel(); this.section = section; this.failure = undefined;
 		if (section === 'activity' || this.pending?.query !== this.query || this.pending.directory !== (section === 'people')) { this.pending = undefined; }
-		this.renderSection(); this.content.scrollTop = 0;
+		this.renderSection(); this.list.scrollTop = 0;
 		void this.load();
 	}
 	update(active: boolean, platform: boolean, account: LaunchpadAccount | undefined, inbox: LaunchpadInbox | undefined, notices: StudioNotice[], notificationUnread: boolean, dismissedSocialNoticeIds?: ReadonlySet<string>): void {
-		const scope = JSON.stringify([platform, account?.signedIn, account?.scopeKey ?? account?.email ?? account?.name]);
+		// Opening an IM preview can reverify the same account before returning the hosted document.
+		const verifying = platform === this.platform && account?.status === 'checking' && !!account.scopeKey && account.scopeKey === this.account?.scopeKey;
+		const scope = verifying ? this.scope : JSON.stringify([platform, account?.signedIn, account?.scopeKey ?? account?.email ?? account?.name]);
 		const changed = this.scope !== scope, enter = active && !this.active;
 		const identityChanged = changed || JSON.stringify(this.account) !== JSON.stringify(account);
 		const repaint = changed || enter || this.account?.status !== account?.status || (this.section === 'activity' && inbox !== this.inbox) || (this.section === 'notifications' &&
@@ -216,7 +290,19 @@ export class LaunchpadProfile extends Disposable {
 		if (!platform) { this.section = 'notifications'; } else if (!this.platform) { this.section = 'activity'; }
 		this.active = active; this.platform = platform; this.account = account; this.inbox = inbox; this.nativeNotices = notices; this.notificationUnread = notificationUnread;
 		this.dismissedSocialNoticeIds = dismissedSocialNoticeIds;
-		if (changed) { this.pending = undefined; this.cache.clear(); this.changing = new Set(); this.markingAll = this.markAllFailed = false; this.debounce.cancel(); this.failure = undefined; this.scope = scope; this.filter.value = ''; this.toggleRecentSearch(false, false); }
+		if (changed || !active) { this.closeDetail(); }
+		if (changed) {
+			this.actions.chat.reset();
+			this.pending = undefined;
+			this.cache.clear();
+			this.changing = new Set();
+			this.markingAll = this.markAllFailed = false;
+			this.debounce.cancel();
+			this.failure = undefined;
+			this.scope = scope;
+			this.filter.value = '';
+			this.toggleRecentSearch(false, false);
+		}
 		if (identityChanged) { this.renderAccount(); }
 		if (changed || (active && repaint)) { this.renderSection(); }
 		if (active && (enter || changed)) { this.refresh(); }
@@ -235,7 +321,7 @@ export class LaunchpadProfile extends Disposable {
 		try {
 			const result = await this.actions.social(query, directory);
 			if (this.pending !== request) { return; }
-			if ('unavailable' in result) { this.failure = { query, reason: result.unavailable }; }
+			if (hasKey(result, { unavailable: true })) { this.failure = { query, reason: result.unavailable }; }
 			else {
 				if (query) { for (const key of this.cache.keys()) { if (key && key !== query) { this.cache.delete(key); } } }
 				this.cache.set(query, { snapshot: { ...result, directory: result.directory ?? cached?.snapshot.directory, people: result.people.filter(p => p.relation === 'friend') }, generation, directory }); this.failure = undefined;
@@ -257,6 +343,8 @@ export class LaunchpadProfile extends Disposable {
 			if (!selection?.isCollapsed && selection?.anchorNode && activate.contains(selection.anchorNode)) { return; }
 			open(activate);
 		}, 'lp-profile-entry');
+		this.rowByKey.set(key, activate);
+		if (this.selected?.key === key) { activate.setAttribute('aria-current', 'true'); }
 		activate.dataset.key = key;
 		activate.setAttribute('aria-haspopup', 'menu');
 		activate.append(mark, socialText(name, detail));
@@ -323,10 +411,32 @@ export class LaunchpadProfile extends Disposable {
 		if (time) { meta.append(time); }
 		if (badges.childElementCount) { meta.append(badges); }
 		const mark = group && !identity.avatarUrl ? avatar('', undefined, 'organization') : avatar(identity.name, identity.avatarUrl);
-		return this.entry(key, mark, identity.name, preview, open, origin => this.conversationActions(identity, origin, open, state, contact), meta);
+		const show = contact ? () => this.showContact(key, contact, open) : open;
+		return this.entry(key, mark, identity.name, preview, show, () => this.conversationActions(open, show, state, contact), meta);
 	}
 
-	private conversationActions(identity: NamedIdentity, origin: HTMLElement, open: () => void, state?: ConversationState, contact?: StudioPerson | StudioGroup): IAction[] {
+	private showContact(key: string, contact: StudioPerson | StudioGroup, open: () => void): void {
+		const t = this.t, group = hasKey(contact, { conversation: true });
+		const label = group ? t('Group info', '群聊信息') : t('Friend info', '好友资料');
+		const description = group ? contact.members === undefined ? t('Group chat', '群聊') : t(`${contact.members} members`, `${contact.members} 位成员`)
+			: contact.badge || t('Friend', '好友');
+		const identity = element('div', 'lp-contact-detail');
+		const name = element('h2', '', contact.name);
+		const id = element('small', 'lp-contact-id', group ? t(`Group ID: ${contact.id}`, `群 ID：${contact.id}`) : t(`User ID: ${contact.id}`, `用户 ID：${contact.id}`));
+		const action = button(group ? t('Open group chat', '进入群聊') : t('Send message', '发消息'), 'comment-discussion', open, 'lp-primary');
+		identity.append(avatar(contact.name, contact.avatarUrl, group ? 'organization' : undefined), name, element('span', '', description), id, action);
+		this.showInfo({ key, label, kind: 'contact', action }, identity);
+	}
+
+	private showInfo(detail: ProfileDetail, content: HTMLElement): void {
+		this.previousContact = undefined;
+		this.info.replaceChildren(content);
+		this.showDetail(detail);
+		this.info.scrollTop = 0;
+		(detail.action ?? this.info).focus({ preventScroll: true });
+	}
+
+	private conversationActions(open: () => void, show: () => void, state?: ConversationState, contact?: StudioPerson | StudioGroup): IAction[] {
 		const t = this.t, action = this.menuAction.bind(this);
 		const items: IAction[] = [action('open', t('Open conversation', '打开会话'), open)];
 		if (state) {
@@ -338,15 +448,8 @@ export class LaunchpadProfile extends Disposable {
 			if (!contact) { items.push(toggle('hide', t('Hide conversation', '从最近会话中移除'), true)); }
 		}
 		if (contact) {
-			const group = 'conversation' in contact;
-			const title = group ? t('Group info', '群聊信息') : t('Friend info', '好友资料');
-			items.push(new Separator(), action('info', group ? t('View group info', '查看群聊信息') : t('View friend info', '查看好友资料'), () => {
-				const detail = element('span', 'lp-contact-detail');
-				const description = group ? (contact.members !== undefined ? t(`${contact.members} members`, `${contact.members} 位成员`) : t('Group chat', '群聊')) : contact.badge ?? t('Friend', '好友');
-				detail.append(avatar(identity.name, identity.avatarUrl, group ? 'organization' : undefined), socialText(identity.name, description),
-					element('small', 'lp-contact-id', `${group ? t('Group ID', '群 ID') : t('User ID', '用户 ID')}: ${contact.id}`));
-				this.picker.choices(title, [{ label: t('Open conversation', '打开会话'), glyph: 'comment', run: open }], origin, detail);
-			}));
+			const group = hasKey(contact, { conversation: true });
+			items.push(new Separator(), action('info', group ? t('View group info', '查看群聊信息') : t('View friend info', '查看好友资料'), show));
 			if (!group) { items.push(action('remove', t('Remove friend…', '删除好友…'), () => this.removeFriend(contact))); }
 		}
 		return items;
@@ -356,12 +459,25 @@ export class LaunchpadProfile extends Disposable {
 		const { id, title, detail, conversation, time } = favorite, t = this.t;
 		const meta = element('span', 'lp-profile-time'), date = this.entryTime(time);
 		if (date) { meta.append(date); }
-		const viewDetails = t('View details', '查看详情');
-		const details = (origin: HTMLElement) => this.showEntryDetails(t('Favorite details', '收藏详情'), title, detail, time, origin);
-		const open = (origin: HTMLElement) => conversation ? this.actions.inbox(conversation) : details(origin);
-		return this.entry('favorite:' + id, avatar('', undefined, 'star-full'), title, detail ?? '', open, origin => [
-			this.menuAction('open', conversation ? t('Open conversation', '打开会话') : viewDetails, () => open(origin)),
-			...(conversation ? [this.menuAction('details', viewDetails, () => details(origin))] : []),
+		const key = 'favorite:' + id;
+		const preview = () => {
+			const content = element('div', 'lp-favorite-preview');
+			const source = this.inbox?.items.find(chat => chat.id === conversation)?.name;
+			const heading = element('header');
+			heading.append(icon('star-full'), element('h2', '', t('Favorite preview', '收藏预览')));
+			content.append(heading);
+			const saved = this.entryTime(time);
+			if (saved) { saved.textContent = saved.title; }
+			const byline = element('div', 'lp-favorite-meta');
+			if (source) { byline.append(element('span', '', source)); }
+			if (saved) { byline.append(saved); }
+			if (byline.childElementCount) { content.append(byline); }
+			if (detail && detail !== title) { content.append(element('strong', '', title)); }
+			content.append(element('p', '', detail || title));
+			this.showInfo({ key, kind: 'favorite', label: t('Favorite preview', '收藏预览') }, content);
+		};
+		return this.entry(key, avatar('', undefined, 'star-full'), title, detail && detail !== title ? detail : '', preview, () => [
+			this.menuAction('details', t('Preview', '预览'), preview),
 			new Separator(), this.menuAction('unfavorite', t('Remove from favorites', '取消收藏'), () => this.mutate({ action: 'unfavorite', id }), !this.changing.has(id)),
 		], meta);
 	}
@@ -391,7 +507,7 @@ export class LaunchpadProfile extends Disposable {
 			void markRead();
 		};
 		const open = (origin: HTMLElement) => {
-			if (conversation) { this.actions.inbox(conversation); }
+			if (conversation) { void this.openChat({ conversation, title }, `${local ? 'local' : 'social'}-notice:${id}`); }
 			else if (recent) { this.select('activity'); this.tabs.get('activity')?.focus({ preventScroll: true }); }
 			else { details(origin); return; }
 			void markRead();
@@ -561,22 +677,27 @@ export class LaunchpadProfile extends Disposable {
 			}
 		}
 		const items: HTMLLIElement[] = [];
+		this.rowByKey.clear();
 		if (this.section === 'activity') {
 			for (const c of this.inbox?.items ?? []) {
 				if (recentQuery && !c.name.toLocaleLowerCase().includes(recentQuery) && !c.preview.toLocaleLowerCase().includes(recentQuery)) { continue; }
-				items.push(this.entries(c, c.preview, 'chat:' + c.id, () => this.actions.inbox(c.id, c.name), c, undefined, c.group));
+				items.push(this.entries(c, c.preview, 'chat:' + c.id, () => void this.openChat({ conversation: c.id, title: c.name }), c, undefined, c.group));
 			}
 		} else if (this.section === 'people') {
 			const byPeer = new Map(directory?.conversations.flatMap(c => c.peerId ? [[c.peerId, c] as const] : []));
 			const byId = new Map(directory?.conversations.map(c => [c.id, c] as const));
 			for (const p of friends ?? []) {
 				const chat = byPeer.get(p.id);
-				items.push(this.entries(p, '', 'person:' + p.id, () => chat ? this.actions.inbox(chat.id, p.name) : this.actions.chatUser(p.id, p.name), chat, p));
+				const key = 'person:' + p.id;
+				const target = chat ? { conversation: chat.id, title: p.name } : { user: p.id, title: p.name };
+				items.push(this.entries(p, '', key, () => void this.openChat(target, key), chat, p));
 			}
 			for (const g of directory?.groups ?? []) {
 				if (query && !g.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()) && !g.id.includes(query)) { continue; }
 				const detail = g.members !== undefined ? t(`${g.members} members`, `${g.members} 位成员`) : '';
-				items.push(this.entries(g, detail, 'group:' + g.id, () => this.actions.inbox(g.conversation, g.name), byId.get(g.conversation), g, true));
+				const key = 'group:' + g.id;
+				const target = { conversation: g.conversation, title: g.name };
+				items.push(this.entries(g, detail, key, () => void this.openChat(target, key), byId.get(g.conversation), g, true));
 			}
 		} else if (this.section === 'favorites') {
 			for (const f of data?.favorites ?? []) {
@@ -591,10 +712,13 @@ export class LaunchpadProfile extends Disposable {
 				items.push(this.noticeEntry(notice, local, time));
 			}
 		}
-		const focused = this.rows.contains(document.activeElement) ? document.activeElement as HTMLButtonElement : undefined;
-		const findEntry = (key: string | undefined) => items.find(item => (item.firstElementChild as HTMLButtonElement).dataset.key === key)?.firstElementChild as HTMLButtonElement | undefined;
+		const active = mainWindow.document.activeElement;
+		const focused = this.rows.contains(active) ? active as HTMLButtonElement : undefined;
+		const findEntry = (key?: string) => key ? this.rowByKey.get(key) : undefined;
 		this.picker.moveOrigin(origin => this.rows.contains(origin) ? findEntry(origin.dataset.key) : undefined);
 		this.rows.replaceChildren(...items);
+		if (this.previousContact && !findEntry(this.previousContact.key)) { this.previousContact = undefined; this.navigate(); }
+		if (this.selected && this.selected.kind !== 'chat' && !findEntry(this.selected.key)) { this.closeDetail(); }
 		if (focused) { (findEntry(focused.dataset.key) ?? this.tabs.get(this.section))?.focus({ preventScroll: true }); }
 		this.count.textContent = String(items.length); this.count.hidden = !items.length;
 		const accountUnavailable = this.platform && this.section !== 'notifications' &&

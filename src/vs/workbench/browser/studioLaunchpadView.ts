@@ -22,6 +22,7 @@ import { LaunchpadEntryWorkbench } from './studioLaunchpadBotChats.js';
 import { workbenchEntries } from './studioLaunchpadWorkbenchCatalogue.js';
 import type { BotChatActions } from './studioLaunchpadBotChatFrame.js';
 import { button, element, icon, LaunchpadLabel, LaunchpadOption, LaunchpadPicker, LaunchpadSearch } from './studioLaunchpadPicker.js';
+import type { LaunchpadChatTarget } from './studioLaunchpadChat.js';
 import { avatar, InboxAction, LaunchpadAccount, LaunchpadInbox, LaunchpadProfile, ProfileActions, StudioNotice } from './studioLaunchpadProfile.js';
 import { LaunchpadStore, StoreActions } from './studioLaunchpadStore.js';
 import { StudioLaunchpadStoreFrame } from './studioLaunchpadStoreFrame.js';
@@ -312,7 +313,7 @@ export class StudioLaunchpadView extends Disposable {
 			onlineStore.element.hidden = true;
 			this.storePage.append(onlineStore.element);
 		}
-		if (actions.profile) { this.profile = this._register(new LaunchpadProfile(t, actions.profile, actions.profile.readNotice, this.picker)); }
+		if (actions.profile) { this.profile = this._register(new LaunchpadProfile(t, actions.profile, actions.profile.readNotice, this.picker, () => this.updateNavigation())); }
 		const community = element('div', 'lp-community'); community.append(icon('organization'), element('h1', '', t('Community', '社区')), element('p', '', t('Coming soon', '暂未开放')));
 		for (const [id, page] of [['home', this.home.element], ['store', this.storePage], ['library', this.library.element], ['downloads', this.downloads.element], ['community', community], ['profile', this.profile?.element],
 			['workbench', this.workbench?.element]] as const) {
@@ -325,7 +326,7 @@ export class StudioLaunchpadView extends Disposable {
 		const foot = element('footer', 'lp-sidebar-footer');
 		this.latestNotice = button('', 'bell', () => {
 			const notice = this.state?.inbox?.latestNotice;
-			if (notice?.conversation) { actions.profile?.inbox(notice.conversation, notice.title); }
+			if (notice?.conversation) { void this.openChat({ conversation: notice.conversation, title: notice.title }); }
 		}, 'lp-latest-notice');
 		this.latestNotice.hidden = true;
 		this.latestNotice.append(this.noticeContent);
@@ -428,7 +429,9 @@ export class StudioLaunchpadView extends Disposable {
 	}
 
 	private goBack(): void {
-		if (this.active === 'library' && !this.workbenchDetails && (this.library.detailOpen || this.library.groupName)) {
+		if (this.active === 'profile' && this.profile?.detailLabel) {
+			this.profile.back();
+		} else if (this.active === 'library' && !this.workbenchDetails && (this.library.detailOpen || this.library.groupName)) {
 			this.library.back();
 		} else if (this.storeDetail) {
 			if (this.state?.platform) { this.onlineStore?.showCatalog(); }
@@ -443,17 +446,19 @@ export class StudioLaunchpadView extends Disposable {
 		const group = library && !this.workbenchDetails ? this.library.groupName : undefined;
 		const store = this.storeDetail;
 		const root = this.workbenchDetails ? 'workbench' : this.active;
-		const path = JSON.stringify([root, detail, group, store]);
+		const social = this.active === 'profile' ? this.profile?.detailLabel : undefined;
+		const socialParent = social ? this.profile?.parentLabel : undefined;
+		const path = JSON.stringify([root, detail, group, store, social, socialParent]);
 		if (path === this.navigationPath) { return; }
 		this.navigationPath = path;
 		const page = root === 'home' ? this.brand.title : root === 'workbench' ? t('Workbench', '工作台') : this.tabButtons.get(root)?.title ?? '';
-		const parent = detail && group ? group : store || detail || group ? page : t('Workbench', '工作台');
-		this.back.hidden = this.active === 'home' || this.active === 'workbench' || !(this.workbench || store || detail || group);
+		const parent = socialParent ?? (detail && group ? group : store || detail || group ? page : t('Workbench', '工作台'));
+		this.back.hidden = this.active === 'home' || this.active === 'workbench' || !(this.workbench || store || detail || group || social);
 		this.back.title = this.back.ariaLabel = t(`Back to ${parent}`, `返回${parent}`);
 		this.pageName.textContent = this.pageButton.title = this.pageButton.ariaLabel = page;
 		this.pageButton.setAttribute('aria-controls', `lp-page-${root}`);
 		this.library.setIndexHost(detail && !this.workbenchDetails ? this.indexHost : undefined);
-		this.detailPath.hidden = !(detail || store || group);
+		this.detailPath.hidden = !(detail || store || group || social);
 		this.detailPath.replaceChildren();
 		if (group && detail) {
 			const buttonGroup = button('', '', () => this.library.back(), 'lp-path-group');
@@ -463,7 +468,7 @@ export class StudioLaunchpadView extends Disposable {
 		}
 		if (!this.detailPath.hidden) {
 			const details = store === 'extension' ? t('Extension details', '插件详情') : t('Project details', '项目详情');
-			const label = detail || store ? details : group!;
+			const label = social ?? (detail || store ? details : group!);
 			const current = element('span', 'lp-path-current', label);
 			current.title = label;
 			current.setAttribute('aria-current', 'page');
@@ -473,6 +478,7 @@ export class StudioLaunchpadView extends Disposable {
 
 	select(id: Tab, projectUri?: string, fromWorkbench = false): void {
 		if (id !== 'library') { this.library.closeBotModal(); }
+		if (this.active === 'profile') { this.profile?.closeDetail(); }
 		this.active = id;
 		this.workbenchDetails = id === 'library' && fromWorkbench;
 		if (id === 'home') { this.brand.setAttribute('aria-current', 'page'); this.home.element.scrollTop = 0; }
@@ -552,6 +558,13 @@ export class StudioLaunchpadView extends Disposable {
 		this.workbench?.refreshActivity();
 		if (this.active === 'library' && !this.element.hidden && !document.hidden) { void this.library.refreshActivity(); }
 	}
+	openChat(target: LaunchpadChatTarget): Promise<boolean> {
+		this.closePicker();
+		if (this.active !== 'profile') { this.showSocial('activity'); }
+		else if (this.compact.matches) { this.setCollapsed(true); }
+		return this.profile?.openChat(target) ?? Promise.resolve(false);
+	}
+
 	refreshSocial(): void { this.profile?.refresh(); }
 	refreshDirectory(): void { this.profile?.refreshDirectory(); }
 	showSocial(section: 'activity' | 'people' | 'favorites'): void { if (this.profile) { this.select('profile'); this.profile.select(section); } }

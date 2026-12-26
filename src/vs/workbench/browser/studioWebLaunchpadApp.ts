@@ -17,10 +17,27 @@ import { IOpenerService } from '../../platform/opener/common/opener.js';
 import { studioWebImTarget, type StudioWebImTarget, studioWebImUrl } from '../common/studioWebImRoute.js';
 import { IWebviewService } from '../contrib/webview/browser/webview.js';
 import { IWorkbenchLayoutService } from '../services/layout/browser/layoutService.js';
+import type { LaunchpadAppView } from './studioLaunchpadChat.js';
 import { StudioLoading } from './studioLoading.js';
 import { element } from './studioUiElements.js';
 
-interface LaunchpadAppView { id: string; title: string; html: string }
+export function createWebChatWebview(webviews: IWebviewService, opener: IOpenerService, clipboard: IClipboardService,
+	view: LaunchpadAppView, accountUrl: string | undefined, life: DisposableStore, current: () => boolean) {
+	const webview = life.add(webviews.createWebviewElement({ title: view.title, options: {}, extension: undefined,
+		contentOptions: { allowScripts: true, localResourceRoots: [] } }));
+	life.add(webview.onMessage(({ message }) => {
+		if (!current()) { return; }
+		if (message?.type === 'studio-sidebar-account' && accountUrl) {
+			const uri = URI.parse(accountUrl);
+			if (uri.scheme === 'https' || uri.scheme === 'http') { void opener.open(uri, { openExternal: true }).catch(() => undefined); }
+		} else if (message?.type === 'studio-web-app-clipboard' && webview.isFocused && typeof message.requestId === 'string' &&
+			message.requestId.length <= 128 && typeof message.text === 'string' && message.text.length > 0 && message.text.length <= 1_000_000) {
+			const reply = (ok: boolean) => { if (current()) { void webview.postMessage({ type: 'studio-web-app-clipboard-result', requestId: message.requestId, ok }); } };
+			void clipboard.writeText(message.text).then(() => reply(true), () => reply(false));
+		}
+	}));
+	return webview;
+}
 
 function label(en: string, zh: string): string { return getNLSLanguage()?.startsWith('zh') ? zh : en; }
 
@@ -143,8 +160,7 @@ export class StudioWebLaunchpadApp extends Disposable {
 		let shown = false;
 		const fail = () => { if (shown) { this.fail(this.unavailable); } else { void ready.complete(false); } };
 		try {
-			const webview = life.add(this.webviews.createWebviewElement({ title: view.title, options: {}, extension: undefined,
-				contentOptions: { allowScripts: true, localResourceRoots: [] } }));
+			const webview = createWebChatWebview(this.webviews, this.opener, this.clipboard, view, prepared.accountUrl, life, () => shown && isCurrent());
 			const deadline = life.add(new RunOnceScheduler(fail, 20_000));
 			life.add(webview.onFatalError(fail));
 			life.add(webview.onMessage(({ message }) => {
@@ -158,13 +174,6 @@ export class StudioWebLaunchpadApp extends Disposable {
 					if (message.closeSource === true) {
 						mainWindow.location.replace(studioWebImUrl(new URL(mainWindow.location.href), target).href);
 					} else { openStudioWebIm(target, this.notifications); }
-				} else if (message?.type === 'studio-sidebar-account' && prepared.accountUrl) {
-					const uri = URI.parse(prepared.accountUrl);
-					if (uri.scheme === 'https' || uri.scheme === 'http') { void this.opener.open(uri, { openExternal: true }).catch(() => undefined); }
-				} else if (message?.type === 'studio-web-app-clipboard' && webview.isFocused && typeof message.requestId === 'string' &&
-					message.requestId.length <= 128 && typeof message.text === 'string' && message.text.length > 0 && message.text.length <= 1_000_000) {
-					const reply = (ok: boolean) => { if (isCurrent()) { void webview.postMessage({ type: 'studio-web-app-clipboard-result', requestId: message.requestId, ok }); } };
-					void this.clipboard.writeText(message.text).then(() => reply(true), () => reply(false));
 				}
 			}));
 			this.root.append(surface);

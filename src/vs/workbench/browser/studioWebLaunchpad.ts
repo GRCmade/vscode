@@ -26,11 +26,11 @@ import { IHoverService } from '../../platform/hover/browser/hover.js';
 import { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
 import { ILabelService } from '../../platform/label/common/label.js';
 import { INotificationService } from '../../platform/notification/common/notification.js';
+import { IOpenerService } from '../../platform/opener/common/opener.js';
 import { IProductService } from '../../platform/product/common/productService.js';
 import { IQuickInputService } from '../../platform/quickinput/common/quickInput.js';
 import { IStorageService } from '../../platform/storage/common/storage.js';
 import { IWorkspacesService, isRecentFolder } from '../../platform/workspaces/common/workspaces.js';
-import { studioWebImTarget } from '../common/studioWebImRoute.js';
 import { IWebviewService } from '../contrib/webview/browser/webview.js';
 import { IWebviewViewService } from '../contrib/webviewView/browser/webviewViewService.js';
 import type { BrowserHostService } from '../services/host/browser/browserHostService.js';
@@ -48,7 +48,8 @@ import { StudioLaunchpadStoreFrame } from './studioLaunchpadStoreFrame.js';
 import { LaunchpadProjectMetadata, projectCoverReader, setLibraryPinned } from './studioLaunchpadCards.js';
 import type { LibraryDetailAction } from './studioLaunchpadLibrary.js';
 import { StudioNotificationInbox } from './studioNotificationInbox.js';
-import { openStudioWebIm } from './studioWebLaunchpadApp.js';
+import { LaunchpadAppView, StudioLaunchpadChat } from './studioLaunchpadChat.js';
+import { createWebChatWebview, openStudioWebIm } from './studioWebLaunchpadApp.js';
 import './media/studioLaunchpad.css';
 
 function studioLabel(en: string, zh: string): string { return getNLSLanguage()?.startsWith('zh') ? zh : en; }
@@ -144,6 +145,7 @@ export class StudioWebLaunchpad extends Disposable {
 		@ILabelService private readonly labels: ILabelService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IClipboardService clipboard: IClipboardService,
+		@IOpenerService opener: IOpenerService,
 		@IContextMenuService contextMenu: IContextMenuService,
 		@IHoverService hoverService: IHoverService,
 		@IContextKeyService contextKeys: IContextKeyService,
@@ -156,6 +158,22 @@ export class StudioWebLaunchpad extends Disposable {
 	) {
 		super();
 		const run = (operation: Promise<unknown>) => { void operation.catch(error => notifications.error(error)); };
+		let preview: { key: string; accountUrl?: string } | undefined;
+		const inlineChat = this._register(new StudioLaunchpadChat(studioLabel, commands,
+			(_key, view, _surface, life, current) => createWebChatWebview(webviews, opener, clipboard, view, preview?.accountUrl, life, current)));
+		this._register(CommandsRegistry.registerCommand('studio.internalPrepareLaunchpadApp', (_accessor, key: string, app: { accountUrl?: string }) => {
+			if (!inlineChat.opening || this._store.isDisposed) { return false; }
+			preview = { key, accountUrl: app?.accountUrl };
+			return true;
+		}));
+		this._register(CommandsRegistry.registerCommand('studio.internalShowLaunchpadApp', (_accessor, key: string, requestId: string, view: LaunchpadAppView) =>
+			preview?.key === key && inlineChat.show(key, requestId, view)));
+		this._register(CommandsRegistry.registerCommand('studio.internalCloseLaunchpadApp', (_accessor, key: string) => {
+			if (preview?.key === key) { preview = undefined; inlineChat.revoke(); }
+		}));
+		this._register(toDisposable(() => {
+			if (preview) { void commands.executeCommand('studio.internalReleaseHostedLaunchpadApp', preview.key).catch(() => undefined); }
+		}));
 		const storeFrame = new StudioLaunchpadStoreFrame(studioLabel, () => run(commands.executeCommand('studio.openStoreInBrowser')), webviews, webviewViews);
 		this.view = this._register(new StudioLaunchpadView(getNLSLanguage() ?? 'en', {
 			open: () => run(this.pickAndOpen('folder')),
@@ -219,10 +237,9 @@ export class StudioWebLaunchpad extends Disposable {
 				contextMenu,
 				signIn: () => run(commands.executeCommand('studio.launchpadSignIn')),
 				retryConnection: () => run(commands.executeCommand('studio.refreshAccount')),
-				inbox: id => this.openInbox(id),
-				chatUser: id => this.openInbox(undefined, id),
-				addContact: () => this.openInbox(undefined, undefined, 'add-contact'),
-				createGroup: () => this.openInbox(undefined, undefined, 'create-group'),
+				chat: inlineChat,
+				addContact: () => this.openInboxAction('add-contact'),
+				createGroup: () => this.openInboxAction('create-group'),
 				confirmRemoveFriend: async name => (await dialogService.confirm({ custom: { classes: ['studio-message-dialog'] },
 					message: studioLabel(`Remove “${name}” from your friends?`, `从好友中移除「${name}」？`),
 					primaryButton: studioLabel('Remove friend', '移除好友'),
@@ -352,6 +369,7 @@ export class StudioWebLaunchpad extends Disposable {
 
 	private setAccount(state?: LaunchpadMenuAccount): void {
 		const account = launchpadAccount(state);
+		const ownerChanged = !account?.scopeKey || this.account?.scopeKey !== account.scopeKey;
 		const changed = this.account?.signedIn !== account?.signedIn || this.account?.scopeKey !== account?.scopeKey;
 		if (this.account?.workspaceOwner !== account?.workspaceOwner) {
 			this.projectReads.clear(); // A slow old host read must not block the next account.
@@ -367,7 +385,7 @@ export class StudioWebLaunchpad extends Disposable {
 		if (!this.builtinProjects) { this.scheduleBuiltins(); }
 		if (changed) {
 			++this.inboxRevision; ++this.noticeRevision;
-			this.inbox = undefined; this.socialUnread = false;
+			if (ownerChanged || (!account.signedIn && account.status !== 'checking')) { this.inbox = undefined; this.socialUnread = false; }
 			this.refreshProfile();
 		}
 		this.paint();
@@ -409,11 +427,10 @@ export class StudioWebLaunchpad extends Disposable {
 		}
 	}
 
-	private openInbox(conversation?: string, user?: string, action?: InboxAction): void {
-		const target = studioWebImTarget(conversation, user, action);
-		if (!this.account?.signedIn || !target) { return; }
+	private openInboxAction(action: InboxAction): void {
+		if (!this.account?.signedIn) { return; }
 		this.view.closePicker();
-		openStudioWebIm(target, this.notifications);
+		openStudioWebIm({ kind: action }, this.notifications);
 	}
 
 	private hostUri(uri: URI): URI | undefined {

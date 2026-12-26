@@ -878,8 +878,12 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.empty();
 	}
 
+	get page(): 'workbench' | 'workbenchHome' | 'newTask' {
+		if (this.home.element.hidden) { return 'workbench'; }
+		return this.newTask ? 'newTask' : 'workbenchHome';
+	}
+
 	showHome(newTask = false): void {
-		this.activate();
 		this.cancelReveal();
 		this.pending = undefined;
 		this.leaveProject();
@@ -887,6 +891,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.area.hidden = true;
 		this.home.element.hidden = false;
 		this.home.element.scrollTop = 0;
+		this.activate();
 		this.updateHomeButton();
 		this.render();
 	}
@@ -1905,13 +1910,13 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	}
 
 	private showProjectArea(): void {
-		this.activate();
 		if (!this.home.element.hidden) {
 			this.home.hide();
 			this.area.hidden = false;
 			this.newTask = false;
 			this.updateHomeButton();
 		}
+		this.activate();
 	}
 
 	private async open(group: Group, requested: string, chat?: Chat, action?: ChatAction, shortcut = false, explicit = false): Promise<void> {

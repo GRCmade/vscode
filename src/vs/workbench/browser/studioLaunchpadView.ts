@@ -61,6 +61,7 @@ interface LaunchpadActions extends Omit<LibraryActions, 'importProjects'>, Store
 }
 const assistantProjectId = 'a3aca697-b086-459b-84e4-d357ad2d9fb2';
 const homeSeenKey = 'studio.launchpad.homeSeen';
+const lastPageKey = 'studio.launchpad.lastPage';
 type Tab = 'home' | 'store' | 'library' | 'downloads' | 'community' | 'profile' | 'workbench';
 
 export class StudioLaunchpadView extends Disposable {
@@ -174,7 +175,10 @@ export class StudioLaunchpadView extends Disposable {
 		if (actions.botChats) {
 			this.workbench = this._register(new LaunchpadEntryWorkbench(t, sidebarScroll, commands, this.picker, this.search, actions.contextMenu, actions.botChats, notifications, () => {
 				if (this.active !== 'workbench') { this.select('workbench'); }
-				else if (this.compact.matches) { this.setCollapsed(true); }
+				else {
+					this.rememberPage();
+					if (this.compact.matches) { this.setCollapsed(true); }
+				}
 			}, uri => this.select('library', uri, !!uri), actions.reveal, actions.copyPath, () => this.membershipRefresh.schedule(), importProjects,
 			async project => {
 				const folder = project.managed && project.parentUri ? { ...project, kind: 'folder' as const, uri: project.parentUri, managed: undefined } : project;
@@ -316,9 +320,11 @@ export class StudioLaunchpadView extends Disposable {
 		}
 		if (actions.profile) { this.profile = this._register(new LaunchpadProfile(t, actions.profile, actions.profile.readNotice, this.picker, () => this.updateNavigation(), actions.botChats?.storage)); }
 		const community = element('div', 'lp-community'); community.append(icon('organization'), element('h1', '', t('Community', '社区')), element('p', '', t('Coming soon', '暂未开放')));
+		const savedPage = this.savedPage();
 		for (const [id, page] of [['home', this.home.element], ['store', this.storePage], ['library', this.library.element], ['downloads', this.downloads.element], ['community', community], ['profile', this.profile?.element],
 			['workbench', this.workbench?.element]] as const) {
 			if (!page) { continue; }
+			if (id === savedPage) { this.active = id; }
 			page.id = `lp-page-${id}`; page.setAttribute('role', 'region');
 			if (id === 'workbench') { page.ariaLabel = t('Workbench', '工作台'); }
 			else { page.setAttribute('aria-labelledby', `lp-tab-${id}`); }
@@ -344,7 +350,12 @@ export class StudioLaunchpadView extends Disposable {
 		this.drop.append(icon('folder-opened'), t('Drop folders to import projects', '松开以导入项目文件夹')); this.drop.hidden = true;
 		this.element.append(chrome, this.shade, this.sidebar, this.panels, this.drop, this.picker.dialog);
 		this.setupSidebar(controls, commandsBar, utilities);
+		if (this.workbench && (savedPage === 'newTask' || savedPage === 'workbenchHome')) {
+			this.active = 'workbench';
+			this.workbench.showHome(savedPage === 'newTask');
+		}
 		this.select(this.active);
+		if (savedPage) { this.rememberPage(); }
 		if (this.active === 'home') { actions.botChats?.storage.store(homeSeenKey, true, StorageScope.PROFILE, StorageTarget.MACHINE); }
 	}
 
@@ -477,11 +488,33 @@ export class StudioLaunchpadView extends Disposable {
 		}
 	}
 
+	private savedPage(): string | undefined {
+		// A reload can happen before the profile's batched write reaches disk.
+		try {
+			const page = mainWindow.sessionStorage.getItem(lastPageKey);
+			if (page) { return page; }
+		} catch { /* The profile remains available when browser storage is disabled. */ }
+		return this.actions.botChats?.storage.get(lastPageKey, StorageScope.PROFILE);
+	}
+
+	private rememberPage(): void {
+		const storage = this.actions.botChats?.storage;
+		if (!storage) { return; }
+		// The Workbench and Collaboration restore their own account-scoped selections.
+		const page = this.workbench && (this.workbenchDetails || this.active === 'workbench') ? this.workbench.page : this.active;
+		try { mainWindow.sessionStorage.setItem(lastPageKey, page); } catch { /* Optional reload hint. */ }
+		if (storage.get(lastPageKey, StorageScope.PROFILE) !== page) {
+			storage.store(lastPageKey, page, StorageScope.PROFILE, StorageTarget.MACHINE);
+		}
+	}
+
 	select(id: Tab, projectUri?: string, fromWorkbench = false): void {
 		if (id !== 'library') { this.library.closeBotModal(); }
 		if (this.active === 'profile') { this.profile?.closeDetail(); }
+		const changed = this.active !== id || this.workbenchDetails !== fromWorkbench;
 		this.active = id;
 		this.workbenchDetails = id === 'library' && fromWorkbench;
+		if (changed) { this.rememberPage(); }
 		if (id === 'home') { this.brand.setAttribute('aria-current', 'page'); this.home.element.scrollTop = 0; }
 		else { this.brand.removeAttribute('aria-current'); }
 		if (this.compact.matches) { this.setCollapsed(true); }

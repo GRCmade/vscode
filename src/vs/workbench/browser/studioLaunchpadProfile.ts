@@ -105,6 +105,7 @@ export class LaunchpadProfile extends Disposable {
 	private readonly content = element('section', 'lp-profile-content');
 	private readonly list = element('div', 'lp-profile-list lp-scroll');
 	private readonly detail = element('section', 'lp-profile-detail');
+	private readonly placeholder = element('div', 'lp-profile-placeholder');
 	private readonly info = element('article', 'lp-profile-info lp-scroll');
 	private selected?: ProfileDetail;
 	private previousContact?: ProfileDetail;
@@ -114,9 +115,7 @@ export class LaunchpadProfile extends Disposable {
 	private readonly rowByKey = new Map<string, HTMLButtonElement>();
 	private readonly empty = element('div', 'lp-profile-empty');
 	private readonly recentTools = element('div', 'lp-recent-tools');
-	private readonly recentSearch = element('label', 'lp-search-field lp-recent-search');
 	private readonly recentFilter = element('input', 'lp-query');
-	private readonly searchChats: HTMLButtonElement;
 	private readonly createGroup: HTMLButtonElement;
 	private readonly search = element('label', 'lp-search-field');
 	private readonly filter = element('input', 'lp-query');
@@ -125,6 +124,8 @@ export class LaunchpadProfile extends Disposable {
 	private readonly readAll: HTMLButtonElement;
 	private readonly status = element('div', 'lp-message lp-profile-status');
 	private readonly debounce = this._register(new RunOnceScheduler(() => void this.load(), 220));
+	private restorePending = false;
+	private readonly restoreChat = this._register(new RunOnceScheduler(() => this.restoreLastChat(), 0));
 	private readonly filterChats = this._register(new RunOnceScheduler(() => {
 		if (this.active && this.section === 'activity') { this.renderRows(); this.list.scrollTop = 0; }
 	}, 120));
@@ -146,27 +147,23 @@ export class LaunchpadProfile extends Disposable {
 	private platform = false;
 	private account?: LaunchpadAccount;
 
-	constructor(private readonly t: LaunchpadLabel, private readonly actions: ProfileActions, private readonly readNative: (id: string) => void, private readonly picker: LaunchpadPicker, private readonly navigate: () => void, storage?: IStorageService) {
+	constructor(private readonly t: LaunchpadLabel, private readonly actions: ProfileActions, private readonly readNative: (id: string) => void, private readonly picker: LaunchpadPicker, private readonly navigate: () => void, private readonly storage?: IStorageService) {
 		super();
 		this.status.setAttribute('role', 'status'); this.filter.type = 'search'; this.filter.maxLength = 100;
 		this.filter.placeholder = t('Search friends and groups', '搜索好友和群聊'); this.filter.setAttribute('aria-label', this.filter.placeholder);
 		this.search.append(icon('search'), this.filter);
-		const searchLabel = t('Search recent chats', '搜索最近会话');
-		this.recentSearch.id = 'lp-recent-search'; this.recentSearch.hidden = true;
+		const recentSearch = element('label', 'lp-search-field');
 		this.recentFilter.type = 'search'; this.recentFilter.maxLength = 100;
-		this.recentFilter.placeholder = searchLabel; this.recentFilter.setAttribute('aria-label', searchLabel);
-		this.recentSearch.append(icon('search'), this.recentFilter);
-		const recentTool = (label: string, glyph: string, action: () => void) => {
-			const b = button('', glyph, action); b.title = label; b.setAttribute('aria-label', label); return b;
-		};
-		this.searchChats = recentTool(searchLabel, 'search', () => this.toggleRecentSearch(this.recentSearch.hidden === true));
-		this.searchChats.setAttribute('aria-controls', this.recentSearch.id); this.searchChats.setAttribute('aria-expanded', 'false');
-		this.createGroup = recentTool(t('Start a group chat', '发起群聊'), 'new-session', this.actions.createGroup);
-		this.recentTools.hidden = true; this.recentTools.append(this.searchChats, this.createGroup);
+		this.recentFilter.placeholder = t('Search', '搜索');
+		this.recentFilter.setAttribute('aria-label', t('Search recent chats', '搜索最近会话'));
+		recentSearch.append(icon('search'), this.recentFilter);
+		this.createGroup = button('', 'add', this.actions.createGroup);
+		this.createGroup.title = this.createGroup.ariaLabel = t('Start a group chat', '发起群聊');
+		this.recentTools.hidden = true; this.recentTools.append(recentSearch, this.createGroup);
 		this.recentFilter.addEventListener('input', e => { if (!(e as InputEvent).isComposing) { this.filterChats.schedule(); } });
 		this.recentFilter.addEventListener('compositionend', () => this.filterChats.schedule());
 		this.recentFilter.addEventListener('keydown', e => {
-			if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); this.toggleRecentSearch(false); }
+			if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); this.clearRecentSearch(); this.renderRows(); }
 		});
 		this.addContact = button(t('Add friend', '添加好友'), 'add', this.actions.addContact, 'lp-primary');
 		this.readAll = button(t('Mark all as read', '全部已读'), 'check-all', () => void this.markAllRead(), 'lp-outline');
@@ -197,14 +194,22 @@ export class LaunchpadProfile extends Disposable {
 		});
 		const rail = element('aside', 'lp-profile-rail lp-scroll'), body = element('div', 'lp-profile-body'), toolbar = element('header', 'lp-profile-toolbar');
 		const title = element('div', 'lp-profile-title'); title.append(this.heading, this.count); toolbar.append(title, this.recentTools, this.peopleTools, this.readAll);
-		rail.append(this.nav); body.append(toolbar, this.recentSearch, this.status, this.rows, this.empty);
+		rail.append(this.nav); body.append(toolbar, this.status, this.rows, this.empty);
 		this.list.append(body);
-		this.detail.hidden = true;
+		this.placeholder.setAttribute('aria-hidden', 'true');
+		this.placeholder.append(icon(groupGlyph));
+		this.info.hidden = true;
 		this.info.tabIndex = -1;
-		this.detail.append(this.info, actions.chat.element);
+		this.detail.append(this.placeholder, this.info, actions.chat.element);
 		this.content.append(this.list, this.detail);
 		this.element.append(rail, this.content);
-		this.setupListResize(storage);
+		this.setupListResize();
+		this._register(actions.chat.onDidOpen(target => {
+			const key = this.lastChatKey;
+			if (key && this.selected?.kind === 'chat') {
+				this.storage?.store(key, target, StorageScope.PROFILE, StorageTarget.MACHINE);
+			}
+		}));
 		this._register(actions.chat.onDidNavigate(target => {
 			if (this.selected?.kind !== 'chat') { return; }
 			if (target) { void this.openChat(target); }
@@ -217,7 +222,8 @@ export class LaunchpadProfile extends Disposable {
 		});
 	}
 
-	private setupListResize(storage?: IStorageService): void {
+	private setupListResize(): void {
+		const storage = this.storage;
 		const key = 'studio.launchpad.collaborationListWidth';
 		const handle = element('div', 'lp-profile-resize');
 		handle.tabIndex = 0;
@@ -264,41 +270,59 @@ export class LaunchpadProfile extends Disposable {
 
 	setInboxActionBusy(action: InboxAction, busy: boolean): void { (action === 'add-contact' ? this.addContact : this.createGroup).disabled = busy; }
 
-	private toggleRecentSearch(open: boolean, focus = true): void {
-		this.recentSearch.hidden = !open; this.searchChats.setAttribute('aria-expanded', String(open));
-		if (!open) { this.filterChats.cancel(); this.recentFilter.value = ''; }
-		if (focus) {
-			(open ? this.recentFilter : this.searchChats).focus();
-			if (!open) { this.renderRows(); }
-		}
+	private clearRecentSearch(): void {
+		this.filterChats.cancel();
+		this.recentFilter.value = '';
 	}
 
 	get detailLabel(): string | undefined { return this.selected?.label; }
 	get parentLabel(): string | undefined { return this.previousContact?.label ?? this.tabs.get(this.section)?.title; }
 
+	private get lastChatKey(): string | undefined {
+		return this.account?.scopeKey ? 'studio.launchpad.lastChat.' + this.account.scopeKey : undefined;
+	}
+
+	private restoreLastChat(): void {
+		if (!this.restorePending || !this.active || this.section !== 'activity' || this.selected ||
+			!this.account?.signedIn || this.inbox?.connection !== 'connected') { return; }
+		this.restorePending = false;
+		const key = this.lastChatKey;
+		const saved = key && this.storage?.getObject<{ conversation: string; user?: string }>(key, StorageScope.PROFILE);
+		if (!saved || typeof saved.conversation !== 'string' || !saved.conversation) { return; }
+		const row = this.inbox.items.find(item => item.id === saved.conversation);
+		// The recent page is bounded. Revalidate an older chat with the signed-in service.
+		const target = !row && typeof saved.user === 'string' ? { user: saved.user } : { conversation: saved.conversation, title: row?.name };
+		void this.openChat(target, 'chat:' + saved.conversation, !row);
+		this.rowByKey.get('chat:' + saved.conversation)?.scrollIntoView({ block: 'nearest' });
+	}
+
 	private showDetail(detail?: ProfileDetail): void {
+		this.restorePending = false;
 		if (this.selected) { this.rowByKey.get(this.selected.key)?.removeAttribute('aria-current'); }
 		this.selected = detail;
 		if (detail) { this.rowByKey.get(detail.key)?.setAttribute('aria-current', 'true'); }
-		this.detail.hidden = !detail;
+		this.placeholder.hidden = !!detail;
 		this.content.classList.toggle('has-detail', !!detail);
 		this.detail.ariaLabel = detail?.label ?? null;
-		this.info.hidden = detail?.kind === 'chat';
+		this.info.hidden = !detail || detail.kind === 'chat';
 		if (detail?.kind !== 'chat') { this.actions.chat.hide(); }
 		if (!detail || (this.info.hidden && !this.previousContact)) { this.info.replaceChildren(); }
 		this.filter.placeholder = detail ? this.t('Search', '搜索') : this.t('Search friends and groups', '搜索好友和群聊');
 		this.navigate();
 	}
 
-	openChat(target: LaunchpadChatTarget, key?: string): Promise<boolean> {
-		if (!this.active || !this.account?.signedIn || !(target.conversation || target.user)) { return Promise.resolve(false); }
+	async openChat(target: LaunchpadChatTarget, key?: string, verifyTarget = false): Promise<boolean> {
+		if (!this.active || !this.account?.signedIn || !(target.conversation || target.user)) { return false; }
 		if (!key) {
 			const id = target.conversation ?? this.inbox?.items.find(chat => chat.peerId === target.user)?.id;
 			key = id ? 'chat:' + id : 'person:' + target.user;
 		}
 		this.previousContact = this.selected?.kind === 'contact' && this.selected.key === key ? this.selected : undefined;
-		this.showDetail({ key, kind: 'chat', label: this.t('Chat', '聊天') });
-		return this.actions.chat.open(target);
+		const detail: ProfileDetail = { key, kind: 'chat', label: this.t('Chat', '聊天') };
+		this.showDetail(detail);
+		const opened = await this.actions.chat.open(target, verifyTarget);
+		if (!opened && verifyTarget && this.selected === detail) { this.closeDetail(); }
+		return opened;
 	}
 
 	back(restoreFocus = true): void {
@@ -320,8 +344,10 @@ export class LaunchpadProfile extends Disposable {
 
 	select(section: Section): void {
 		this.closeDetail();
+		this.restorePending = section === 'activity' && this.platform;
+		if (this.restorePending) { this.restoreChat.schedule(); }
 		if (this.section === section || (!this.platform && section !== 'notifications')) { return; }
-		if (this.section === 'activity') { this.toggleRecentSearch(false, false); }
+		if (this.section === 'activity') { this.clearRecentSearch(); }
 		this.debounce.cancel(); this.section = section; this.failure = undefined;
 		if (section === 'activity' || this.pending?.query !== this.query || this.pending.directory !== (section === 'people')) { this.pending = undefined; }
 		this.renderSection(); this.list.scrollTop = 0;
@@ -338,7 +364,8 @@ export class LaunchpadProfile extends Disposable {
 		if (!platform) { this.section = 'notifications'; } else if (!this.platform) { this.section = 'activity'; }
 		this.active = active; this.platform = platform; this.account = account; this.inbox = inbox; this.nativeNotices = notices; this.notificationUnread = notificationUnread;
 		this.dismissedSocialNoticeIds = dismissedSocialNoticeIds;
-		if (changed || !active) { this.closeDetail(); }
+		if (changed || !active) { this.closeDetail(); this.clearRecentSearch(); }
+		if (changed || enter || !active) { this.restorePending = active && this.section === 'activity'; }
 		if (changed) {
 			this.actions.chat.reset();
 			this.pending = undefined;
@@ -349,9 +376,10 @@ export class LaunchpadProfile extends Disposable {
 			this.failure = undefined;
 			this.scope = scope;
 			this.filter.value = '';
-			this.toggleRecentSearch(false, false);
 		}
 		if (changed || (active && repaint)) { this.renderSection(); }
+		// A specific chat or the notification bell can supersede the default during navigation.
+		if (this.restorePending && active && account?.signedIn && inbox?.connection === 'connected') { this.restoreChat.schedule(); }
 		if (active && (enter || changed)) { this.refresh(); }
 	}
 
@@ -595,7 +623,14 @@ export class LaunchpadProfile extends Disposable {
 		changing.add(action.id);
 		try {
 			await this.actions.changeConversation(action);
-			if (changing === this.changing) { this.failure = undefined; }
+			if (changing === this.changing) {
+				this.failure = undefined;
+				const key = this.lastChatKey;
+				if (action.setting === 'hide' && action.value && key &&
+					this.storage?.getObject<{ conversation: string }>(key, StorageScope.PROFILE)?.conversation === action.id) {
+					this.storage.remove(key, StorageScope.PROFILE);
+				}
+			}
 		} catch {
 			if (changing === this.changing) {
 				this.failure = { query: this.query, reason: 'change' }; this.renderRows();

@@ -30,6 +30,8 @@ export class StudioLaunchpadChat extends Disposable {
 	readonly element = element('div', 'lp-inline-chat');
 	private readonly navigation = this._register(new Emitter<LaunchpadChatTarget | undefined>());
 	readonly onDidNavigate = this.navigation.event;
+	private readonly opened = this._register(new Emitter<{ conversation: string; user?: string }>());
+	readonly onDidOpen = this.opened.event;
 	private readonly status = element('div', 'lp-inline-chat-status');
 	private readonly frames = this._register(new DisposableMap<string, ChatFrame>());
 	private active?: ChatFrame;
@@ -77,7 +79,7 @@ export class StudioLaunchpadChat extends Disposable {
 		this.frames.clearAndDisposeAll();
 	}
 
-	async open(target: LaunchpadChatTarget): Promise<boolean> {
+	async open(target: LaunchpadChatTarget, verifyTarget = false): Promise<boolean> {
 		if (this._store.isDisposed) { return false; }
 		const previous = this.request?.target;
 		if (previous && previous.conversation === target.conversation && previous.user === target.user) {
@@ -96,7 +98,7 @@ export class StudioLaunchpadChat extends Disposable {
 		this.deadline.schedule();
 		// Recheck membership and session validity in the extension even for a cached conversation.
 		const result = await this.commands.executeCommand<true | string>('studio.openLaunchpadInbox', request.id,
-			target.conversation, target.user, undefined, target.title).catch(() => undefined);
+			target.conversation, target.user, undefined, target.title, verifyTarget).catch(() => undefined);
 		if (request !== this.request) { return false; }
 		if (result !== true || !this.active) {
 			this.fail(typeof result === 'string' ? result : undefined);
@@ -173,6 +175,7 @@ export class StudioLaunchpadChat extends Disposable {
 		this.status.replaceChildren();
 		frame.surface.hidden = false;
 		setOverlayLoading(frame.surface, false);
+		this.opened.fire({ conversation: view.id, user: request.target.user });
 		if (focus) { frame.webview.focus(); }
 		return true;
 	}

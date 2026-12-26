@@ -198,6 +198,7 @@ export class StudioLaunchpadView extends Disposable {
 			const row = element('div', 'lp-tab-row');
 			const b = button('', glyph, () => {
 				if (id === 'library') { this.library.leaveUpdates(); }
+				if (id === 'profile') { this.showSocial('activity'); return; }
 				this.select(id);
 			});
 			b.id = `lp-tab-${id}`; b.dataset.tab = id; b.setAttribute('aria-controls', `lp-page-${id}`);

@@ -556,9 +556,6 @@
 .lp-profile-entry .lp-social-text > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .lp-conversation-meta,.lp-profile-time { display: grid; justify-items: end; gap: 3px; min-width: 0; max-width: 55%; flex: 0 1 auto; color: var(--lp-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .lp-profile-time time { white-space: nowrap; }
-.lp-notice-meta { grid-template-columns: auto 6px; align-items: center; gap: 6px; }
-.lp-notice-meta time { grid-column: 1; }
-.lp-notice-dot { grid-column: 2; width: 6px; height: 6px; border-radius: 50%; background: var(--lp-accent); }
 .lp-conversation-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 3px 6px; }
 .lp-conversation-badges > .codicon { font-size: 13px; }
 .lp-entry-detail { display: grid; gap: 6px; padding-block: 7px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -703,3 +700,53 @@
 .monaco-workbench .studio-quick-input .quick-input-titlebar { background: transparent !important; padding-inline: 10px; }
 .monaco-workbench .studio-quick-input .quick-input-title { font-size: 14px; font-weight: 600; }
 .monaco-workbench .studio-quick-input :is(.monaco-inputbox,.monaco-list-row,.monaco-button) { border-radius: 8px; }
+
+/* The launchpad bell and section links show the same account-scoped counts as the tray. */
+.studio-launchpad #lp-tab-notifications { position: relative; overflow: visible; }
+.studio-launchpad .lp-notice-count, .studio-launchpad .lp-bell-count {
+	display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; min-width: 19px; height: 19px;
+	font-size: 11px; font-weight: 600; line-height: 1; padding: 0 5px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground);
+}
+.studio-launchpad .lp-bell-count { position: absolute; top: -3px; right: -7px; min-width: 15px; height: 15px; font-size: 10px; pointer-events: none; }
+.studio-launchpad .lp-notice-count { margin-inline-end: 8px; flex: none; }
+.studio-launchpad .lp-notice-count:hover { outline: 1px solid var(--lp-accent); background: var(--vscode-badge-background); }
+.studio-launchpad .lp-source-notifications { -webkit-app-region: no-drag; white-space: nowrap; font-size: 12px; gap: 5px; padding-inline: 6px; }
+.studio-launchpad .lp-notifications { display: flex; flex-direction: column; container-type: inline-size; max-width: 1440px; margin-inline: auto; padding: var(--lp-pad); gap: 14px; user-select: text; }
+.lp-notice-head, .lp-notice-filters, .lp-notice-batch, .lp-notice-actions, .lp-notice-pages, .lp-notice-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.lp-notifications h1 { font-size: 23px; line-height: 1.35; color: var(--lp-strong); font-weight: 600; margin: 0 auto 0 0; }
+.lp-notifications h2 { font-size: 16px; line-height: 1.4; color: var(--lp-strong); margin: 0; }
+.lp-notice-filters { padding-block-end: 14px; border-bottom: 1px solid var(--lp-line); }
+.lp-notice-filters :is(select, input) { min-width: 0; height: 31px; border: 1px solid var(--lp-edge); border-radius: 5px; padding-inline: 9px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); font: inherit; }
+.lp-notice-filters select { cursor: pointer; }
+.lp-notice-filters input[type=search] { flex: 1 1 140px; max-width: 320px; margin-inline-start: auto; }
+.studio-launchpad .lp-notice-filters button { padding: 7px 11px; border-radius: 5px; }
+.studio-launchpad .lp-notice-filters button[aria-pressed=true] { background: var(--lp-active); color: var(--lp-strong); }
+.lp-notice-batch:empty, .lp-notice-status:empty, .lp-notice-pages:empty { display: none; }
+.lp-notice-body { min-height: 0; display: flex; flex: 1; gap: 14px; position: relative; }
+.lp-notice-list { flex: 1; min-width: 0; overflow-y: auto; }
+.lp-notice-detail { min-width: 0; flex: 0 0 clamp(260px,35%,500px); overflow-y: auto; padding: 18px; background: var(--lp-panel); border: 1px solid var(--lp-line); border-radius: 8px; overflow-wrap: anywhere; }
+.lp-notice-detail :is(p,h2) { margin-block: 14px; white-space: pre-wrap; user-select: text; }
+.lp-notice-detail p { font-size: 14px; line-height: 1.6; }
+.lp-notice-list h2 { font-size: 12px; font-weight: 500; color: var(--lp-muted); padding-block: 10px; }
+.lp-notice-row { display: flex; gap: 12px; padding: 12px 8px; align-items: center; border-bottom: 1px solid var(--lp-line); }
+.lp-notice-row:hover { background: var(--lp-hover); }
+.vs-dark .lp-notice-row input[type=checkbox], .hc-black .lp-notice-row input[type=checkbox] { color-scheme: dark; }
+.lp-notice-row input[type=checkbox] { width: 15px; height: 15px; margin: 0; accent-color: var(--lp-accent); flex: none; }
+.studio-launchpad .lp-notice-row button.lp-notice-main { min-width: 0; flex: 1; align-items: stretch; text-align: start; display: flex; flex-direction: column; gap: 6px; background: none; padding: 4px 0; height: auto; white-space: normal; user-select: text; }
+.lp-notice-sub { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.lp-notice-sub strong { color: var(--lp-accent); font-weight: 500; }
+.lp-notice-sub time { margin-inline-start: auto; }
+.lp-notice-sub, .lp-notice-detail small, .lp-notice-status { font-size: 12px; line-height: 1.5; color: var(--lp-muted); }
+.lp-notice-title { font-size: 14px; overflow-wrap: anywhere; }
+.lp-notice-row.unread .lp-notice-title { font-weight: 600; color: var(--lp-strong); }
+.lp-notice-description { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--lp-muted); }
+.lp-notice-pages { justify-content: end; }
+.lp-notice-empty { display: grid; gap: 12px; justify-items: center; padding-block: 10vh; color: var(--lp-muted); }
+.lp-notice-empty > .codicon { font-size: 28px; }
+@container (max-width: 680px) {
+	.lp-notice-head h1 { flex-basis: 100%; }
+	.lp-notice-filters input[type=search] { flex-basis: 100%; max-width: none; }
+	.lp-notice-detail { position: absolute; inset: 0; background: var(--lp-bg); z-index: 1; }
+	.lp-notice-row { flex-wrap: wrap; gap: 6px; }
+	.lp-notice-row > button.lp-outline { margin-inline-start: auto; }
+}

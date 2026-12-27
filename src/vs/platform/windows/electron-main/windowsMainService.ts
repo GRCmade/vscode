@@ -367,7 +367,7 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 		}
 	}
 
-	async openStudioLaunchpad(background = false, page: 'home' | 'inbox' | 'store' = 'home'): Promise<ICodeWindow> {
+	async openStudioLaunchpad(background = false, page: 'home' | 'inbox' | 'store' = 'home', notice?: string): Promise<ICodeWindow> {
 		const existing = this.getWindows().find(window => window.isStudioLaunchpad && window.win && !window.win.isDestroyed());
 		const window = existing ?? await (this.launchpadOpening ??= this.openInBrowserWindow({
 			forceNewWindow: true,
@@ -377,7 +377,7 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 		if (!background && !this.lifecycleMainService.quitRequested && window.win) {
 			window.showStudioLaunchpad();
 			if (existing || page !== 'home') {
-				window.sendWhenReady('vscode:runAction', CancellationToken.None, { id: page === 'store' ? 'studio.internalOpenStoreTab' : page === 'inbox' ? 'studio.internalOpenLaunchpadInbox' : 'studio.internalShowLaunchpad', from: 'menu' });
+				window.sendWhenReady('vscode:runAction', CancellationToken.None, notice ? { id: 'studio.internalOpenNotificationCenter', args: [notice], from: 'menu' } : { id: page === 'store' ? 'studio.internalOpenStoreTab' : page === 'inbox' ? 'studio.internalOpenLaunchpadInbox' : 'studio.internalShowLaunchpad', from: 'menu' });
 			}
 		}
 		return window;

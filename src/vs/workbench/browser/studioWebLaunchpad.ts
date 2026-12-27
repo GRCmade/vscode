@@ -25,6 +25,7 @@ import { FileOperationResult, IFileService, toFileOperationResult } from '../../
 import { IHoverService } from '../../platform/hover/browser/hover.js';
 import { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
 import { ILabelService } from '../../platform/label/common/label.js';
+import { hasKey } from '../../base/common/types.js';
 import { INotificationService } from '../../platform/notification/common/notification.js';
 import { IOpenerService } from '../../platform/opener/common/opener.js';
 import { IProductService } from '../../platform/product/common/productService.js';
@@ -107,7 +108,6 @@ export class StudioWebLaunchpad extends Disposable {
 	private readonly view: StudioLaunchpadView;
 	private readonly settings: StudioLaunchpadSettings;
 	private readonly refreshInbox = this._register(new RunOnceScheduler(() => void this.readInbox(), 160));
-	private readonly refreshNotices = this._register(new RunOnceScheduler(() => void this.readNotices(), 160));
 	private readonly projectReads = this._register(new MutableDisposable<Throttler>());
 	private readonly projectRefresh = this._register(new RunOnceScheduler(() => {
 		const reads = this.projectReads.value ?? (this.projectReads.value = new Throttler());
@@ -120,8 +120,6 @@ export class StudioWebLaunchpad extends Disposable {
 	private accountRevision = 0;
 	private inbox?: LaunchpadInbox;
 	private inboxRevision = 0;
-	private socialUnread = false;
-	private noticeRevision = 0;
 	private projects?: LaunchpadProject[];
 	private libraryExtras?: LibraryExtras;
 	private readonly missingProjects = new Set<string>();
@@ -235,6 +233,7 @@ export class StudioWebLaunchpad extends Disposable {
 			contextMenu, hoverService,
 			cover: projectCoverReader(files, uri => !!this.localUri(uri) && !uri.query && !uri.fragment),
 			settings: () => run(commands.executeCommand('studio.openSettings', { section: 'account', target: 'user' })),
+			center: notices,
 			profile: {
 				contextMenu,
 				signIn: () => run(commands.executeCommand('studio.launchpadSignIn')),
@@ -245,18 +244,18 @@ export class StudioWebLaunchpad extends Disposable {
 					message: studioLabel(`Remove “${name}” from your friends?`, `从好友中移除「${name}」？`),
 					primaryButton: studioLabel('Remove friend', '移除好友'),
 				})).confirmed,
-				social: (query, directory) => this.readSocial(query, directory),
-				change: async action => { await commands.executeCommand('studio.changeSocial', action); this.refreshNotices.schedule(); },
+				social: (query, directory, requests) => this.readSocial(query, directory, requests),
+				change: async action => {
+					if (action.action.endsWith('-group')) {
+						if (!await commands.executeCommand('studio.internalGroupDecision', this.account?.scopeKey, action.id, action.action === 'accept-group')) { throw new Error('Group request unavailable'); }
+					} else {
+						await commands.executeCommand('studio.changeSocial', action);
+					}
+					this.notices.refresh();
+				},
 				changeConversation: async action => {
 					await commands.executeCommand('studio.changeLaunchpadConversation', action);
 					this.refreshInbox.schedule(); this.view.refreshDirectory();
-				},
-				readNotice: id => run(notices.read(id)),
-				readAllNotices: async () => {
-					const account = this.account?.signedIn ? this.account.scopeKey : undefined;
-					await notices.readAll();
-					if (account && account === this.account?.scopeKey && this.account.signedIn) { await commands.executeCommand('studio.markAllNoticesRead', account); }
-					this.refreshNotices.schedule();
 				},
 			},
 			catalog: async request => {
@@ -276,7 +275,7 @@ export class StudioWebLaunchpad extends Disposable {
 		for (const part of parts) { part.inert = true; }
 		this._register(toDisposable(() => {
 			++this.revision;
-			++this.accountRevision; ++this.inboxRevision; ++this.noticeRevision;
+			++this.accountRevision; ++this.inboxRevision;
 			start.setVisible('launchpad', false);
 			for (const part of parts) { part.inert = false; }
 			this.view.element.remove();
@@ -345,7 +344,7 @@ export class StudioWebLaunchpad extends Disposable {
 		this._register(addDisposableListener(document, 'visibilitychange', () => { visible(); this.refreshProfile(); }));
 		const poll = mainWindow.setInterval(() => this.refreshProfile(), 60_000);
 		this._register(toDisposable(() => mainWindow.clearInterval(poll)));
-		const inboxPoll = mainWindow.setInterval(() => { if (!document.hidden) { notices.refresh(); } }, 5_000);
+		const inboxPoll = mainWindow.setInterval(() => { if (!document.hidden) { notices.refresh(); } }, 2_500);
 		this._register(toDisposable(() => mainWindow.clearInterval(inboxPoll)));
 		const activityPoll = mainWindow.setInterval(() => this.view.refreshLibraryActivity(), 2_000);
 		this._register(toDisposable(() => mainWindow.clearInterval(activityPoll)));
@@ -385,8 +384,8 @@ export class StudioWebLaunchpad extends Disposable {
 		this.account = account;
 		if (!this.builtinProjects) { this.scheduleBuiltins(); }
 		if (changed) {
-			++this.inboxRevision; ++this.noticeRevision;
-			if (ownerChanged || (!account.signedIn && account.status !== 'checking')) { this.inbox = undefined; this.socialUnread = false; }
+			++this.inboxRevision;
+			if (ownerChanged || (!account.signedIn && account.status !== 'checking')) { this.inbox = undefined; }
 			this.refreshProfile();
 		}
 		this.paint();
@@ -395,16 +394,16 @@ export class StudioWebLaunchpad extends Disposable {
 	private refreshProfile(): void {
 		this.notices.refresh();
 		if (!this.account?.signedIn || document.hidden || this.view.element.hidden || this._store.isDisposed) { return; }
-		this.refreshInbox.schedule(); this.refreshNotices.schedule(); this.view.refreshSocial();
+		this.refreshInbox.schedule(); this.view.refreshSocial();
 	}
 
-	private async readSocial(query: string, includeDirectory: boolean): Promise<SocialResult> {
+	private async readSocial(query: string, includeDirectory: boolean, requests?: boolean): Promise<SocialResult> {
 		const [result, directory] = await Promise.all([
-			this.commands.executeCommand<SocialResult>('studio.getSocialSnapshot', query, undefined, this.account?.scopeKey),
+			this.commands.executeCommand<SocialResult>('studio.getSocialSnapshot', query, requests ? 'requests' : undefined, this.account?.scopeKey),
 			includeDirectory ? this.commands.executeCommand<LaunchpadDirectory>('studio.getLaunchpadDirectory').catch(() => undefined) : undefined,
 		]);
 		if (!result) { throw new Error('Social data unavailable'); }
-		if ('unavailable' in result) { return directory ? { people: [], favorites: [], notices: [], directory } : result; }
+		if (hasKey(result, { unavailable: true })) { return directory ? { people: [], favorites: [], requests: [], directory } : result; }
 		return { ...result, directory, directoryUnavailable: includeDirectory && !directory };
 	}
 
@@ -416,16 +415,6 @@ export class StudioWebLaunchpad extends Disposable {
 		const snapshot: LaunchpadInbox = inbox ?? { connection: 'offline', items: [], message: studioLabel('Recent chats are unavailable.', '暂时无法读取最近会话。') };
 		const next = (snapshot.connection === 'offline' || snapshot.connection === 'connecting') && this.inbox?.items.length ? { ...snapshot, items: this.inbox.items } : snapshot;
 		if (JSON.stringify(next) !== JSON.stringify(this.inbox)) { this.inbox = next; this.paint(); }
-	}
-
-	private async readNotices(): Promise<void> {
-		if (!this.account?.signedIn || document.hidden || this._store.isDisposed) { return; }
-		const revision = ++this.noticeRevision;
-		const unread = await this.commands.executeCommand<boolean>('studio.hasUnreadNotices', this.account.scopeKey).catch(() => undefined);
-		if (revision === this.noticeRevision && !this._store.isDisposed && typeof unread === 'boolean' && unread !== this.socialUnread) {
-			this.socialUnread = unread;
-			this.paint();
-		}
 	}
 
 	private hostUri(uri: URI): URI | undefined {
@@ -576,7 +565,7 @@ export class StudioWebLaunchpad extends Disposable {
 			collaborationPending: state ? state.workspaceRestoring : !this.startVisibilitySettled,
 			libraryLoading: recent === undefined || !!state && !recent.length && !this.builtinProjects?.length && !this.builtinSettled,
 			platform: !!state?.platform, account: this.account, inbox: this.inbox, canCreate: !!state?.canCreate && !state.busy,
-			notices: this.notices.list(), notificationUnread: this.socialUnread || this.notices.hasUnread(), dismissedSocialNoticeIds: this.notices.dismissedSocialNoticeIds });
+			notificationUnread: this.notices.hasUnread() });
 	}
 
 	private projectScopeReady(): boolean {

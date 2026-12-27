@@ -179,9 +179,8 @@ export class DesktopMain extends Disposable {
 		this._register(CommandsRegistry.registerCommand('studio.internalIsLaunchpad', () => !!this.configuration.isStudioLaunchpad));
 		this._register(CommandsRegistry.registerCommand('studio.internalRevealStore', accessor => accessor.get(INativeHostService).openStudioLaunchpadStore()));
 		this._register(CommandsRegistry.registerCommand('studio.internalRevealChat', accessor => accessor.get(INativeHostService).openStudioLaunchpadInbox()));
-		const inbox = this._register(instantiationService.createInstance(StudioNotificationInbox));
 		if (this.configuration.isStudioLaunchpad) {
-			inbox.observeOnly();
+			const inbox = this._register(instantiationService.createInstance(StudioNotificationInbox));
 			this._register(instantiationService.createInstance(StudioLaunchpad, inbox));
 		}
 	}

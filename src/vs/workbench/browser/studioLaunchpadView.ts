@@ -16,6 +16,8 @@ import { StorageScope, StorageTarget } from '../../platform/storage/common/stora
 import type { IQuickInputService } from '../../platform/quickinput/common/quickInput.js';
 import { STEAMHARNESS_ICON_DATA_URI } from '../common/studioBranding.js';
 import { glyph, LaunchpadProject, openProjectLabel, picture } from './studioLaunchpadCards.js';
+import { LaunchpadNotifications } from './studioLaunchpadNotifications.js';
+import type { NoticeCategory, StudioNotice, StudioNotificationInbox } from './studioNotificationInbox.js';
 import { LaunchpadHome } from './studioLaunchpadHome.js';
 import { LaunchpadLibrary, LibraryActions, LibraryProjectCategory } from './studioLaunchpadLibrary.js';
 import { LaunchpadEntryWorkbench } from './studioLaunchpadBotChats.js';
@@ -23,7 +25,7 @@ import { workbenchEntries } from './studioLaunchpadWorkbenchCatalogue.js';
 import type { BotChatActions } from './studioLaunchpadBotChatFrame.js';
 import { button, element, icon, LaunchpadLabel, LaunchpadOption, LaunchpadPicker, LaunchpadSearch } from './studioLaunchpadPicker.js';
 import type { LaunchpadChatTarget } from './studioLaunchpadChat.js';
-import { avatar, LaunchpadAccount, LaunchpadInbox, LaunchpadProfile, ProfileActions, StudioNotice } from './studioLaunchpadProfile.js';
+import { avatar, LaunchpadAccount, LaunchpadInbox, LaunchpadProfile, ProfileActions } from './studioLaunchpadProfile.js';
 import { LaunchpadStore, StoreActions } from './studioLaunchpadStore.js';
 import { StudioLaunchpadStoreFrame } from './studioLaunchpadStoreFrame.js';
 import { StudioLaunchpadUpdate, type LaunchpadVersion } from './studioLaunchpadUpdate.js';
@@ -40,8 +42,7 @@ export interface LaunchpadToolbar {
 export interface LaunchpadState {
 	windows: LaunchpadProject[]; recent: LaunchpadProject[]; platform: boolean; canCreate: boolean;
 	builtinProjects?: LaunchpadProject[];
-	account?: LaunchpadAccount; inbox?: LaunchpadInbox; notices: StudioNotice[]; notificationUnread: boolean;
-	dismissedSocialNoticeIds?: ReadonlySet<string>;
+	account?: LaunchpadAccount; inbox?: LaunchpadInbox; notificationUnread: boolean;
 	libraryCategory?: LibraryProjectCategory;
 	libraryLoading?: boolean;
 	libraryPreview?: boolean;
@@ -59,12 +60,13 @@ interface LaunchpadActions extends Omit<LibraryActions, 'importProjects'>, Store
 	addFolders(folders: URI[]): void;
 	importLink(value: string): void;
 	open(): void; workspace(): void; settings(): void;
-	profile?: ProfileActions & { readNotice(id: string): void };
+	profile?: ProfileActions;
+	center?: StudioNotificationInbox;
 }
 const assistantProjectId = 'a3aca697-b086-459b-84e4-d357ad2d9fb2';
 const homeSeenKey = 'studio.launchpad.homeSeen';
 const lastPageKey = 'studio.launchpad.lastPage';
-type Tab = 'home' | 'store' | 'library' | 'downloads' | 'community' | 'profile' | 'workbench';
+type Tab = 'home' | 'store' | 'library' | 'downloads' | 'community' | 'profile' | 'workbench' | 'notifications';
 
 export class StudioLaunchpadView extends Disposable {
 	readonly element = element('div', 'studio-launchpad');
@@ -91,6 +93,11 @@ export class StudioLaunchpadView extends Disposable {
 	private readonly latestNotice: HTMLButtonElement;
 	private readonly noticeContent = element('span');
 	private readonly bell: HTMLButtonElement;
+	private readonly center?: LaunchpadNotifications;
+	private readonly total = element('span', 'lp-bell-count');
+	private readonly badges = new Map<NoticeCategory, HTMLButtonElement>();
+	private readonly sourceButton: HTMLButtonElement;
+	private previousTab: Tab = 'home';
 	private collapsed = false;
 	private readonly picker: LaunchpadPicker;
 	private readonly search: LaunchpadSearch;
@@ -164,8 +171,16 @@ export class StudioLaunchpadView extends Disposable {
 				section: t('Recently opened projects', '最近打开的项目'), avatarUrl: projectAvatarSource(p.avatarUrl, p.projectType),
 				description: p.path, run: () => this.select('library', p.uri) }))];
 		}, query => this.workbench?.searchMessages(query) ?? Promise.resolve([])));
-		this.bell = tool(t('Studio notifications', 'Studio 通知'), 'bell', () => { this.select('profile'); this.profile?.select('notifications'); });
-		this.bell.hidden = !actions.profile;
+		if (actions.center) { this.center = this._register(new LaunchpadNotifications(t, actions.center, notice => this.openNotification(notice))); }
+		this.bell = tool(t('Studio notifications', 'Studio 通知'), 'bell', () => this.showNotifications());
+		this.bell.id = 'lp-tab-notifications';
+		this.bell.setAttribute('aria-controls', 'lp-page-notifications');
+		this.bell.hidden = !this.center;
+		this.total.hidden = true;
+		this.bell.append(this.total);
+		this.sourceButton = button(t('Notifications', '通知'), 'mail', () => this.showNotifications(this.source()), 'lp-source-notifications');
+		this.sourceButton.hidden = true;
+		location.append(this.sourceButton);
 		this.settingsButton = button('', '', actions.settings, 'lp-account');
 		this.settingsButton.title = this.settingsButton.ariaLabel = t('Account and settings', '账号与设置');
 		this.accountUsage = this._register(new StudioAccountUsage(this.settingsButton, commands, language));
@@ -214,6 +229,14 @@ export class StudioLaunchpadView extends Disposable {
 			b.append(element('span', 'lp-tab-caption', name));
 			this.tabButtons.set(id, b);
 			row.append(b);
+			if (this.center && (id === 'library' || id === 'profile' || id === 'store')) {
+				const source = id === 'profile' ? 'collaboration' : id;
+				const badge = button('', '', () => this.showNotifications(source), 'lp-notice-count');
+				badge.hidden = true;
+				badge.title = t(`${name} notifications`, `${name}通知`);
+				this.badges.set(source, badge);
+				row.append(badge);
+			}
 			this.tabs.append(row);
 		}
 		// Keep the status actionable without nesting buttons or changing the name of the destination.
@@ -258,6 +281,10 @@ export class StudioLaunchpadView extends Disposable {
 		this.library = this._register(new LaunchpadLibrary(t, {
 			...actions,
 			storeUpdateCountChanged: showUpdates,
+			storeUpdateAvailable: (project, version) => {
+				if (actions.center?.scope !== this.state?.account?.workspaceOwner) { return; }
+				void actions.center?.request({ kind: 'update', id: project.uri, title: project.name, version, uri: project.uri }).catch(() => undefined);
+			},
 			listView: actions.botChats?.storage.getBoolean('studio.launchpad.libraryListView', StorageScope.PROFILE),
 			setListView: list => actions.botChats?.storage.store('studio.launchpad.libraryListView', list, StorageScope.PROFILE, StorageTarget.MACHINE),
 			inWorkbench: project => workbenchEntries(project).some(entry => this.workbench?.isJoined(project, entry)),
@@ -332,11 +359,11 @@ export class StudioLaunchpadView extends Disposable {
 			onlineStore.element.hidden = true;
 			this.storePage.append(onlineStore.element);
 		}
-		if (actions.profile) { this.profile = this._register(new LaunchpadProfile(t, actions.profile, actions.profile.readNotice, this.picker, () => this.updateNavigation(), actions.botChats?.storage)); }
+		if (actions.profile) { this.profile = this._register(new LaunchpadProfile(t, actions.profile, this.picker, () => this.updateNavigation(), actions.botChats?.storage)); }
 		const community = element('div', 'lp-community'); community.append(icon('organization'), element('h1', '', t('Community', '社区')), element('p', '', t('Coming soon', '暂未开放')));
 		const savedPage = this.savedPage();
 		for (const [id, page] of [['home', this.home.element], ['store', this.storePage], ['library', this.library.element], ['downloads', this.downloads.element], ['community', community], ['profile', this.profile?.element],
-			['workbench', this.workbench?.element]] as const) {
+			['notifications', this.center?.element], ['workbench', this.workbench?.element]] as const) {
 			if (!page) { continue; }
 			if (id === savedPage) { this.active = id; }
 			page.id = `lp-page-${id}`; page.setAttribute('role', 'region');
@@ -346,8 +373,9 @@ export class StudioLaunchpadView extends Disposable {
 		}
 		const foot = element('footer', 'lp-sidebar-footer');
 		this.latestNotice = button('', 'bell', () => {
-			const notice = this.state?.inbox?.latestNotice;
-			if (notice?.conversation) { void this.openChat({ conversation: notice.conversation, title: notice.title }); }
+			const latest = this.actions.center?.summary?.latest;
+			if (latest?.origin === 'chat') { this.openNotification(latest); }
+			else if (latest) { this.showNotifications(undefined, latest.id); }
 		}, 'lp-latest-notice');
 		this.latestNotice.hidden = true;
 		this.latestNotice.append(this.noticeContent);
@@ -456,7 +484,48 @@ export class StudioLaunchpadView extends Disposable {
 		return this.state?.platform ? this.onlineStore?.detail : this.store.detailOpen ? 'project' : undefined;
 	}
 
+	private source(): NoticeCategory | undefined {
+		return this.active === 'profile' ? 'collaboration' : this.active === 'store' || this.active === 'library' ? this.active : undefined;
+	}
+
+	showNotifications(category?: NoticeCategory, id?: string): void {
+		if (!this.center) { return; }
+		if (this.active !== 'notifications') { this.previousTab = this.active; }
+		this.center.configure(category);
+		this.select('notifications');
+		if (id) { void this.center.show(id); }
+	}
+
+	private openNotification(row: StudioNotice): void {
+		const target = row.target;
+		if (!target) { return; }
+		if (target.type === 'chat' && target.id) { void this.openChat({ conversation: target.id, title: row.title }); return; }
+		if (target.type === 'im-group' && target.id) { void this.openChat({ conversation: 'group_' + target.id, title: row.detail }); return; }
+		if (target.type === 'friend') { this.showSocial('people'); return; }
+		if (row.origin === 'online') {
+			void this.actions.center?.request({ kind: 'settings', id: row.id }).catch(() => this.notifications.warn(this.t('Sign in to view this notification.', '请登录后查看通知。')));
+			return;
+		}
+		if (target.type === 'download') { this.select('downloads'); return; }
+		if (target.type === 'permissions') { void this.commands.executeCommand('studio.openSettings', { section: 'permissions', target: 'user' }); return; }
+		const projects = [...this.state?.recent ?? [], ...this.state?.builtinProjects ?? [], ...this.state?.windows ?? []];
+		const project = projects.find(p => p.uri === row.uri && (!target.ref || p.projectId === target.ref));
+		if (project && target.type === 'run' && this.workbench && target.entry && target.ref && target.id) {
+			const entry = workbenchEntries(project).find(candidate => candidate.entryId === target.entry);
+			if (entry) {
+				this.select('workbench');
+				this.workbench.openPreview(project, entry, { requestId: row.id, entryId: target.entry, projectId: target.ref,
+					...(target.session ? { conversationId: target.session, turnId: target.id } : { runId: target.id }) });
+				return;
+			}
+		}
+		this.select('library', project?.uri);
+		if (!project && target.type === 'update') { this.library.showUpdates(); }
+		else if (!project) { this.notifications.warn(this.t('Project not found in Library.', '未能在仓库中找到项目。')); }
+	}
+
 	private goBack(): void {
+		if (this.active === 'notifications') { this.select(this.previousTab); return; }
 		if (this.active === 'profile' && this.profile?.detailLabel) {
 			this.profile.back();
 		} else if (this.active === 'library' && !this.workbenchDetails && (this.library.detailOpen || this.library.groupName)) {
@@ -479,8 +548,9 @@ export class StudioLaunchpadView extends Disposable {
 		const path = JSON.stringify([root, detail, group, store, social, socialParent]);
 		if (path === this.navigationPath) { return; }
 		this.navigationPath = path;
-		const page = root === 'home' ? this.brand.title : root === 'workbench' ? t('Workbench', '工作台') : this.tabButtons.get(root)?.title ?? '';
-		const parent = socialParent ?? (detail && group ? group : store || detail || group ? page : t('Workbench', '工作台'));
+		this.sourceButton.hidden = !this.center || !this.source();
+		const page = root === 'notifications' ? t('Notifications', '通知中心') : root === 'home' ? this.brand.title : root === 'workbench' ? t('Workbench', '工作台') : this.tabButtons.get(root)?.title ?? '';
+		const parent = this.active === 'notifications' ? this.tabButtons.get(this.previousTab)?.title ?? t('Workbench', '工作台') : socialParent ?? (detail && group ? group : store || detail || group ? page : t('Workbench', '工作台'));
 		this.back.hidden = this.active === 'home' || this.active === 'workbench' || !(this.workbench || store || detail || group || social);
 		this.back.title = this.back.ariaLabel = t(`Back to ${parent}`, `返回${parent}`);
 		this.pageName.textContent = this.pageButton.title = this.pageButton.ariaLabel = page;
@@ -599,6 +669,9 @@ export class StudioLaunchpadView extends Disposable {
 		const account = this.state?.account;
 		if (!p?.scope || account?.scopeKey && p.scope !== account.scopeKey || account?.status === 'signed-out' || account?.status === 'expired') { return false; }
 		if (!this.downloads.update(p)) { return false; }
+		if (['complete', 'failed', 'cancelled'].includes(p.stage) && this.actions.center?.scope === p.scope) {
+			void this.actions.center.request({ kind: 'transfer', id: p.id, title: p.title, version: p.version, stage: p.stage, operation: p.kind }).catch(() => undefined);
+		}
 		if (p.kind === 'update' && p.stage === 'complete') { this.library.refreshStoreUpdates(); }
 		if (reveal && this.active !== 'downloads') { this.select('downloads'); }
 		return true;
@@ -711,16 +784,28 @@ export class StudioLaunchpadView extends Disposable {
 			this.settingsButton.replaceChildren(avatar(initial, src), this.accountName, icon('settings-gear'));
 			this.avatarFace = { key: toolbar.key, initial, src };
 		}
-		const notice = state.platform && state.account?.signedIn ? state.inbox?.latestNotice : undefined;
-		this.latestNotice.hidden = !notice?.conversation;
+		const summary = this.actions.center?.summary;
+		const notice = summary?.latest;
+		this.latestNotice.hidden = !notice;
+		const count = summary?.unread ?? 0;
+		this.total.hidden = count === 0;
+		this.total.textContent = count > 99 ? '99+' : String(count);
+		this.bell.ariaLabel = count ? this.t(`${count} unread notifications`, `${count} 条未读通知`) : this.bell.title;
+		for (const [key, badge] of this.badges) {
+			const unread = summary?.counts[key] ?? 0;
+			badge.hidden = unread === 0;
+			badge.textContent = unread > 99 ? '99+' : String(unread);
+			badge.ariaLabel = badge.title + ' ' + unread;
+		}
+		this.center?.update(this.active === 'notifications');
 		const preview = notice ? `${notice.title}${notice.detail ? `: ${notice.detail}` : ''}` : '';
 		if (this.noticeContent.textContent !== preview) { this.noticeContent.textContent = this.latestNotice.title = preview; }
-		this.bell.classList.toggle('lp-has-unread', toolbar.unread);
+		this.bell.classList.toggle('lp-has-unread', toolbar.unread && !count);
 		this.updateLibraryVisibility();
 		this.updateLibrary();
 		this.updateStoreVisibility();
 		if (this.active === 'store' && state.platform !== previous?.platform) { this.updateNavigation(); }
-		this.profile?.update(this.active === 'profile', state.platform, state.account, state.inbox, state.notices, state.notificationUnread, state.dismissedSocialNoticeIds, state.collaborationPending);
+		this.profile?.update(this.active === 'profile', state.platform, state.account, state.inbox, state.collaborationPending);
 		this.picker.update();
 		this.search.update();
 	}

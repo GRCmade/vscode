@@ -16,7 +16,6 @@ interface BillingPreview {
 	unavailable?: false;
 	balance: string;
 	conversion?: string;
-	separateAccount?: boolean;
 	empty?: string;
 	plans: {
 		name: string;
@@ -167,7 +166,7 @@ export class StudioAccountUsage extends Disposable {
 			this.content.replaceChildren(element('p', 'studio-usage-warning', this.t('Usage unavailable. Try refreshing.', '暂时无法读取用量，请刷新重试。')));
 		} else {
 			const balance = element('div', 'studio-usage-balance');
-			const label = data.separateAccount ? this.t('Separate AI account balance', '独立 AI 账户余额') : this.t('Account balance', '账户余额');
+			const label = this.t('Account balance', '账户余额');
 			const amount = element('strong');
 			const parts = /^(.+?\.\d{2})(\d+)$/.exec(data.balance);
 			if (parts) {

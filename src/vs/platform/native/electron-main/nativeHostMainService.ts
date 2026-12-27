@@ -344,9 +344,10 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
 		return undefined;
 	}
 
-	async openStudioLaunchpadInbox(): Promise<boolean> {
+	async openStudioLaunchpadInbox(_windowId: number | undefined, notice?: string): Promise<boolean> {
+		if (notice !== undefined && (typeof notice !== 'string' || !/^(local-)?[a-f0-9-]{36}$/.test(notice))) { return false; }
 		if (!this.windowsMainService.hasStudioLaunchpad) { return false; }
-		await this.windowsMainService.openStudioLaunchpad(false, 'inbox');
+		await this.windowsMainService.openStudioLaunchpad(false, 'inbox', notice);
 		return true;
 	}
 

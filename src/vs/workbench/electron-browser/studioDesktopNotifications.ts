@@ -47,7 +47,8 @@ CommandsRegistry.registerCommand('studio.internalPostDesktopNotification', async
 	const { id, source, message, title, actionLabel } = notice;
 	pending.add(id);
 	let owner = false;
-	try { owner = await nativeHost.isStudioNotificationWindow(); } catch { /* No window claimed the notification. */ }
+	const inbox = source.id.startsWith('studio.inbox.');
+	try { owner = inbox ? !!await commands.executeCommand<boolean>('studio.internalIsLaunchpad') : await nativeHost.isStudioNotificationWindow(); } catch { /* No window claimed the notification. */ }
 	finally { pending.delete(id); }
 	if (cancelled.delete(id) || !owner) {
 		return false;
@@ -76,7 +77,7 @@ CommandsRegistry.registerCommand('studio.internalPostDesktopNotification', async
 	};
 	const closeIfIdle = () => { if (!handle && !native && !activating) { close(); } };
 	const acknowledge = () => {
-		if (!closed && !acknowledging) {
+		if (!inbox && !closed && !acknowledging) {
 			acknowledging = true;
 			void commands.executeCommand('studio.internalAcknowledgeDesktopNotification', id).catch(() => undefined).finally(() => { acknowledging = false; });
 		}
@@ -85,6 +86,10 @@ CommandsRegistry.registerCommand('studio.internalPostDesktopNotification', async
 		if (closed || activating) { return; }
 		activating = true;
 		try {
+			if (inbox) {
+				if (await nativeHost.openStudioLaunchpadInbox(id)) { close(); }
+				return;
+			}
 			const target = await commands.executeCommand<boolean | 'launchpadInbox'>('studio.internalDesktopNotificationAction', id);
 			if (!target || closed) { return; }
 			if (target === 'launchpadInbox') {

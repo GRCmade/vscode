@@ -346,7 +346,7 @@ export interface ICommonNativeHostService {
 
 	openWindow(options?: IOpenEmptyWindowOptions): Promise<void>;
 	openWindow(toOpen: IWindowOpenable[], options?: IOpenWindowOptions): Promise<void>;
-	openStudioLaunchpadInbox(): Promise<boolean>;
+	openStudioLaunchpadInbox(notice?: string): Promise<boolean>;
 	openStudioLaunchpadStore(): Promise<boolean>;
 	setStudioWorkspaceOwner(owner: string | null | undefined): Promise<void>;
 	focusStudioProjectWindow(uri: URI, owner: string | undefined, preferredWindowId?: number, chat?: { entryId?: string; conversationId: string }): Promise<boolean>;

@@ -43,7 +43,7 @@ export interface IWindowsMainService {
 	enableStudioLaunchpad(): void;
 	setStudioTrayNotifications(windowId: number, notices: IStudioTrayNotifications, scope: string): void;
 	finishStudioTrayNotificationAction(windowId: number, requestId: string, success: boolean): void;
-	openStudioLaunchpad(background?: boolean, page?: 'home' | 'inbox' | 'store'): Promise<ICodeWindow>;
+	openStudioLaunchpad(background?: boolean, page?: 'home' | 'inbox' | 'store', notice?: string): Promise<ICodeWindow>;
 	open(openConfig: IOpenConfiguration): Promise<ICodeWindow[]>;
 	openEmptyWindow(openConfig: IOpenEmptyConfiguration, options?: IOpenEmptyWindowOptions): Promise<ICodeWindow[]>;
 	openExtensionDevelopmentHostWindow(extensionDevelopmentPath: string[], openConfig: IOpenConfiguration): Promise<ICodeWindow[]>;

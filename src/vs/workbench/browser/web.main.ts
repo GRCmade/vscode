@@ -175,9 +175,8 @@ export class BrowserMain extends Disposable {
 				if (this.configuration.remoteAuthority) {
 					this._register(instantiationService.createInstance(StudioWebBotCredentials, this.configuration.remoteAuthority));
 				}
-				const inbox = this._register(instantiationService.createInstance(StudioNotificationInbox));
-				if (studioLaunchpad) { inbox.observeOnly(); }
 				if (studioLaunchpad && this.configuration.remoteAuthority) {
+					const inbox = this._register(instantiationService.createInstance(StudioNotificationInbox));
 					this._register(instantiationService.createInstance(StudioWebLaunchpad, this.configuration.remoteAuthority, inbox));
 				} else {
 					this._register(instantiationService.createInstance(StudioWebLaunchpadNavigation));

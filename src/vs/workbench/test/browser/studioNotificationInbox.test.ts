@@ -4,44 +4,29 @@
  *--------------------------------------------------------------------------------------------*/
 
 import assert from 'assert';
-import { DeferredPromise } from '../../../base/common/async.js';
+import { Emitter } from '../../../base/common/event.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/common/utils.js';
-import { ICommandService } from '../../../platform/commands/common/commands.js';
-import { Severity } from '../../../platform/notification/common/notification.js';
+import { ICommandService, type ICommandEvent } from '../../../platform/commands/common/commands.js';
 import { InMemoryStorageService } from '../../../platform/storage/common/storage.js';
-import { NotificationService } from '../../services/notification/common/notificationService.js';
 import { StudioNotificationInbox } from '../../browser/studioNotificationInbox.js';
 
-suite('StudioNotificationInbox', () => {
+suite('Studio notification account isolation', () => {
 	const disposables = ensureNoDisposablesAreLeakedInTestSuite();
-
-	function setup() {
-		const storage = disposables.add(new InMemoryStorageService());
-		const notifications = disposables.add(new NotificationService(storage));
-		const account = new DeferredPromise<unknown>();
-		const commands = {
-			_serviceBrand: undefined,
-			onWillExecuteCommand: () => ({ dispose() { } }),
-			onDidExecuteCommand: () => ({ dispose() { } }),
-			executeCommand: async (id: string) => id === 'studio.internalGetAccountMenuState' ? account.p : undefined,
+	test('does not apply a response from a prior account', async () => {
+		const executed = disposables.add(new Emitter<ICommandEvent>());
+		let resolve!: (result: object) => void;
+		const pending = new Promise<object>(r => resolve = r);
+		const commands = { onDidExecuteCommand: executed.event,
+			executeCommand: async (command: string, owner: string) => command === 'studio.internalGetAccountMenuState' ? undefined : owner === 'a' ? pending : { unread: 0 }
 		} as unknown as ICommandService;
-		return { account, inbox: disposables.add(new StudioNotificationInbox(storage, notifications, commands)), notifications };
-	}
-
-	async function ready(account: DeferredPromise<unknown>) {
-		account.complete({ localProfile: true });
-		await new Promise<void>(resolve => setTimeout(resolve, 0));
-	}
-
-	test('observe-only launchpad does not collect its own notifications while a project window does', async () => {
-		const launchpadSetup = setup();
-		const projectSetup = setup();
-		launchpadSetup.inbox.observeOnly();
-		await ready(launchpadSetup.account);
-		await ready(projectSetup.account);
-		const notification = { severity: Severity.Error, message: 'Studio runtime failure', source: { id: 'studio.studio-workstation', label: 'SteamHarness Workstation' } };
-		launchpadSetup.notifications.notify(notification);
-		projectSetup.notifications.notify(notification);
-		assert.deepStrictEqual({ launchpad: launchpadSetup.inbox.list(), project: projectSetup.inbox.list().map(notice => notice.title) }, { launchpad: [], project: ['Studio runtime failure'] });
+		const inbox = disposables.add(new StudioNotificationInbox(disposables.add(new InMemoryStorageService()), commands));
+		const change = (workspaceOwner: string) => executed.fire({ commandId: 'studio.internalUpdateAccountMenuState', args: [{ workspaceOwner }] });
+		change('a');
+		const request = inbox.request({ kind: 'page' });
+		change('b');
+		resolve({ unread: 4 });
+		await assert.rejects(request);
+		assert.strictEqual(inbox.hasUnread(), false);
+		assert.strictEqual(inbox.scope, 'b');
 	});
 });

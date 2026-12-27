@@ -37,6 +37,7 @@ export interface LibraryActions {
 	listView?: boolean;
 	setListView?(list: boolean): void;
 	storeUpdateCountChanged?(count: number): void;
+	storeUpdateAvailable?(project: LaunchpadProject, version: string): void;
 	readPublished?: PublishedReader;
 	rememberPublished?(key: string, result: PublishedProjects, ids: readonly string[]): void;
 	storeAvailable?(): boolean;
@@ -284,6 +285,10 @@ export class LaunchpadLibrary extends Disposable {
 
 	private publishStoreUpdates(updates: Map<string, string>): void {
 		if (updates.size === this.storeUpdates.size && Array.from(updates).every(([uri, version]) => this.storeUpdates.get(uri) === version)) { return; }
+		for (const [uri, version] of updates) {
+			const project = this.storeUpdateTargets.get(uri);
+			if (project && version !== this.storeUpdates.get(uri)) { this.actions.storeUpdateAvailable?.(project, version); }
+		}
 		this.storeUpdates = updates;
 		this.updatesButton.hidden = !updates.size && this.filter !== 'updates';
 		this.updateCount.textContent = updates.size > 99 ? '99+' : String(updates.size);

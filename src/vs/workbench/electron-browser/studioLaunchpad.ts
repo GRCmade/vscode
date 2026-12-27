@@ -31,6 +31,7 @@ import { FileOperationResult, IFileService, toFileOperationResult } from '../../
 import { IHoverService } from '../../platform/hover/browser/hover.js';
 import { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
 import { INativeHostService } from '../../platform/native/common/native.js';
+import { hasKey } from '../../base/common/types.js';
 import { INotificationService } from '../../platform/notification/common/notification.js';
 import { IOpenerService } from '../../platform/opener/common/opener.js';
 import { IProductService } from '../../platform/product/common/productService.js';
@@ -41,7 +42,7 @@ import { IUserDataProfilesService } from '../../platform/userDataProfile/common/
 import { isSingleFolderWorkspaceIdentifier, isWorkspaceIdentifier } from '../../platform/workspace/common/workspace.js';
 import { IWorkspaceTrustManagementService } from '../../platform/workspace/common/workspaceTrust.js';
 import { parseStudioReleaseProject } from '../../platform/window/common/studioReleaseProject.js';
-import { emptyStudioTrayNotifications, IStudioTrayNotifications, studioTrayPreviewLimit } from '../../platform/windows/common/studioTrayNotifications.js';
+import { studioTrayPreviewLimit } from '../../platform/windows/common/studioTrayNotifications.js';
 import { IWorkspacesService, isRecentFolder } from '../../platform/workspaces/common/workspaces.js';
 import { IStudioStartService, isStudioProjectScopeReady } from '../browser/parts/editor/studioStart.js';
 import { INativeWorkbenchEnvironmentService } from '../services/environment/electron-browser/environmentService.js';
@@ -55,11 +56,10 @@ import { IAuxiliaryWindowService } from '../services/auxiliaryWindow/browser/aux
 import { removeStudioLaunchpadSplash } from './studioLaunchpadSplash.js';
 import { STUDIO_LAUNCHPAD_BAR_HEIGHT } from '../common/studioBranding.js';
 import { type LibraryPreviewScope, type LibrarySnapshot, StudioLibrarySnapshot, validPreviewScope } from './studioLibrarySnapshot.js';
-import { StudioLaunchpadUnreadPreview } from './studioLaunchpadUnreadPreview.js';
 import { LaunchpadInbox, LaunchpadProject, LaunchpadState, type LaunchpadToolbar, StudioLaunchpadView } from '../browser/studioLaunchpadView.js';
 import { LaunchpadAppView, StudioLaunchpadChat } from '../browser/studioLaunchpadChat.js';
 import { LaunchpadApp, StudioChatWebviews } from './studioChatWindow.js';
-import { launchpadAccount, LaunchpadDirectory, LaunchpadMenuAccount, SocialResult, StudioNotice, studioNoticeTitle } from '../browser/studioLaunchpadProfile.js';
+import { launchpadAccount, LaunchpadDirectory, LaunchpadMenuAccount, SocialResult } from '../browser/studioLaunchpadProfile.js';
 import { CatalogPage } from '../browser/studioLaunchpadStore.js';
 import { StudioLaunchpadStoreFrame } from '../browser/studioLaunchpadStoreFrame.js';
 import { LaunchpadProjectMetadata, projectCoverReader, setLibraryPinned } from '../browser/studioLaunchpadCards.js';
@@ -88,7 +88,6 @@ export class StudioLaunchpad extends Disposable {
 	private startVisibilitySettled = false;
 	private hasProjectSnapshot = false;
 	private readonly cache: StudioLibrarySnapshot;
-	private readonly unreadPreview: StudioLaunchpadUnreadPreview;
 	private previewScope?: LibraryPreviewScope;
 	private blockedOwner?: string;
 	private preview?: LibrarySnapshot;
@@ -115,14 +114,8 @@ export class StudioLaunchpad extends Disposable {
 	private windowRevision = 0;
 	private libraryCategoryRevision = 0;
 	private inboxRevision = 0;
-	private noticeRevision = 0;
-	private socialUnread?: boolean;
-	private socialTrayNotices: StudioNotice[] = [];
-	private imTrayNotices?: IStudioTrayNotifications;
-	private imTrayRevision = 0;
 	private trayScope = generateUuid();
 	private trayPublished?: string;
-	private readonly noticeReads = this._register(new Throttler());
 	private readonly refreshProjects = this._register(new RunOnceScheduler(() => void this.readProjects().catch(() => undefined), 100));
 	private readonly language = getNLSLanguage() ?? 'en';
 	private readonly refreshInbox = this._register(new RunOnceScheduler(() => void this.readInbox(), 160));
@@ -161,7 +154,6 @@ export class StudioLaunchpad extends Disposable {
 	) {
 		super();
 		this.cache = new StudioLibrarySnapshot(storage);
-		this.unreadPreview = new StudioLaunchpadUnreadPreview(storage);
 		this._register(storage.onWillSaveState(() => { this.rememberLibrary(); this.toolbarState(); }));
 		this.chat = new StudioChatWebviews(webviews, opener, native, contextMenu,
 			(key, link, isCurrent) => this.openProjectLink(key, link, isCurrent));
@@ -253,22 +245,30 @@ export class StudioLaunchpad extends Disposable {
 			},
 			catalog: async request => { const page = await commands.executeCommand<CatalogPage>('studio.getLocalCatalog', request); if (!page) { throw new Error('Catalog unavailable'); } return page; },
 			createExample: id => run(commands.executeCommand('studio.createExample', id)),
+			center: notices,
 			profile: {
 				contextMenu,
 				signIn: () => run(commands.executeCommand('studio.launchpadSignIn')),
 				retryConnection: () => run(commands.executeCommand('studio.refreshAccount')),
 				chat: inlineChat,
 				openImWindow: () => run(inlineChat.openWindow(auxiliaryWindows, target => native.focusWindow({ targetWindowId: target.vscodeWindowId }))),
-				social: async (query, includeDirectory) => {
+				social: async (query, includeDirectory, requests) => {
 					const [result, directory] = await Promise.all([
-						commands.executeCommand<SocialResult>('studio.getSocialSnapshot', query),
+						commands.executeCommand<SocialResult>('studio.getSocialSnapshot', query, requests ? 'requests' : undefined, this.account?.scopeKey),
 						includeDirectory ? commands.executeCommand<LaunchpadDirectory>('studio.getLaunchpadDirectory').catch(() => undefined) : undefined,
 					]);
 					if (!result) { throw new Error('Social data unavailable'); }
-					if ('unavailable' in result) { return directory ? { people: [], favorites: [], notices: [], directory } : result; }
+					if (hasKey(result, { unavailable: true })) { return directory ? { people: [], favorites: [], requests: [], directory } : result; }
 					return { ...result, directory, directoryUnavailable: includeDirectory && !directory };
 				},
-				change: async action => { await commands.executeCommand('studio.changeSocial', action); this.queueNoticeRefresh(); },
+				change: async action => {
+					if (action.action.endsWith('-group')) {
+						if (!await commands.executeCommand('studio.internalGroupDecision', this.account?.scopeKey, action.id, action.action === 'accept-group')) { throw new Error('Group request unavailable'); }
+					} else {
+						await commands.executeCommand('studio.changeSocial', action);
+					}
+					this.notices.refresh();
+				},
 				changeConversation: async action => {
 					await commands.executeCommand('studio.changeLaunchpadConversation', action);
 					this.refreshInbox.schedule(); this.view.refreshDirectory();
@@ -279,8 +279,6 @@ export class StudioLaunchpad extends Disposable {
 						buttons: zh ? ['移除好友', '取消'] : ['Remove friend', 'Cancel'], cancelId: 1, defaultId: 1, noLink: true });
 					return response === 0;
 				},
-				readNotice: id => run(this.notices.read(id)),
-				readAllNotices: () => this.markAllNoticesRead(),
 			},
 		}, quickInput, commands, notifications, storeFrame, {
 			version: product.studioVersion,
@@ -343,6 +341,7 @@ export class StudioLaunchpad extends Disposable {
 		this._register(CommandsRegistry.registerCommand('studio.internalShowLaunchpad', () => this.showHome()));
 		this._register(CommandsRegistry.registerCommand('studio.internalShowLaunchpadSettings', (_accessor, title: string) => this.settings.show(title, this.view.element.classList.contains('lp-pointer'))));
 		this._register(CommandsRegistry.registerCommand('studio.internalCloseLaunchpadSettings', () => { if (this.settings.isOpen) { this.showHome(); } }));
+		this._register(CommandsRegistry.registerCommand('studio.internalOpenNotificationCenter', (_accessor, id?: string) => { this.showHome(); this.view.showNotifications(undefined, id); }));
 		this._register(CommandsRegistry.registerCommand('studio.internalOpenLaunchpadInbox', () => { this.showHome(); this.view.showSocial('activity'); }));
 		this._register(CommandsRegistry.registerCommand('studio.internalPrepareLaunchpadApp', (_accessor, key: string, app: LaunchpadApp) => this.chat.prepare(key, app)));
 		this._register(CommandsRegistry.registerCommand('studio.internalShowLaunchpadApp', (_accessor, key: string, requestId: string, view: LaunchpadAppView) => {
@@ -371,7 +370,7 @@ export class StudioLaunchpad extends Disposable {
 			}
 			this.refreshInbox.schedule();
 			// The IM listener already debounces pushes. Don't wait on throttled timers in the hidden Launchpad.
-			void this.readImTrayNotices();
+			this.notices.refresh();
 			this.view.refreshDirectory();
 		}));
 		const onTrayNotificationAction = async (_event: unknown, requestId: unknown, scope: unknown, action: unknown) => {
@@ -379,8 +378,8 @@ export class StudioLaunchpad extends Disposable {
 			let success = false;
 			try {
 				if (scope === this.trayScope && !this._store.isDisposed && (action === 'markAllRead' || action === 'clearRead')) {
-					if (action === 'markAllRead') { await this.markAllNoticesRead(true); }
-					else { await this.clearReadNotices(); }
+					if (action === 'markAllRead') { await this.notices.change('read'); }
+					else { await this.notices.change('archive'); }
 					success = scope === this.trayScope && !this._store.isDisposed;
 				}
 			} catch { /* The tray reports a retryable error without generating another notification. */ }
@@ -394,7 +393,6 @@ export class StudioLaunchpad extends Disposable {
 			const scope = validPreviewScope(hint) ? hint : undefined;
 			const changed = scope?.key !== this.previewScope?.key;
 			if (changed) {
-				if (this.previewScope) { ++this.noticeRevision; this.socialUnread = undefined; }
 				++this.previewEpoch;
 				++this.libraryCategoryRevision;
 				this.libraryCategory = undefined;
@@ -407,10 +405,10 @@ export class StudioLaunchpad extends Disposable {
 					this.preview.recent = this.preview.recent.filter(p => p.managed || !this.isManagedWorkspace(p, roots));
 				}
 				this.appearance = scope && this.cache.readAppearance(scope, this.language);
-				this.unreadPreview.select(scope);
 			}
 			this.previewScope = scope;
-			if (changed && scope && scope.owner === this.account?.workspaceOwner) { this.scheduleLibraryCategory(); this.queueNoticeRefresh(); }
+			this.notices.setPreviewOwner(scope?.owner);
+			if (changed && scope && scope.owner === this.account?.workspaceOwner) { this.scheduleLibraryCategory(); this.notices.refresh(); }
 			if (repaint) { this.paint(); }
 		};
 		this._register(CommandsRegistry.registerCommand('studio.internalSetLibraryPreviewScope', (_accessor, hint?: LibraryPreviewScope) => { ++hintRevision; setPreview(hint); }));
@@ -428,8 +426,6 @@ export class StudioLaunchpad extends Disposable {
 			const workspaceChanged = account?.workspaceOwner !== this.account?.workspaceOwner;
 			const scopeChanged = account?.scopeKey !== this.account?.scopeKey || !!account?.signedIn !== !!this.account?.signedIn;
 			if (scopeChanged) {
-				++this.noticeRevision; this.socialUnread = undefined; this.socialTrayNotices = [];
-				++this.imTrayRevision; this.imTrayNotices = undefined;
 				this.trayScope = generateUuid();
 				++this.inboxRevision; this.inbox = undefined; this.refreshInbox.schedule();
 				this.libraryCategory = undefined;
@@ -445,8 +441,7 @@ export class StudioLaunchpad extends Disposable {
 			if (scopeChanged) {
 				this.scheduleLibraryCategory();
 				void this.publishTrayNotifications();
-				void this.readImTrayNotices();
-				this.queueNoticeRefresh();
+				this.notices.refresh();
 			}
 		};
 		this._register(commands.onDidExecuteCommand(({ commandId, args }) => {
@@ -486,10 +481,10 @@ export class StudioLaunchpad extends Disposable {
 		this._register(workspaces.onDidChangeRecentlyOpened(changed));
 		this._register(addDisposableListener(mainWindow, 'focus', () => { changed(); this.refreshInbox.schedule(); this.refreshSocialState(); }));
 		const poll = mainWindow.setInterval(() => this.refreshSocialState(), 60_000);
-		this._register(toDisposable(() => { ++this.noticeRevision; mainWindow.clearInterval(poll); }));
+		this._register(toDisposable(() => { mainWindow.clearInterval(poll); }));
 		const activityPoll = mainWindow.setInterval(() => this.view.refreshLibraryActivity(), 1000);
 		this._register(toDisposable(() => mainWindow.clearInterval(activityPoll)));
-		const inboxPoll = mainWindow.setInterval(() => this.notices.refresh(), 5_000);
+		const inboxPoll = mainWindow.setInterval(() => this.notices.refresh(), 2_500);
 		this._register(toDisposable(() => mainWindow.clearInterval(inboxPoll)));
 		this._register(addDisposableListener(document, 'visibilitychange', () => {
 			if (document.hidden) { clearProjectDrop(); }
@@ -500,7 +495,7 @@ export class StudioLaunchpad extends Disposable {
 		const parts = Array.from(layout.mainContainer.querySelectorAll<HTMLElement>('.part:not(.titlebar)')).filter(part => !part.inert);
 		for (const part of parts) { part.inert = true; }
 		this._register(toDisposable(() => {
-			++this.windowRevision; ++this.inboxRevision; ++this.libraryCategoryRevision; ++this.imTrayRevision; ++this.noticeRevision;
+			++this.windowRevision; ++this.inboxRevision; ++this.libraryCategoryRevision;
 			this.start.setVisible('launchpad', false);
 			for (const part of parts) { part.inert = false; }
 			this.view.element.remove();
@@ -599,13 +594,7 @@ export class StudioLaunchpad extends Disposable {
 	private refreshSocialState(): void {
 		this.notices.refresh();
 		if (!this.account?.signedIn) { return; }
-		this.queueNoticeRefresh();
 		if (!document.hidden && !this.view.element.hidden) { this.view.refreshSocial(); }
-	}
-
-	private queueNoticeRefresh(): void {
-		// Hidden renderers throttle timers; coalesce concurrent refreshes without waiting on one.
-		if (this.account?.signedIn && !this._store.isDisposed) { void this.noticeReads.queue(() => this.readNotices()); }
 	}
 
 	private async openFolderInWorkbench(): Promise<void> {
@@ -931,100 +920,17 @@ export class StudioLaunchpad extends Disposable {
 			}
 		}
 	}
-	private async readNotices(): Promise<void> {
-		const account = this.account?.signedIn ? this.account.scopeKey : undefined;
-		if (!account) { return; }
-		const revision = ++this.noticeRevision;
-		try {
-			const unread = await this.commands.executeCommand<boolean>('studio.hasUnreadNotices', account);
-			if (revision !== this.noticeRevision || typeof unread !== 'boolean') { return; }
-			if (unread !== this.socialUnread) {
-				this.socialUnread = unread;
-				this.paint();
-			}
-			const feed = unread ? await this.commands.executeCommand<SocialResult>('studio.getSocialSnapshot', '', 'notices', account).catch(() => undefined) : undefined;
-			if (revision !== this.noticeRevision) { return; }
-			if (!unread) { this.socialTrayNotices = []; }
-			else if (feed && 'notices' in feed) { this.socialTrayNotices = feed.notices.filter(notice => !notice.read); }
-			await this.publishTrayNotifications();
-		} catch { /* Keep the last known badge while the same account is offline. */ }
-	}
-
-	private async readImTrayNotices(): Promise<void> {
-		const account = this.account?.signedIn ? this.account.scopeKey : undefined;
-		if (!account) { return; }
-		const revision = ++this.imTrayRevision;
-		try {
-			const notices = await this.commands.executeCommand<IStudioTrayNotifications | undefined>('studio.getTrayImNotices', account);
-			if (revision === this.imTrayRevision) {
-				this.imTrayNotices = notices;
-				await this.publishTrayNotifications();
-			}
-		} catch { /* Preserve the last confirmed snapshot on a transient failure. */ }
-	}
-
 	private async publishTrayNotifications(): Promise<void> {
 		const scope = this.trayScope;
-		const im = this.imTrayNotices ?? emptyStudioTrayNotifications;
-		const local = this.notices.unread();
-		// The hosted unread summary describes the same chats as the live IM preview.
-		const social = this.socialTrayNotices.filter(notice => !this.imTrayNotices || !notice.id.startsWith('im-unread:'));
-		const t = (en: string, zh: string) => this.language.startsWith('zh') ? zh : en;
-		const items = [...im.items, ...[...local, ...social].map(notice => ({ title: studioNoticeTitle(notice, t), detail: notice.detail }))].slice(0, studioTrayPreviewLimit);
-		const count = Math.min(1e9, im.count + local.length + (social.length || Number(this.socialUnread === true && !this.socialTrayNotices.length)));
+		const summary = this.notices.summary;
+		const items = (summary?.previews ?? []).slice(0, studioTrayPreviewLimit).map(({ title, detail }) => ({ title, detail }));
+		const count = summary?.unread ?? 0;
 		const snapshot = JSON.stringify([scope, count, items]);
 		if (snapshot === this.trayPublished) { return; }
 		this.trayPublished = snapshot;
 		await this.native.setStudioTrayNotifications({ count, items }, scope).catch(() => {
 			if (this.trayPublished === snapshot) { this.trayPublished = undefined; }
 		});
-	}
-
-	private async markAllNoticesRead(includeIm = false): Promise<void> {
-		const scope = this.trayScope;
-		const checkScope = () => { if (scope !== this.trayScope || this._store.isDisposed) { throw new Error('The notification account changed'); } };
-		try {
-			await this.notices.readAll();
-			checkScope();
-			if (!this.start.state?.platform || !this.account?.signedIn) { return; }
-			const account = this.account.scopeKey;
-			if (!account) { throw new Error('The notification account is unavailable'); }
-			// The hosted summary may be the only IM notice until the first live snapshot arrives.
-			const hasImUnread = this.imTrayNotices ? this.imTrayNotices.count > 0 : this.socialTrayNotices.some(notice => notice.id.startsWith('im-unread:'));
-			if (includeIm && hasImUnread && await this.commands.executeCommand<boolean>('studio.markAllImMessagesRead', account) !== true) {
-				throw new Error('IM unread messages could not be marked as read');
-			}
-			checkScope();
-			// Run this after IM so a pending hosted summary can't be posted after read-all.
-			await this.commands.executeCommand('studio.markAllNoticesRead', account);
-			checkScope();
-			++this.noticeRevision;
-			this.socialUnread = false;
-			this.socialTrayNotices = [];
-			this.paint();
-		} finally {
-			if (scope === this.trayScope && !this._store.isDisposed) {
-				await this.readImTrayNotices();
-				await this.publishTrayNotifications();
-				this.paint();
-				this.refreshInbox.schedule();
-				this.refreshSocialState();
-			}
-		}
-	}
-
-	private async clearReadNotices(): Promise<void> {
-		const scope = this.trayScope;
-		await this.notices.clearRead();
-		if (scope !== this.trayScope || this._store.isDisposed) { return; }
-		if (!this.start.state?.platform || !this.account?.signedIn) { return; }
-		const account = this.account.scopeKey;
-		if (!account) { throw new Error('The notification account is unavailable'); }
-		const feed = await this.commands.executeCommand<SocialResult>('studio.getSocialSnapshot', '', 'notices', account);
-		if (scope !== this.trayScope || this._store.isDisposed) { return; }
-		if (!feed) { throw new Error('Social data unavailable'); }
-		if ('notices' in feed) { await this.notices.dismissReadSocialNotices(account, feed.notices); }
-		if (!document.hidden && !this.view.element.hidden) { this.view.refreshSocial(); }
 	}
 
 	private projectHistory(): LaunchpadProject[] {
@@ -1044,7 +950,7 @@ export class StudioLaunchpad extends Disposable {
 			if (this.blockedOwner && this.blockedOwner === account?.scopeKey) { return { unread: false }; }
 			const owner = account?.hasAccount ? account.scopeKey ?? account.workspaceOwner : 'local';
 			return { key: account?.scopeKey, avatar: account?.hasAccount ? account : undefined,
-				unread: (!!owner && this.notices.unreadForOwner(owner) === true) || (account?.signedIn === true && this.socialUnread === true) };
+				unread: (!!owner && this.notices.unreadForOwner(owner) === true) };
 		}
 		if (!validPreviewScope(scope)) { return { unread: false }; }
 		if (scope.owner === 'local') { return { unread: this.notices.unreadForOwner('local') === true }; }
@@ -1052,7 +958,7 @@ export class StudioLaunchpad extends Disposable {
 			(account?.status === 'signed-out' && !this.start.state?.workspaceRestoring)) { return { unread: false }; }
 		const live = account?.scopeKey === scope.owner && account.hasAccount ? account : undefined;
 		return { key: scope.owner, avatar: live?.signedIn ? live : scope.avatar ?? live,
-			unread: this.unreadPreview.unread(scope, this.notices.unreadForOwner(scope.owner), live?.signedIn ? this.socialUnread : undefined) };
+			unread: this.notices.unreadForOwner(scope.owner) === true };
 	}
 
 	private paint(): void {
@@ -1129,8 +1035,7 @@ export class StudioLaunchpad extends Disposable {
 			workbenchPending: this.builtinPending || waitingForMetadata || !!this.presentedPreview.size,
 			collaborationPending: state ? state.workspaceRestoring : !this.startVisibilitySettled,
 			libraryLoading: loading && !preview, libraryPreview: !!preview, libraryAppearance: validPreviewScope(scope) && (!wrongScope || !!preview) ? this.appearance : undefined,
-			platform: !!state?.platform, account: this.account, toolbar: this.toolbarState(), inbox: this.inbox, notices: this.notices.list(), notificationUnread: this.socialUnread === true || this.notices.hasUnread(),
-			dismissedSocialNoticeIds: this.notices.dismissedSocialNoticeIds,
+			platform: !!state?.platform, account: this.account, toolbar: this.toolbarState(), inbox: this.inbox, notificationUnread: this.notices.hasUnread(),
 			libraryCategory: loading ? undefined : this.libraryCategory, builtinProjects: shownBuiltins });
 		if (this.startupHandoff.isScheduled() && (this.view.workbenchReadyToShow ||
 			!loading && (!this.builtinPending || shownBuiltins.length) &&

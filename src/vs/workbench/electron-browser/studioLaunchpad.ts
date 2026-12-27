@@ -42,13 +42,13 @@ import { IUserDataProfilesService } from '../../platform/userDataProfile/common/
 import { isSingleFolderWorkspaceIdentifier, isWorkspaceIdentifier } from '../../platform/workspace/common/workspace.js';
 import { IWorkspaceTrustManagementService } from '../../platform/workspace/common/workspaceTrust.js';
 import { parseStudioReleaseProject } from '../../platform/window/common/studioReleaseProject.js';
-import { studioTrayPreviewLimit } from '../../platform/windows/common/studioTrayNotifications.js';
+import { studioTrayPreviewLimit, type StudioTrayIcon } from '../../platform/windows/common/studioTrayNotifications.js';
 import { IWorkspacesService, isRecentFolder } from '../../platform/workspaces/common/workspaces.js';
 import { IStudioStartService, isStudioProjectScopeReady } from '../browser/parts/editor/studioStart.js';
 import { INativeWorkbenchEnvironmentService } from '../services/environment/electron-browser/environmentService.js';
 import { projectUsageBridge } from '../browser/studioProjectUsage.js';
 import { projectHistoryFields, projectRuntimeDependencyReader } from '../browser/studioProjectDetails.js';
-import type { StudioNotificationInbox } from '../browser/studioNotificationInbox.js';
+import type { StudioNotice, StudioNotificationInbox } from '../browser/studioNotificationInbox.js';
 import { ITitleService } from '../services/title/browser/titleService.js';
 import { IWorkbenchLayoutService, Parts } from '../services/layout/browser/layoutService.js';
 import { IAuxiliaryWindowService } from '../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
@@ -380,6 +380,10 @@ export class StudioLaunchpad extends Disposable {
 					if (action === 'markAllRead' || action === 'clearRead') {
 						await this.notices.change(action === 'markAllRead' ? 'read' : 'archive');
 						success = scope === this.trayScope && !this._store.isDisposed;
+					} else if (action === 'openCenter') {
+						this.showHome();
+						this.view.showNotifications();
+						success = true;
 					} else if (action && typeof action === 'object') {
 						const id = (action as { open?: unknown }).open;
 						const row = typeof id === 'string' && this.notices.summary?.previews.find(item => item.id === id);
@@ -926,10 +930,27 @@ export class StudioLaunchpad extends Disposable {
 			}
 		}
 	}
+	private trayIcon({ category, origin, level, kind, task }: StudioNotice): StudioTrayIcon {
+		if (origin === 'chat') { return 'chat'; }
+		if (level === 'urgent') { return 'attention'; }
+		if (origin !== 'local') { return category; }
+		if (task === 'open') { return 'attention'; }
+		switch (kind) {
+			case 'failed': case 'transferFailed': case 'interrupted': case 'timed_out': case 'missed': return 'failure';
+			case 'download': case 'install': return 'download';
+			case 'update': return 'update';
+			case 'success': case 'schedule': case 'installed': return 'success';
+			default: return category;
+		}
+	}
+
 	private async publishTrayNotifications(): Promise<void> {
 		const scope = this.trayScope;
 		const summary = this.notices.summary;
-		const items = (summary?.previews ?? []).slice(0, studioTrayPreviewLimit).map(({ id, title, detail }) => ({ id, title, detail }));
+		const items = (summary?.previews ?? []).slice(0, studioTrayPreviewLimit).map(item => ({
+			id: item.id, title: item.title, detail: item.detail, time: item.time,
+			icon: this.trayIcon(item), chatCount: item.origin === 'chat' ? item.count : undefined,
+		}));
 		const count = summary?.unread ?? 0;
 		const canMarkRead = count > (summary?.chatUnread ?? 0);
 		const snapshot = JSON.stringify([scope, count, canMarkRead, items]);

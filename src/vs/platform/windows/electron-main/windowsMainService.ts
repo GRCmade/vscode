@@ -64,7 +64,7 @@ import { ResourceSet } from '../../../base/common/map.js';
 import { VSBuffer } from '../../../base/common/buffer.js';
 import { resolveAgentsWindowFolder, sendAgentsWindowOpenIntent } from './agentsWindow.js';
 import { createStudioTray, IStudioTray } from './studioTray.js';
-import { emptyStudioTrayNotifications, IStudioTrayNotifications, StudioTrayNotificationAction, studioTrayPreviewLimit } from '../common/studioTrayNotifications.js';
+import { emptyStudioTrayNotifications, IStudioTrayNotifications, StudioTrayNotificationAction, studioTrayIcons, studioTrayPreviewLimit } from '../common/studioTrayNotifications.js';
 import { readStudioReleaseProject } from '../node/studioReleaseProject.js';
 import { studioEntryForWorkspace, type IStudioProjectEntry } from '../../window/common/studioProjectWindow.js';
 
@@ -310,6 +310,9 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 			!Number.isSafeInteger(notices?.count) || notices.count < 0 || notices.count > 1e9 || !Array.isArray(notices.items)) { return; }
 		const items = notices.items.slice(0, studioTrayPreviewLimit).flatMap(item => typeof item?.title === 'string' && typeof item.id === 'string' && item.id.length > 0 && item.id.length <= 256 ? [{
 			id: item.id, title: item.title.slice(0, 500), detail: typeof item.detail === 'string' ? item.detail.slice(0, 500) : undefined,
+			icon: studioTrayIcons.includes(item.icon) ? item.icon : 'system',
+			time: Number.isSafeInteger(item.time) && item.time > 0 && item.time <= 8.64e15 ? item.time : undefined,
+			chatCount: item.icon === 'chat' && Number.isSafeInteger(item.chatCount) && item.chatCount > 0 && item.chatCount <= 1e9 ? item.chatCount : undefined,
 		}] : []);
 		this.updateStudioTrayNotifications({ count: notices.count, canMarkRead: notices.canMarkRead === true, items }, scope);
 	}
@@ -331,7 +334,7 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 		try {
 			window.send('vscode:studioTrayNotificationAction', request.requestId, this.studioTrayScope, action);
 			const success = await raceTimeout(request.result.p, 60_000) === true;
-			if (success && typeof action === 'object' && window.win && !window.win.isDestroyed()) {
+			if (success && (typeof action === 'object' || action === 'openCenter') && window.win && !window.win.isDestroyed()) {
 				window.showStudioLaunchpad();
 			}
 			return success;
@@ -363,7 +366,7 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 				() => { void this.openStudioLaunchpad().catch(error => this.logService.error(error)); },
 				() => { void this.lifecycleMainService.quit(); },
 				() => this.runStudioTrayNotificationAction('markAllRead'),
-				id => this.runStudioTrayNotificationAction({ open: id }),
+				id => this.runStudioTrayNotificationAction(id === undefined ? 'openCenter' : { open: id }),
 				() => { void this.clearReadStudioTrayNotifications().catch(error => this.logService.error(error)); },
 				error => this.logService.warn('Studio could not show its tray notification preview', error),
 			));

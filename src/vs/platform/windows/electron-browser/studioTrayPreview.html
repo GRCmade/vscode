@@ -5,24 +5,121 @@
 	<meta name="viewport" content="width=device-width,initial-scale=1">
 	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 	<style>
-		:root { color-scheme: light dark; font: 13px system-ui, sans-serif; color: CanvasText; background: Canvas; }
+		:root {
+			color-scheme: light dark;
+			--surface: light-dark(#fff, #252528);
+			--bar: light-dark(#f7f8fa, #202023);
+			--ink: light-dark(#191a1e, #f5f5f7);
+			--secondary: light-dark(#5c6270, #bdc1cb);
+			--subtle: light-dark(#666c78, #a9aeb9);
+			--edge: light-dark(#12182026, #ffffff2b);
+			--divider: light-dark(#11182714, #ffffff17);
+			--hover: light-dark(#1726450c, #ffffff10);
+			--pressed: light-dark(#17264518, #ffffff1c);
+			--accent: light-dark(#125fc9, #84baff);
+			--radius: 12px;
+			font: 13px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+			color: var(--ink);
+			background: transparent;
+			-webkit-font-smoothing: antialiased;
+		}
+		:root[data-platform=mac] {
+			--radius: 15px;
+			--surface: light-dark(#fafafbf2, #262628f2);
+			--bar: transparent;
+			--accent: light-dark(#0064d1, #7db8ff);
+			font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+		}
 		* { box-sizing: border-box; }
-		body { margin: 0; height: 100vh; display: flex; flex-direction: column; }
-		header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 49px; padding: 7px 14px; border-bottom: 1px solid color-mix(in srgb, CanvasText 16%, transparent); }
-		h1 { font-size: 13px; font-weight: 650; margin: 0; overflow-wrap: anywhere; }
-		button { font: inherit; min-width: 126px; min-height: 30px; padding: 4px 9px; border: 1px solid color-mix(in srgb, CanvasText 22%, transparent); border-radius: 6px; color: CanvasText; background: Canvas; cursor: pointer; }
-		button:hover:enabled { background: color-mix(in srgb, CanvasText 7%, Canvas); }
-		button:focus-visible, ul:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
-		button:disabled { color: GrayText; cursor: default; }
-		ul { flex: 1; list-style: none; overflow: auto; min-height: 0; margin: 0; padding: 0 14px; scrollbar-width: thin; scrollbar-color: transparent transparent; }
-		ul:hover, ul:focus-visible { scrollbar-color: GrayText transparent; }
-		li { overflow-wrap: anywhere; }
-		li button { display: block; text-align: start; width: 100%; border: 0; padding: 9px 4px; }
-		li:has(> strong) { padding: 9px 4px; }
-		li + li { border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent); }
-		li strong { display: block; font-weight: 600; }
-		li span { display: block; margin: 3px 0 0; color: color-mix(in srgb, CanvasText 76%, Canvas); white-space: pre-wrap; }
-		#status { margin: 0; padding: 8px 14px; border-top: 1px solid color-mix(in srgb, CanvasText 16%, transparent); }
+		body { margin: 0; height: 100vh; padding: var(--inset); overflow: hidden; user-select: text; }
+		main {
+			height: 100%; display: flex; flex-direction: column; overflow: hidden;
+			border: 1px solid var(--edge); border-radius: var(--radius); background: var(--surface);
+		}
+		[data-platform=win] main { box-shadow: 0 3px 9px #0003, 0 1px 3px #0001; }
+		header, footer { display: flex; align-items: center; flex: none; background: var(--bar); }
+		header { height: var(--header); padding: 0 10px 0 18px; gap: 8px; border-bottom: 1px solid var(--divider); }
+		h1 { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -.015em; }
+		[data-platform=win] h1 { font-size: 16px; }
+		.badge {
+			min-width: 20px; padding: 0 6px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+			letter-spacing: 0; line-height: 20px; font-variant-numeric: tabular-nums; text-align: center;
+			color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent);
+		}
+		button {
+			border: 0; background: transparent; color: inherit; cursor: pointer; font: inherit;
+			user-select: text; min-width: 0; padding: 0; border-radius: 8px;
+			display: flex; align-items: center; gap: 6px; text-align: start;
+		}
+		[data-platform=win] button { border-radius: 6px; }
+		button:hover:enabled { background: var(--hover); }
+		button:active:enabled { background: var(--pressed); }
+		button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+		button:disabled { cursor: default; }
+		svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
+		#read-all { margin-inline-start: auto; padding: 6px 8px; color: var(--accent); font-weight: 500; white-space: nowrap; }
+		#read-all:disabled { color: var(--subtle); }
+		#read-all svg { stroke-width: 2; }
+		ul {
+			flex: 1; min-height: 0; list-style: none; overflow: hidden auto; overscroll-behavior: contain;
+			margin: 0; padding: var(--padding) 8px; scrollbar-width: thin; scrollbar-color: transparent transparent;
+		}
+		ul:hover { scrollbar-color: color-mix(in srgb, var(--ink) 24%, transparent) transparent; }
+		li { position: relative; height: var(--row); }
+		li + li::before {
+			content: ''; position: absolute; inset: 0 10px auto 58px; height: 1px; background: var(--divider);
+		}
+		li:is(:hover,:focus-within)::before, li:is(:hover,:focus-within) + li::before { visibility: hidden; }
+		li button { width: 100%; height: 100%; gap: 12px; padding: 0 10px; }
+		.glyph {
+			display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 10px;
+			color: var(--accent); background: color-mix(in srgb, currentColor 11%, transparent);
+		}
+		.glyph svg { width: 20px; height: 20px; }
+		[data-platform=mac] .glyph { border-radius: 50%; }
+		[data-icon=chat], [data-icon=collaboration] { color: light-dark(#6450c6, #b9a6ff); }
+		[data-icon=success] { color: light-dark(#087951, #65d8a5); }
+		[data-icon=failure], [data-icon=security] { color: light-dark(#c1343b, #ff8e93); }
+		[data-icon=attention] { color: light-dark(#ae5b00, #ffbe66); }
+		[data-icon=billing], [data-icon=models] { color: light-dark(#007577, #5dd5d5); }
+		.copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+		.line { display: flex; align-items: center; gap: 8px; }
+		strong, .detail { flex: 1; min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; unicode-bidi: plaintext; }
+		strong { font-size: 14px; font-weight: 600; line-height: 20px; }
+		.detail { color: var(--secondary); font-size: 13px; line-height: 19px; }
+		time { color: var(--subtle); font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+		li .badge { min-width: 18px; line-height: 18px; padding-inline: 5px; }
+		.empty { display: grid; place-items: center; color: var(--secondary); text-align: center; }
+		footer { height: var(--footer); padding: 4px 8px; border-top: 1px solid var(--divider); }
+		#open-center { width: 100%; height: 100%; justify-content: center; font-weight: 500; color: var(--accent); }
+		#open-center svg { width: 14px; height: 14px; stroke-width: 2; }
+		#status { margin: 0; padding: 6px 18px; font-size: 12px; color: light-dark(#ad2129, #ff9c9c); }
+		button[aria-busy=true] { cursor: progress; }
+		button[aria-busy=true] svg { display: none; }
+		button[aria-busy=true]:not(.item)::before, .item[aria-busy=true] .glyph::before {
+			content: ''; width: 12px; height: 12px; border: 2px solid currentColor; border-inline-end-color: transparent; border-radius: 50%;
+		}
+		@media (prefers-reduced-motion: no-preference) {
+			button { transition: background-color 100ms ease-out; }
+			button[aria-busy=true]::before, .item[aria-busy=true] .glyph::before { animation: spin .8s linear infinite; }
+			@keyframes spin { to { transform: rotate(1turn); } }
+		}
+		@media (prefers-reduced-transparency: reduce) {
+			:root[data-platform=mac] { --surface: light-dark(#fafafb, #262628); }
+		}
+		@media (max-width: 340px) {
+			header { padding-inline: 10px 4px; gap: 4px; }
+			h1 { font-size: 14px; gap: 4px; }
+			#read-all { font-size: 12px; padding-inline: 5px; }
+			#read-all svg { display: none; }
+			li button { gap: 8px; padding-inline: 6px; }
+		}
+		@media (forced-colors: active) {
+			main, header, footer, .glyph, .badge { border-color: CanvasText; }
+			.badge { outline: 1px solid CanvasText; }
+			button:hover:enabled { outline: 1px solid Highlight; outline-offset: -1px; }
+			button:focus-visible { outline: 2px solid Highlight; }
+		}
 	</style>
 </head>
 <body></body>

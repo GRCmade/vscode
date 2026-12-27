@@ -302,10 +302,13 @@ export class LaunchpadNotifications extends Disposable {
 		if (next) { this.pages.append(button(t('Next', '下一页'), 'chevron-right', () => { this.previous.push(next); this.reset(false); })); }
 	}
 
-	private async markRead(id: string): Promise<void> {
+	private async markRead(item: StudioNotice): Promise<void> {
+		const { id } = item;
 		const owner = this.scope;
 		try {
-			await this.inbox.change('read', [id]);
+			// A local summary may have acquired another result since this detail was rendered.
+			const heads = item.origin === 'local' ? { local: item.version, online: 0, chat: 0 } : undefined;
+			await this.inbox.change('read', [id], undefined, heads);
 			if (this.active && owner === this.scope) { void this.load(); }
 		} catch {
 			if (this._store.isDisposed || !this.active || owner !== this.scope || this.current?.id !== id || this.current.read) { return; }
@@ -358,7 +361,7 @@ export class LaunchpadNotifications extends Disposable {
 				element('h2', '', item.title), element('p', '', item.detail), actions);
 			if (mark) {
 				close.focus({ preventScroll: true });
-				if (!item.read) { await this.markRead(id); }
+				if (!item.read) { await this.markRead(item); }
 			}
 		} catch {
 			if (seq === this.selection) {

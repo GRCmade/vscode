@@ -19,6 +19,7 @@ interface DesktopNotice {
 	title: string;
 	message: string;
 	actionLabel: string;
+	independent?: boolean;
 }
 
 const live = new Map<string, { id: string; close(): void }>();
@@ -53,7 +54,10 @@ CommandsRegistry.registerCommand('studio.internalPostDesktopNotification', async
 	if (cancelled.delete(id) || !owner) {
 		return false;
 	}
-	live.get(source.id)?.close();
+	// Keep the source stable for workbench filters, but let separate decisions and receipts
+	// coexist in the workbench and the native notification center.
+	const dedupeKey = inbox && notice.independent === true ? source.id + '.' + id : source.id;
+	live.get(dedupeKey)?.close();
 	let native = configuration.getValue<boolean>(desktopKey) !== false;
 	const workbench = configuration.getValue<boolean>(workbenchKey) !== false;
 	// Acknowledge the event even if both channels are disabled, so toggling them on does not replay it.
@@ -70,7 +74,7 @@ CommandsRegistry.registerCommand('studio.internalPostDesktopNotification', async
 	const close = () => {
 		if (closed) { return; }
 		closed = true;
-		if (live.get(source.id)?.id === id) { live.delete(source.id); }
+		if (live.get(dedupeKey)?.id === id) { live.delete(dedupeKey); }
 		lifetime.dispose();
 		handle?.close();
 		clearNative();
@@ -103,7 +107,7 @@ CommandsRegistry.registerCommand('studio.internalPostDesktopNotification', async
 			closeIfIdle();
 		}
 	};
-	live.set(source.id, { id, close });
+	live.set(dedupeKey, { id, close });
 	if (workbench) {
 		// The normal workbench notification model handles its own Do Not Disturb and source filters.
 		handle = notifications.notify({
@@ -120,7 +124,7 @@ CommandsRegistry.registerCommand('studio.internalPostDesktopNotification', async
 	}));
 	if (native) {
 		// OS notifications are independent of workbench focus and its Do Not Disturb setting.
-		void nativeHost.showToast({ id, dedupeKey: source.id, replaceExisting: true, title, body: message, actions: [actionLabel] }).then(async result => {
+		void nativeHost.showToast({ id, dedupeKey, replaceExisting: true, title, body: message, actions: [actionLabel] }).then(async result => {
 			const actionable = native;
 			native = false;
 			if (result.clicked && actionable) { await activate(true); }

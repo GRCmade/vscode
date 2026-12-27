@@ -308,10 +308,10 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 	setStudioTrayNotifications(windowId: number, notices: IStudioTrayNotifications, scope: string): void {
 		if (!this.getWindowById(windowId)?.isStudioLaunchpad || typeof scope !== 'string' || scope.length > 36 ||
 			!Number.isSafeInteger(notices?.count) || notices.count < 0 || notices.count > 1e9 || !Array.isArray(notices.items)) { return; }
-		const items = notices.items.slice(0, studioTrayPreviewLimit).flatMap(item => typeof item?.title === 'string' ? [{
-			title: item.title.slice(0, 500), detail: typeof item.detail === 'string' ? item.detail.slice(0, 500) : undefined,
+		const items = notices.items.slice(0, studioTrayPreviewLimit).flatMap(item => typeof item?.title === 'string' && typeof item.id === 'string' && item.id.length > 0 && item.id.length <= 256 ? [{
+			id: item.id, title: item.title.slice(0, 500), detail: typeof item.detail === 'string' ? item.detail.slice(0, 500) : undefined,
 		}] : []);
-		this.updateStudioTrayNotifications({ count: notices.count, items }, scope);
+		this.updateStudioTrayNotifications({ count: notices.count, canMarkRead: notices.canMarkRead === true, items }, scope);
 	}
 
 	private updateStudioTrayNotifications(notices: IStudioTrayNotifications, scope?: string): void {
@@ -330,7 +330,11 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 		const request = this.studioTrayAction = { windowId: window.id, requestId: generateUuid(), result: new DeferredPromise<boolean>() };
 		try {
 			window.send('vscode:studioTrayNotificationAction', request.requestId, this.studioTrayScope, action);
-			return await raceTimeout(request.result.p, 60_000) === true;
+			const success = await raceTimeout(request.result.p, 60_000) === true;
+			if (success && typeof action === 'object' && window.win && !window.win.isDestroyed()) {
+				window.showStudioLaunchpad();
+			}
+			return success;
 		} finally { this.studioTrayAction = undefined; }
 	}
 
@@ -359,6 +363,7 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 				() => { void this.openStudioLaunchpad().catch(error => this.logService.error(error)); },
 				() => { void this.lifecycleMainService.quit(); },
 				() => this.runStudioTrayNotificationAction('markAllRead'),
+				id => this.runStudioTrayNotificationAction({ open: id }),
 				() => { void this.clearReadStudioTrayNotifications().catch(error => this.logService.error(error)); },
 				error => this.logService.warn('Studio could not show its tray notification preview', error),
 			));

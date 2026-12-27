@@ -376,10 +376,19 @@ export class StudioLaunchpad extends Disposable {
 			if (typeof requestId !== 'string') { return; }
 			let success = false;
 			try {
-				if (scope === this.trayScope && !this._store.isDisposed && (action === 'markAllRead' || action === 'clearRead')) {
-					if (action === 'markAllRead') { await this.notices.change('read'); }
-					else { await this.notices.change('archive'); }
-					success = scope === this.trayScope && !this._store.isDisposed;
+				if (scope === this.trayScope && !this._store.isDisposed) {
+					if (action === 'markAllRead' || action === 'clearRead') {
+						await this.notices.change(action === 'markAllRead' ? 'read' : 'archive');
+						success = scope === this.trayScope && !this._store.isDisposed;
+					} else if (action && typeof action === 'object') {
+						const id = (action as { open?: unknown }).open;
+						const row = typeof id === 'string' && this.notices.summary?.previews.find(item => item.id === id);
+						if (row) {
+							this.showHome();
+							this.view.showNotificationPreview(row);
+							success = true;
+						}
+					}
 				}
 			} catch { /* The tray reports a retryable error without generating another notification. */ }
 			await native.finishStudioTrayNotificationAction(requestId, success).catch(() => undefined);
@@ -920,12 +929,13 @@ export class StudioLaunchpad extends Disposable {
 	private async publishTrayNotifications(): Promise<void> {
 		const scope = this.trayScope;
 		const summary = this.notices.summary;
-		const items = (summary?.previews ?? []).slice(0, studioTrayPreviewLimit).map(({ title, detail }) => ({ title, detail }));
+		const items = (summary?.previews ?? []).slice(0, studioTrayPreviewLimit).map(({ id, title, detail }) => ({ id, title, detail }));
 		const count = summary?.unread ?? 0;
-		const snapshot = JSON.stringify([scope, count, items]);
+		const canMarkRead = count > (summary?.chatUnread ?? 0);
+		const snapshot = JSON.stringify([scope, count, canMarkRead, items]);
 		if (snapshot === this.trayPublished) { return; }
 		this.trayPublished = snapshot;
-		await this.native.setStudioTrayNotifications({ count, items }, scope).catch(() => {
+		await this.native.setStudioTrayNotifications({ count, canMarkRead, items }, scope).catch(() => {
 			if (this.trayPublished === snapshot) { this.trayPublished = undefined; }
 		});
 	}

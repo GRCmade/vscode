@@ -28,7 +28,7 @@ export interface StudioNotice {
 }
 export interface NotificationHeads { online: number; local: number; chat: number }
 export interface NotificationSummary {
-	unread: number; counts: Partial<Record<NoticeCategory, number>>;
+	unread: number; chatUnread: number; counts: Partial<Record<NoticeCategory, number>>;
 	latest?: StudioNotice; heads: NotificationHeads; previews: StudioNotice[]; offline: boolean;
 }
 export interface NotificationPage { items: StudioNotice[]; heads: NotificationHeads; next?: string; offline: boolean }

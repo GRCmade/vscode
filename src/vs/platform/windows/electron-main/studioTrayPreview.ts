@@ -4,7 +4,6 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { BrowserWindow, Rectangle, screen } from 'electron';
-import { pathToFileURL } from 'url';
 import { FileAccess } from '../../../base/common/network.js';
 import { isMacintosh } from '../../../base/common/platform.js';
 import { getNLSLanguage } from '../../../nls.js';
@@ -32,15 +31,17 @@ export class StudioTrayPreview {
 	private readonly labels: IStudioTrayPreview['labels'];
 	private readonly language = getNLSLanguage() ?? 'en';
 	private ready = false;
-	private marking = false;
+	private busy = false;
 
-	constructor(anchor: Rectangle | undefined, private notices: IStudioTrayNotifications, markAll: () => Promise<boolean>, onClose: () => void, onError: (error: unknown) => void) {
-		const url = pathToFileURL(FileAccess.asFileUri('vs/platform/windows/electron-browser/studioTrayPreview.html').fsPath).href;
+	constructor(anchor: Rectangle | undefined, private notices: IStudioTrayNotifications, markAll: () => Promise<boolean>, open: (id: string) => Promise<boolean>, onClose: () => void, onError: (error: unknown) => void) {
+		// The default session only serves trusted app resources over the workbench protocol.
+		// Keep the escaped URL for the exact main-frame sender check below.
+		const url = FileAccess.asBrowserUri('vs/platform/windows/electron-browser/studioTrayPreview.html').toString();
 		this.anchor = anchor && anchor.width > 0 && anchor.height > 0 ? anchor : { ...screen.getCursorScreenPoint(), width: 0, height: 0 };
 		this.labels = this.language.toLowerCase().startsWith('zh') ? {
-			title: '未读通知', readAll: '全部已读', reading: '正在标记…', noPreview: '暂时没有可预览的内容。', failed: '未能将全部通知标为已读，请重试。',
+			title: '未读通知', readAll: '全部已读', reading: '正在标记…', noPreview: '暂时没有可预览的内容。', failed: '未能将全部通知标为已读，请重试。', openFailed: '未能打开这条通知，请重试。',
 		} : {
-			title: 'Unread notifications', readAll: 'Mark all as read', reading: 'Marking…', noPreview: 'No preview available.', failed: 'Could not mark all notifications as read. Try again.',
+			title: 'Unread notifications', readAll: 'Mark all as read', reading: 'Marking…', noPreview: 'No preview available.', failed: 'Could not mark all notifications as read. Try again.', openFailed: 'Could not open this notification. Try again.',
 		};
 		const win = this.window = new BrowserWindow({
 			...this.bounds(),
@@ -72,15 +73,27 @@ export class StudioTrayPreview {
 				win.webContents.copy();
 			}
 		});
-		win.webContents.ipc.handle('vscode:studioTray:readAll', async event => {
-			if (!this.ready || !win.isVisible() || !event.senderFrame || event.senderFrame !== win.webContents.mainFrame || event.senderFrame.url !== url || this.marking || !this.notices.count) {
-				return false;
+		const allowed = (event: Electron.IpcMainInvokeEvent) => this.ready && !this.busy && !win.isDestroyed() && win.isVisible() &&
+			!!event.senderFrame && event.senderFrame === win.webContents.mainFrame && event.senderFrame.url === url;
+		win.webContents.ipc.handle('vscode:studioTray:open', async (event, id: unknown) => {
+			if (!allowed(event) || typeof id !== 'string' || !this.notices.items.some(item => item.id === id)) { return false; }
+			this.busy = true;
+			try {
+				const opened = await open(id);
+				if (opened) { this.close(); }
+				return opened;
+			} finally {
+				this.busy = false;
+				if (!this.notices.count) { this.close(); }
 			}
-			this.marking = true;
+		});
+		win.webContents.ipc.handle('vscode:studioTray:readAll', async event => {
+			if (!allowed(event) || !this.notices.count || !this.notices.canMarkRead) { return false; }
+			this.busy = true;
 			try {
 				return await markAll();
 			} finally {
-				this.marking = false;
+				this.busy = false;
 				if (!this.notices.count) { this.close(); }
 			}
 		});
@@ -107,7 +120,7 @@ export class StudioTrayPreview {
 
 	update(notices: IStudioTrayNotifications): void {
 		this.notices = notices;
-		if (!notices.count && !this.marking) { this.close(); }
+		if (!notices.count && !this.busy) { this.close(); }
 		else if (this.ready && !this.window.isDestroyed()) { this.render(); }
 	}
 

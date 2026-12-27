@@ -16,16 +16,14 @@
 		button:disabled { color: GrayText; cursor: default; }
 		ul { flex: 1; list-style: none; overflow: auto; min-height: 0; margin: 0; padding: 0 14px; scrollbar-width: thin; scrollbar-color: transparent transparent; }
 		ul:hover, ul:focus-visible { scrollbar-color: GrayText transparent; }
-		li { padding: 9px 0; overflow-wrap: anywhere; }
+		li { overflow-wrap: anywhere; }
+		li button { display: block; text-align: start; width: 100%; border: 0; padding: 9px 4px; }
+		li:has(> strong) { padding: 9px 4px; }
 		li + li { border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent); }
 		li strong { display: block; font-weight: 600; }
-		li p { margin: 3px 0 0; color: color-mix(in srgb, CanvasText 76%, Canvas); white-space: pre-wrap; }
+		li span { display: block; margin: 3px 0 0; color: color-mix(in srgb, CanvasText 76%, Canvas); white-space: pre-wrap; }
 		#status { margin: 0; padding: 8px 14px; border-top: 1px solid color-mix(in srgb, CanvasText 16%, transparent); }
 	</style>
 </head>
-<body>
-	<header><h1 id="heading"></h1><button id="read-all" type="button" disabled></button></header>
-	<ul id="notices" aria-labelledby="heading" tabindex="0"></ul>
-	<p id="status" role="alert" hidden></p>
-</body>
+<body></body>
 </html>

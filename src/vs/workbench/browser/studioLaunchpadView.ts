@@ -394,8 +394,7 @@ export class StudioLaunchpadView extends Disposable {
 		const foot = element('footer', 'lp-sidebar-footer');
 		this.latestNotice = button('', 'bell', () => {
 			const latest = this.actions.center?.summary?.latest;
-			if (latest?.origin === 'chat') { this.openNotification(latest); }
-			else if (latest) { this.showNotifications(undefined, latest.id); }
+			if (latest) { this.showNotificationPreview(latest); }
 		}, 'lp-latest-notice');
 		this.latestNotice.hidden = true;
 		this.latestNotice.append(this.noticeContent);
@@ -514,6 +513,11 @@ export class StudioLaunchpadView extends Disposable {
 		this.center.configure(category);
 		this.select('notifications');
 		if (id) { void this.center.show(id); }
+	}
+
+	showNotificationPreview(row: StudioNotice): void {
+		if (row.origin === 'chat') { this.openNotification(row); }
+		else { this.showNotifications(undefined, row.id); }
 	}
 
 	private openNotification(row: StudioNotice): void {

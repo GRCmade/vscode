@@ -205,7 +205,11 @@ export class LaunchpadNotifications extends Disposable {
 			const readAll = this.control(t('Mark all as read', '全部已读'), 'check-all', 'read');
 			const summary = this.inbox.summary;
 			const category = this.query().category;
-			if (summary && !(category ? summary.counts[category] : summary.unread)) { readAll.disabled = true; }
+			if (summary) {
+				const count = category ? summary.counts[category] ?? 0 : summary.unread;
+				const chat = !category || category === 'collaboration' ? summary.chatUnread : 0;
+				readAll.disabled = count <= chat;
+			}
 			this.toolbar.append(readAll);
 		}
 		this.batchControls();

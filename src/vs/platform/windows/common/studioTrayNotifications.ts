@@ -4,20 +4,22 @@
  *--------------------------------------------------------------------------------------------*/
 
 export interface IStudioTrayNotification {
+	readonly id: string;
 	readonly title: string;
 	readonly detail?: string;
 }
 
 export interface IStudioTrayNotifications {
 	readonly count: number;
+	readonly canMarkRead: boolean;
 	readonly items: readonly IStudioTrayNotification[];
 }
 
 export const studioTrayPreviewLimit = 12;
 
-export const emptyStudioTrayNotifications: IStudioTrayNotifications = { count: 0, items: [] };
+export const emptyStudioTrayNotifications: IStudioTrayNotifications = { count: 0, canMarkRead: false, items: [] };
 
-export type StudioTrayNotificationAction = 'markAllRead' | 'clearRead';
+export type StudioTrayNotificationAction = 'markAllRead' | 'clearRead' | { readonly open: string };
 
 export interface IStudioTrayPreview extends IStudioTrayNotifications {
 	readonly language: string;
@@ -26,6 +28,7 @@ export interface IStudioTrayPreview extends IStudioTrayNotifications {
 		readonly readAll: string;
 		readonly reading: string;
 		readonly noPreview: string;
+		readonly openFailed: string;
 		readonly failed: string;
 	};
 }

@@ -3,11 +3,12 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 import { RunOnceScheduler } from '../../base/common/async.js';
+import { safeIntl } from '../../base/common/date.js';
 import { Disposable } from '../../base/common/lifecycle.js';
 import { equals } from '../../base/common/objects.js';
 import { button, element, icon, type LaunchpadLabel } from './studioLaunchpadPicker.js';
 import { loadingStatus, setActionLoading } from './studioLoading.js';
-import type { NotificationPage, NotificationQuery, NoticeCategory, StudioNotice, StudioNotificationInbox } from './studioNotificationInbox.js';
+import type { NotificationPage, NotificationQuery, NotificationSummary, NoticeCategory, StudioNotice, StudioNotificationInbox } from './studioNotificationInbox.js';
 
 export class LaunchpadNotifications extends Disposable {
 	readonly element = element('section', 'lp-notifications');
@@ -25,9 +26,11 @@ export class LaunchpadNotifications extends Disposable {
 	private readonly previous: string[] = [];
 	private readonly debounce = this._register(new RunOnceScheduler(() => this.reset(), 220));
 	private readonly names: Record<NoticeCategory, string>;
+	private readonly day = safeIntl.DateTimeFormat();
+	private readonly time = safeIntl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
 	private scope?: string;
 	private active = false;
-	private token = '';
+	private summary?: NotificationSummary;
 	private filter: NotificationQuery['filter'] = 'all';
 	private page?: NotificationPage;
 	private current?: StudioNotice;
@@ -90,6 +93,7 @@ export class LaunchpadNotifications extends Disposable {
 	update(active: boolean): void {
 		if (this.scope !== this.inbox.scope) {
 			this.scope = this.inbox.scope;
+			this.summary = undefined;
 			this.active = false;
 			this.saving = false;
 			this.configure();
@@ -102,11 +106,9 @@ export class LaunchpadNotifications extends Disposable {
 			if (!this.current && !this.detail.hidden) { this.hideDetail(); }
 			return;
 		}
-		const token = JSON.stringify(this.inbox.summary);
-		if (enter || this.token !== token) {
-			this.token = token;
+		if (enter || this.summary !== this.inbox.summary) {
+			this.summary = this.inbox.summary;
 			void this.load();
-			if (this.current && this.current.origin !== 'chat') { void this.show(this.current.id, false); }
 		}
 	}
 
@@ -133,11 +135,13 @@ export class LaunchpadNotifications extends Disposable {
 		++this.generation;
 		this.hideDetail();
 		if (clearHistory) { this.previous.length = 0; }
-		this.page = undefined;
-		this.rows.clear();
-		this.list.replaceChildren();
-		this.readAll.disabled = true;
-		this.pages.replaceChildren();
+		if (!this.page || this.page !== this.inbox.cachedPage(this.query())) {
+			this.page = undefined;
+			this.rows.clear();
+			this.list.replaceChildren();
+			this.readAll.disabled = true;
+			this.pages.replaceChildren();
+		}
 		this.status.replaceChildren();
 		if (this.active) { void this.load(); }
 	}
@@ -146,41 +150,56 @@ export class LaunchpadNotifications extends Disposable {
 		this.status.replaceChildren(element('span', '', this.t('Could not update notifications.', '未能更新通知。')), button(this.t('Retry', '重试'), 'refresh', retry));
 	}
 
-	private async load(): Promise<void> {
-		const generation = ++this.generation;
+	private present(page: NotificationPage): void {
 		const t = this.t;
-		for (const [key, tab] of this.tabs) { tab.setAttribute('aria-pressed', String(key === this.filter)); }
-		this.list.setAttribute('aria-busy', 'true');
-		if (!this.page) { this.status.replaceChildren(loadingStatus(t('Loading notifications…', '正在加载通知…'))); }
-		try {
-			const page = await this.inbox.request<NotificationPage>({ kind: 'page', query: this.query() });
-			if (generation !== this.generation || this._store.isDisposed) { return; }
-			if (!page || !Array.isArray(page.items)) { throw new Error(); }
-			if (page.offline && this.page && this.page.items.some(item => item.origin === 'online')) {
-				this.fail(() => void this.load());
-				return;
-			}
-			if (!page.items.length && this.previous.length && !page.offline) {
-				// Opening the final unread item on a page must not dismiss its detail.
-				this.previous.pop();
-				void this.load();
-				return;
-			}
-			this.page = page;
-			this.status.replaceChildren();
-			if (page.offline) {
-				this.status.append(element('span', '', t('Online notifications unavailable.', '线上通知暂不可用。')), button(t('Retry', '重试'), 'refresh', () => void this.load()));
-			}
+		this.status.replaceChildren();
+		if (page.offline) {
+			this.status.append(element('span', '', t('Online notifications unavailable.', '线上通知暂不可用。')), button(t('Retry', '重试'), 'refresh', () => void this.load(true)));
+		}
+		if (this.page === page || equals(this.page, page)) {
+			this.readAll.disabled = !this.canReadAll(page);
+		} else {
 			this.render(page);
+		}
+		this.page = page;
+	}
+
+	private async load(force = false): Promise<void> {
+		const generation = ++this.generation;
+		const current = this.current;
+		if (this.scope !== this.inbox.scope) { return; }
+		for (const [key, tab] of this.tabs) { tab.setAttribute('aria-pressed', String(key === this.filter)); }
+		try {
+			const { cached, pending } = this.inbox.page(this.query(), force);
+			if (cached) { this.present(cached); }
+			if (pending) {
+				this.list.setAttribute('aria-busy', 'true');
+				if (!this.page) { this.status.replaceChildren(loadingStatus(this.t('Loading notifications…', '正在加载通知…'))); }
+				const page = await pending;
+				if (generation !== this.generation || this._store.isDisposed) { return; }
+				if (page.offline && this.page?.items.some(item => item.origin === 'online')) {
+					this.fail(() => void this.load(true));
+					return;
+				}
+				if (!page.items.length && this.previous.length && !page.offline) {
+					// Opening the final unread item on a page must not dismiss its detail.
+					this.previous.pop();
+					void this.load();
+					return;
+				}
+				this.present(page);
+			}
+			// The list response normally already contains the detail and its updated read state.
+			if (current && current === this.current) { void this.show(current.id, false); }
 		} catch {
-			if (generation === this.generation) { this.fail(() => void this.load()); }
+			if (generation === this.generation && !this._store.isDisposed) { this.fail(() => void this.load(true)); }
 		} finally {
 			if (generation === this.generation) { this.list.setAttribute('aria-busy', 'false'); }
 		}
 	}
 
 	private async execute(control: HTMLButtonElement, work: () => Promise<unknown>): Promise<void> {
-		if (this.saving) { return; }
+		if (this.saving || this.scope !== this.inbox.scope) { return; }
 		const owner = this.scope;
 		this.saving = true;
 		setActionLoading(control, true);
@@ -242,7 +261,7 @@ export class LaunchpadNotifications extends Disposable {
 		let day = '';
 		for (const item of page.items) {
 			const date = new Date(item.time);
-			const label = date.toLocaleDateString();
+			const label = this.day.value.format(date);
 			if (label !== day) { day = label; fragment.append(element('h2', '', label)); }
 			const row = element('div', 'lp-notice-row');
 			row.dataset.key = item.id;
@@ -262,7 +281,7 @@ export class LaunchpadNotifications extends Disposable {
 			if (item.count) { meta.append(element('strong', '', t(`${item.count} unread`, `${item.count} 条未读`))); }
 			if (item.task) { meta.append(element('span', '', item.task === 'open' ? t('Pending', '待处理') : t('Resolved', '已处理'))); }
 			if (item.level !== 'info') { meta.append(element('span', '', item.level === 'urgent' ? t('Urgent', '紧急') : t('Important', '重要'))); }
-			meta.append(element('time', '', date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
+			meta.append(element('time', '', this.time.value.format(date)));
 			main.append(meta, element('span', 'lp-notice-title', item.title));
 			if (item.detail) { main.append(element('span', 'lp-notice-description', item.detail)); }
 			row.append(main);
@@ -285,8 +304,10 @@ export class LaunchpadNotifications extends Disposable {
 
 	private async markRead(id: string): Promise<void> {
 		const owner = this.scope;
-		try { await this.inbox.change('read', [id]); }
-		catch {
+		try {
+			await this.inbox.change('read', [id]);
+			if (this.active && owner === this.scope) { void this.load(); }
+		} catch {
 			if (this._store.isDisposed || !this.active || owner !== this.scope || this.current?.id !== id || this.current.read) { return; }
 			const retry = button(this.t('Retry', '重试'), 'refresh', () => void this.show(id), 'lp-outline');
 			this.readError.replaceChildren(element('span', '', this.t('Could not mark this notification as read.', '未能将这条通知标为已读。')), retry);
@@ -295,16 +316,18 @@ export class LaunchpadNotifications extends Disposable {
 	}
 
 	async show(id: string, mark = true): Promise<void> {
+		if (this.scope !== this.inbox.scope) { return; }
 		const seq = ++this.selection;
 		const t = this.t;
+		const cached = this.inbox.cachedNotice(id);
 		if (mark) {
 			if (this.current) { this.rows.get(this.current.id)?.removeAttribute('aria-current'); }
 			this.current = undefined;
 			this.detail.hidden = false;
-			this.detail.replaceChildren(loadingStatus(t('Loading…', '加载中…')));
+			if (!cached) { this.detail.replaceChildren(loadingStatus(t('Loading…', '加载中…'))); }
 		}
 		try {
-			const item = await this.inbox.request<StudioNotice>({ kind: 'open', id });
+			const item = cached ?? await this.inbox.request<StudioNotice>({ kind: 'open', id });
 			if (seq !== this.selection || this._store.isDisposed) { return; }
 			if (!item || item.id !== id) { throw new Error(); }
 			// A read receipt refreshes the summary. Keep focus and scroll in an unchanged detail panel.
@@ -320,7 +343,7 @@ export class LaunchpadNotifications extends Disposable {
 			if (item.task === 'open' && (item.target?.type === 'friend' || item.target?.type === 'join')) {
 				for (const accept of [true, false]) {
 					const b = button(accept ? t('Accept', '同意') : t('Decline', '拒绝'), accept ? 'check' : 'close', () => void this.execute(b, async () => {
-						const ok = await this.inbox.request<boolean>({ kind: 'respond', id, accept });
+						const ok = await this.inbox.respond(id, accept);
 						if (ok) { this.hideDetail(); }
 						return ok;
 					}), accept ? 'lp-primary' : 'lp-outline');

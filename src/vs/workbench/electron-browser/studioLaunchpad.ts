@@ -48,15 +48,14 @@ import { IStudioStartService, isStudioProjectScopeReady } from '../browser/parts
 import { INativeWorkbenchEnvironmentService } from '../services/environment/electron-browser/environmentService.js';
 import { projectUsageBridge } from '../browser/studioProjectUsage.js';
 import { projectHistoryFields, projectRuntimeDependencyReader } from '../browser/studioProjectDetails.js';
-import { IWebviewService } from '../contrib/webview/browser/webview.js';
 import type { StudioNotificationInbox } from '../browser/studioNotificationInbox.js';
-import { IWebviewViewService } from '../contrib/webviewView/browser/webviewViewService.js';
+import { ITitleService } from '../services/title/browser/titleService.js';
 import { IWorkbenchLayoutService, Parts } from '../services/layout/browser/layoutService.js';
 import { IAuxiliaryWindowService } from '../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import { removeStudioLaunchpadSplash } from './studioLaunchpadSplash.js';
 import { STUDIO_LAUNCHPAD_BAR_HEIGHT } from '../common/studioBranding.js';
 import { type LibraryPreviewScope, type LibrarySnapshot, StudioLibrarySnapshot, validPreviewScope } from './studioLibrarySnapshot.js';
-import { LaunchpadInbox, LaunchpadProject, LaunchpadState, type LaunchpadToolbar, StudioLaunchpadView } from '../browser/studioLaunchpadView.js';
+import { LaunchpadInbox, LaunchpadProject, LaunchpadState, type LaunchpadToolbar, StudioLaunchpadView, IStudioLaunchpadWebviews, suspendLaunchpadParts } from '../browser/studioLaunchpadView.js';
 import { LaunchpadAppView, StudioLaunchpadChat } from '../browser/studioLaunchpadChat.js';
 import { LaunchpadApp, StudioChatWebviews } from './studioChatWindow.js';
 import { launchpadAccount, LaunchpadDirectory, LaunchpadMenuAccount, SocialResult } from '../browser/studioLaunchpadProfile.js';
@@ -135,12 +134,12 @@ export class StudioLaunchpad extends Disposable {
 		@IFileDialogService private readonly dialogs: IFileDialogService,
 		@INotificationService notifications: INotificationService,
 		@IOpenerService opener: IOpenerService,
-		@IWebviewService webviews: IWebviewService,
+		@IStudioLaunchpadWebviews hosts: IStudioLaunchpadWebviews,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IWorkspaceTrustManagementService trust: IWorkspaceTrustManagementService,
 		@IFileService private readonly files: IFileService,
 		@IExtensionStorageService extensionStorage: IExtensionStorageService,
-		@IWebviewViewService webviewViews: IWebviewViewService,
+		@ITitleService titleService: ITitleService,
 		@IContextMenuService contextMenu: IContextMenuService,
 		@IHoverService hoverService: IHoverService,
 		@IClipboardService clipboard: IClipboardService,
@@ -153,6 +152,7 @@ export class StudioLaunchpad extends Disposable {
 		@IAuxiliaryWindowService auxiliaryWindows: IAuxiliaryWindowService,
 	) {
 		super();
+		const { webviews, views: webviewViews } = hosts;
 		this.cache = new StudioLibrarySnapshot(storage);
 		this._register(storage.onWillSaveState(() => { this.rememberLibrary(); this.toolbarState(); }));
 		this.chat = new StudioChatWebviews(webviews, opener, native, contextMenu,
@@ -328,10 +328,9 @@ export class StudioLaunchpad extends Disposable {
 				root.style.setProperty('--studio-launchpad-bar', `${height}px`);
 				try { mainWindow.sessionStorage.setItem('studio.launchpad.splashTop', String(height)); } catch { /* Optional layout hint. */ }
 			}
-			const width = (side: string) => titlebar?.querySelector<HTMLElement>(`.titlebar-${side} .window-controls-container`)?.getBoundingClientRect().width ?? 0;
-			const right = width('right');
+			const { left, right } = titleService.windowControlInsets ?? { left: 0, right: 0 };
 			const macInset = root.classList.contains('mac') && !root.classList.contains('fullscreen') && titlebar?.offsetHeight && !right ? 76 : 0;
-			root.style.setProperty('--lp-controls-left', `${Math.max(width('left'), macInset)}px`);
+			root.style.setProperty('--lp-controls-left', `${Math.max(left, macInset)}px`);
 			root.style.setProperty('--lp-controls-right', `${right}px`);
 			root.classList.toggle('lp-no-native-bar', !titlebar?.offsetHeight);
 		};
@@ -486,18 +485,16 @@ export class StudioLaunchpad extends Disposable {
 		this._register(toDisposable(() => mainWindow.clearInterval(activityPoll)));
 		const inboxPoll = mainWindow.setInterval(() => this.notices.refresh(), 2_500);
 		this._register(toDisposable(() => mainWindow.clearInterval(inboxPoll)));
-		this._register(addDisposableListener(document, 'visibilitychange', () => {
-			if (document.hidden) { clearProjectDrop(); }
+		this._register(addDisposableListener(mainWindow.document, 'visibilitychange', () => {
+			if (mainWindow.document.hidden) { clearProjectDrop(); }
 			this.updateStartVisibility();
-			if (!document.hidden) { changed(); this.refreshInbox.schedule(); this.refreshSocialState(); if (!this.refreshBuiltins.isScheduled()) { this.refreshBuiltins.schedule(); } }
+			if (!mainWindow.document.hidden) { changed(); this.refreshInbox.schedule(); this.refreshSocialState(); if (!this.refreshBuiltins.isScheduled()) { this.refreshBuiltins.schedule(); } }
 		}));
 		// The resident window never becomes an editor, including while an app is opening or closing.
-		const parts = Array.from(layout.mainContainer.querySelectorAll<HTMLElement>('.part:not(.titlebar)')).filter(part => !part.inert);
-		for (const part of parts) { part.inert = true; }
+		this._register(suspendLaunchpadParts(layout, true));
 		this._register(toDisposable(() => {
 			++this.windowRevision; ++this.inboxRevision; ++this.libraryCategoryRevision;
 			this.start.setVisible('launchpad', false);
-			for (const part of parts) { part.inert = false; }
 			this.view.element.remove();
 		}));
 		// Hand off once. Fast local restore gets a coherent first frame; slow or offline starts keep the normal interactive shell.
@@ -576,7 +573,7 @@ export class StudioLaunchpad extends Disposable {
 	}
 
 	private updateStartVisibility(): void {
-		const visible = !document.hidden && !this.view.element.hidden;
+		const visible = !mainWindow.document.hidden && !this.view.element.hidden;
 		const activation = this.start.setVisible('launchpad', visible);
 		if (visible && !this.start.state && !this.startVisibilitySettled && activation) {
 			void activation.then(() => {
@@ -594,7 +591,7 @@ export class StudioLaunchpad extends Disposable {
 	private refreshSocialState(): void {
 		this.notices.refresh();
 		if (!this.account?.signedIn) { return; }
-		if (!document.hidden && !this.view.element.hidden) { this.view.refreshSocial(); }
+		if (!mainWindow.document.hidden && !this.view.element.hidden) { this.view.refreshSocial(); }
 	}
 
 	private async openFolderInWorkbench(): Promise<void> {
@@ -878,7 +875,7 @@ export class StudioLaunchpad extends Disposable {
 			const projects = result.projects.filter(p => p.kind === 'folder' && p.distribution === 'release' && p.uri.startsWith('file:'))
 				.map(p => ({ ...p, builtin: true as const }));
 			if (pendingChanged || JSON.stringify(projects) !== JSON.stringify(this.builtinProjects)) { this.builtinProjects = projects; this.paint(); }
-			if (result.pending && !document.hidden) { this.refreshBuiltins.schedule(1500); }
+			if (result.pending && !mainWindow.document.hidden) { this.refreshBuiltins.schedule(1500); }
 		});
 	}
 
@@ -908,7 +905,7 @@ export class StudioLaunchpad extends Disposable {
 	}
 
 	private async readInbox(): Promise<void> {
-		if (document.hidden || this.view.element.hidden || !this.start.state?.platform || !this.account?.signedIn) { return; }
+		if (mainWindow.document.hidden || this.view.element.hidden || !this.start.state?.platform || !this.account?.signedIn) { return; }
 		const revision = ++this.inboxRevision;
 		try {
 			const inbox = await this.commands.executeCommand<LaunchpadInbox>('studio.getLaunchpadInbox');

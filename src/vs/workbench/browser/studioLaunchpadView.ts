@@ -8,9 +8,10 @@ import { addDisposableListener } from '../../base/browser/dom.js';
 import { mainWindow } from '../../base/browser/window.js';
 import type { URI } from '../../base/common/uri.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
-import { Disposable } from '../../base/common/lifecycle.js';
+import { Disposable, IDisposable, toDisposable } from '../../base/common/lifecycle.js';
 import { isMacintosh } from '../../base/common/platform.js';
 import { CommandsRegistry, type ICommandService } from '../../platform/commands/common/commands.js';
+import { createDecorator } from '../../platform/instantiation/common/instantiation.js';
 import type { INotificationService } from '../../platform/notification/common/notification.js';
 import { StorageScope, StorageTarget } from '../../platform/storage/common/storage.js';
 import type { IQuickInputService } from '../../platform/quickinput/common/quickInput.js';
@@ -31,7 +32,26 @@ import { StudioLaunchpadStoreFrame } from './studioLaunchpadStoreFrame.js';
 import { StudioLaunchpadUpdate, type LaunchpadVersion } from './studioLaunchpadUpdate.js';
 import { StudioAccountUsage } from './studioAccountUsage.js';
 import { projectAvatarSource } from './studioProjectDetails.js';
+import { IWorkbenchLayoutService, Parts } from '../services/layout/browser/layoutService.js';
 import type { LibraryAppearance } from './studioPublishedProjects.js';
+
+/** Launchpad windows receive the workbench's webview hosts from the Studio contribution. */
+export const IStudioLaunchpadWebviews = createDecorator<IStudioLaunchpadWebviews>('studioLaunchpadWebviews');
+export interface IStudioLaunchpadWebviews extends Pick<BotChatActions, 'webviews' | 'views'> {
+	readonly _serviceBrand: undefined;
+}
+
+/** Leave pre-existing inert parts alone and restore only parts claimed by this launchpad. */
+export function suspendLaunchpadParts(layout: IWorkbenchLayoutService, keepTitlebar: boolean): IDisposable {
+	const ids = [Parts.BANNER_PART, Parts.ACTIVITYBAR_PART, Parts.SIDEBAR_PART, Parts.EDITOR_PART,
+		Parts.PANEL_PART, Parts.AUXILIARYBAR_PART, Parts.CHAT_PART, Parts.STATUSBAR_PART];
+	if (!keepTitlebar) { ids.push(Parts.TITLEBAR_PART); }
+	const parts = ids.map(id => layout.getContainer(mainWindow, id)).filter((part): part is HTMLElement => !!part && !part.inert);
+	for (const part of parts) { part.inert = true; }
+	return toDisposable(() => {
+		for (const part of parts) { part.inert = false; }
+	});
+}
 
 export type { LaunchpadProject, LaunchpadAccount, LaunchpadInbox };
 export interface LaunchpadToolbar {

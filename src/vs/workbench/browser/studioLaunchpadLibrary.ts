@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { setActionLoading, StudioLoading } from './studioLoading.js';
-import { addDisposableListener } from '../../base/browser/dom.js';
+import { addDisposableListener, isHTMLElement } from '../../base/browser/dom.js';
 import type { IDelayedHoverOptions } from '../../base/browser/ui/hover/hover.js';
 import { HoverPosition } from '../../base/browser/ui/hover/hoverWidget.js';
 import { IAction, Separator, toAction } from '../../base/common/actions.js';
@@ -93,6 +93,7 @@ export class LaunchpadLibrary extends Disposable {
 	private readonly importButton: HTMLButtonElement;
 	private readonly search = element('input', 'lp-query');
 	private readonly filters = element('div', 'lp-filters');
+	private readonly filterButtons = new Map<string, HTMLButtonElement>();
 	private readonly categoryButton: HTMLButtonElement;
 	private readonly updatesButton: HTMLButtonElement;
 	private readonly updateCount: HTMLElement;
@@ -108,7 +109,10 @@ export class LaunchpadLibrary extends Disposable {
 	private storeUpdateTargets = new Map<string, LaunchpadProject>();
 	private storeUpdates = new Map<string, string>();
 	private readonly updateLabels = new Map<string, HTMLElement>();
-	private readonly statusRows = new Map<HTMLButtonElement, LaunchpadProject[]>();
+	private readonly cards = new Map<string, HTMLButtonElement>();
+	private readonly indexControls = new Map<string, HTMLElement>();
+	private readonly contentControls = new Map<string, HTMLElement>();
+	private readonly statusRows = new Map<HTMLButtonElement, { projects: LaunchpadProject[]; status: HTMLElement }>();
 	private variants = new Map<string, LibraryVariant>();
 	private category?: LibraryProjectCategory;
 	private filter = 'all';
@@ -163,7 +167,7 @@ export class LaunchpadLibrary extends Disposable {
 		const toggleIndex = (show: boolean) => {
 			rail.hidden = !show;
 			index.setAttribute('aria-expanded', String(show));
-			if (show) { rail.querySelector<HTMLElement>('button')?.focus(); }
+			if (show) { help.focus(); }
 		};
 		this._register(addDisposableListener(this.element.ownerDocument, 'pointerdown', e => {
 			if (!rail.hidden && e.target instanceof Node && !rail.contains(e.target) && !index.contains(e.target)) { toggleIndex(false); }
@@ -180,8 +184,7 @@ export class LaunchpadLibrary extends Disposable {
 			const revision = this.actionRevision;
 			this.actions.contextMenu.showContextMenu({
 				getAnchor: () => this.quickFilter,
-				getActions: () => Array.from(this.filters.querySelectorAll<HTMLButtonElement>('button:not([hidden])'), item => {
-					const id = item.dataset.id!;
+				getActions: () => [...this.filterButtons].filter(([, item]) => !item.hidden).map(([id, item]) => {
 					const label = id === 'all' ? t('All projects', '全部项目') : id === 'source' ? t('Development source', '开发源码') : item.textContent!;
 					return toAction({ id: 'studio.library.filter.' + id, label, checked: this.filter === id, enabled: !item.disabled,
 						run: () => { if (revision === this.actionRevision && !item.hidden && !item.disabled) { this.selectFilter(id); } } });
@@ -203,7 +206,7 @@ export class LaunchpadLibrary extends Disposable {
 		rail.append(railHeading, this.index);
 		const addFilter = (id: string, label: string) => {
 			const b = button(label, '', () => this.selectFilter(id), 'lp-filter-btn');
-			b.dataset.id = id; b.dataset.label = label; this.filters.append(b);
+			b.dataset.id = id; b.dataset.label = label; this.filterButtons.set(id, b); this.filters.append(b);
 			return b;
 		};
 		addFilter('all', t('All', '全部'));
@@ -372,6 +375,9 @@ export class LaunchpadLibrary extends Disposable {
 				this.projectUsage();
 				this.projects = new Map();
 				this.statusRows.clear();
+				this.cards.clear();
+				this.contentControls.clear();
+				this.indexControls.clear();
 				this.index.replaceChildren();
 				this.content.replaceChildren();
 				this.content.setAttribute('aria-busy', 'true');
@@ -390,7 +396,7 @@ export class LaunchpadLibrary extends Disposable {
 		this.categoryButton.textContent = category?.label ?? appearance?.categoryLabel ?? '';
 		if (!category && this.filter === 'product') {
 			this.filter = 'all';
-			if (document.activeElement === this.categoryButton) { this.filters.querySelector<HTMLButtonElement>('[data-id="all"]')?.focus(); }
+			if (this.element.ownerDocument.activeElement === this.categoryButton) { this.filterButtons.get('all')?.focus(); }
 		}
 		this.categoryButton.hidden = !this.categoryButton.textContent;
 		this.categoryButton.disabled = !category;
@@ -488,8 +494,7 @@ export class LaunchpadLibrary extends Disposable {
 			this.shelf.scrollTop = this.groupScroll;
 		} else { this.show(); }
 		if (uri) {
-			Array.from(this.content.querySelectorAll<HTMLElement>('.lp-library-card')).find(card =>
-				card.dataset.key?.endsWith(':' + uri))?.focus({ preventScroll: true });
+			this.cards.get(uri)?.focus({ preventScroll: true });
 		}
 	}
 
@@ -517,7 +522,7 @@ export class LaunchpadLibrary extends Disposable {
 		if (!uri) { this.selectedGroup = undefined; }
 		this.selected = uri; this.render();
 		this.shelf.scrollTop = uri ? 0 : this.homeScroll;
-		if (uri) { this.content.querySelector('h1')?.focus({ preventScroll: true }); }
+		if (uri) { this.contentControls.get('detail:' + uri)?.focus({ preventScroll: true }); }
 	}
 
 	private manage(p: LaunchpadProject, origin: HTMLElement, point?: { x: number; y: number }): void {
@@ -601,19 +606,25 @@ export class LaunchpadLibrary extends Disposable {
 		finally { this.readingActivity = false; }
 	}
 
+	private trackIndexStatus(row: HTMLButtonElement, projects: LaunchpadProject[]): void {
+		const current = this.statusRows.get(row);
+		if (current) {
+			current.projects = projects;
+			return;
+		}
+		const status = element('span', 'lp-index-status');
+		status.setAttribute('aria-hidden', 'true');
+		row.append(status);
+		this.statusRows.set(row, { projects, status });
+	}
+
 	private updateIndexStatuses(): void {
 		const t = this.t;
-		for (const [row, projects] of this.statusRows) {
+		for (const [row, { projects, status }] of this.statusRows) {
 			const dots: { state: string; label: string }[] = [];
 			if (projects.some(p => !p.missing && this.activeProjects.has(p.uri))) { dots.push({ state: 'running', label: t('Task running', '任务正在运行') }); }
 			else if (projects.some(p => p.windowId !== undefined)) { dots.push({ state: 'open', label: t('Open', '已打开') }); }
 			if (projects.some(p => !p.missing && this.linkedProjects.has(p.uri))) { dots.push({ state: 'linked', label: t('Bot linked to chat', 'Bot 已加入对话') }); }
-			let status = row.querySelector('.lp-index-status');
-			if (!status) {
-				status = element('span', 'lp-index-status');
-				status.setAttribute('aria-hidden', 'true');
-				row.append(status);
-			}
 			const description = dots.map(dot => dot.label).join(' · ');
 			if (row.getAttribute('aria-description') === (description || null)) { continue; }
 			if (description) { row.setAttribute('aria-description', description); }
@@ -675,11 +686,15 @@ export class LaunchpadLibrary extends Disposable {
 						});
 					}, 'studio-project-action lp-outline');
 					action.disabled = this.runningActions.has(key);
-					action.dataset.key = key;
+					this.trackControl(action, key);
 					action.dataset.detailAction = item.id;
 					return action;
 				});
-				for (const action of dynamicButtons) { action.remove(); }
+				for (const action of dynamicButtons) {
+					const key = action.dataset.key;
+					if (key && this.contentControls.get(key) === action) { this.contentControls.delete(key); }
+					action.remove();
+				}
 				controls.append(...buttons);
 				group.hidden = !alwaysVisible && !controls.childElementCount;
 				dynamicButtons = buttons;
@@ -698,7 +713,7 @@ export class LaunchpadLibrary extends Disposable {
 		if (this.actions.openStore && this.actions.storeAvailable?.() !== false) {
 			const link = element('a', '', t('Browse the Store', '去商店找找'));
 			link.href = '#lp-page-store';
-			link.dataset.key = 'folder-bot-store:' + project.uri;
+			this.trackControl(link, 'folder-bot-store:' + project.uri);
 			link.addEventListener('click', event => { event.preventDefault(); this.actions.openStore?.(); });
 			message.append(t(' Need a different Bot? ', '没有合适的 Bot？'), link);
 		}
@@ -822,13 +837,13 @@ export class LaunchpadLibrary extends Disposable {
 		const shortcut = layout === 'shortcut';
 		const row = LaunchpadLibrary.indexRow(p, this.t, layout, () => this.show(p.uri), { parent: this.parentProject(p), variant: this.variants.get(p.uri), location });
 		const line = element('div', 'lp-index-line'); line.append(row);
-		row.dataset.key = (shortcut ? 'shortcut:' : 'index:') + p.uri;
+		this.trackControl(row, (shortcut ? 'shortcut:' : 'index:') + p.uri, this.indexControls);
 		if (p.uri === this.selected) { row.setAttribute('aria-current', 'page'); }
-		this.statusRows.set(row, [p]);
+		this.trackIndexStatus(row, [p]);
 		this.bindMenu(row, p);
 		if (!this.preview && !p.previewOnly && !p.builtin && !p.remote && this.actions.setPinned) {
 			const pin = button('', p.pinnedAt ? 'pinned' : 'pin', () => this.actions.setPinned!(p, !p.pinnedAt), 'lp-index-pin');
-			pin.dataset.key = (shortcut ? 'shortcut-pin:' : 'pin:') + p.uri;
+			this.trackControl(pin, (shortcut ? 'shortcut-pin:' : 'pin:') + p.uri, this.indexControls);
 			pin.title = `${this.pinLabel(p)}: ${row.getAttribute('aria-label')}`; pin.setAttribute('aria-label', pin.title);
 			this.bindMenu(pin, p); line.append(pin);
 		}
@@ -836,10 +851,10 @@ export class LaunchpadLibrary extends Disposable {
 	}
 
 	private indexSection(key: string, title: string, entries: HTMLElement[]): HTMLElement {
-		return LaunchpadLibrary.section(key, title, entries, this.indexExpansion, this.indexExpansion === this.filteredExpansion);
+		return LaunchpadLibrary.section(key, title, entries, this.indexExpansion, this.indexExpansion === this.filteredExpansion, 'lp-index-', this.indexControls);
 	}
 
-	static section(key: string, title: string, entries: HTMLElement[], expansion: Map<string, boolean>, filtered: boolean, prefix = 'lp-index-'): HTMLElement {
+	static section(key: string, title: string, entries: HTMLElement[], expansion: Map<string, boolean>, filtered: boolean, prefix = 'lp-index-', controls?: Map<string, HTMLElement>): HTMLElement {
 		const node = element('section', 'lp-index-' + key), heading = element('h3', 'lp-index-section-title');
 		const list = element('div', 'lp-index-list'); list.id = prefix + key + '-list';
 		const toggle = button('', '', () => {
@@ -853,6 +868,7 @@ export class LaunchpadLibrary extends Disposable {
 			arrow.className = 'codicon codicon-chevron-' + (expanded ? 'down' : 'right');
 		};
 		toggle.dataset.key = 'section:' + key; toggle.setAttribute('aria-controls', list.id);
+		controls?.set(toggle.dataset.key, toggle);
 		toggle.setAttribute('aria-label', title); node.setAttribute('aria-label', title);
 		toggle.append(arrow, element('span', 'lp-ellipsis', title));
 		if (key === 'builtin') { toggle.append(element('small', '', String(entries.length))); }
@@ -869,7 +885,7 @@ export class LaunchpadLibrary extends Disposable {
 			this.indexExpansion.set(key, true);
 			this.showGroup(current && this.selectedGroup ? this.selectedGroup : { uri: first.uri });
 		}, 'lp-variants-toggle');
-		title.dataset.key = key; title.id = children.id + '-title'; title.title = group.title;
+		this.trackControl(title, key, this.indexControls); title.id = children.id + '-title'; title.title = group.title;
 		title.setAttribute('aria-label', group.title);
 		title.append(projectMark(first), element('span', 'lp-project-name lp-ellipsis', group.title));
 		const purpose = projectPurpose(first, this.t);
@@ -880,7 +896,7 @@ export class LaunchpadLibrary extends Disposable {
 			this.indexExpansion.set(key, expanded);
 			update(expanded); this.updateIndexStatuses();
 		}, 'lp-index-toggle');
-		toggle.dataset.key = 'toggle:' + key; toggle.setAttribute('aria-controls', children.id);
+		this.trackControl(toggle, 'toggle:' + key, this.indexControls); toggle.setAttribute('aria-controls', children.id);
 		const selected = members.some(p => p.uri === this.selected);
 		const update = (expanded: boolean) => {
 			children.hidden = !expanded;
@@ -890,7 +906,7 @@ export class LaunchpadLibrary extends Disposable {
 			toggle.setAttribute('aria-label', toggle.title);
 			if (!this.selected && current || !expanded && selected) { title.setAttribute('aria-current', 'page'); }
 			else { title.removeAttribute('aria-current'); }
-			this.statusRows.set(title, expanded ? [] : members);
+			this.trackIndexStatus(title, expanded ? [] : members);
 		};
 		update(this.indexExpansion.get(key) ?? (this.indexExpansion === this.filteredExpansion || selected));
 		children.setAttribute('role', 'group'); children.setAttribute('aria-labelledby', title.id);
@@ -900,6 +916,7 @@ export class LaunchpadLibrary extends Disposable {
 
 	private renderIndex(groups: LibraryGroup[], rows: LaunchpadProject[], builtins: LaunchpadProject[], current?: LibraryGroup): void {
 		this.statusRows.clear();
+		this.indexControls.clear();
 		const t = this.t, sections: HTMLElement[] = [], entries: HTMLElement[] = [];
 		const matching = new Set(rows.map(p => p.uri));
 		const locations = new Map<string, string>();
@@ -958,7 +975,7 @@ export class LaunchpadLibrary extends Disposable {
 				if (this.selectedGroup !== selection || selection.tag === tag) { return; }
 				selection.tag = tag; this.render();
 			}, 'lp-filter-btn');
-			filter.dataset.key = tag === undefined ? 'group-all' : 'group-tag:' + tag;
+			this.trackControl(filter, tag === undefined ? 'group-all' : 'group-tag:' + tag);
 			filter.setAttribute('aria-pressed', String(selection.tag === tag));
 			controls.append(filter);
 		}
@@ -967,11 +984,20 @@ export class LaunchpadLibrary extends Disposable {
 		return { controls, projects };
 	}
 
+	private trackControl(control: HTMLElement, key: string, controls = this.contentControls): void {
+		control.dataset.key = key;
+		controls.set(key, control);
+	}
+
+	private actionButton(key: string): HTMLElement | undefined {
+		return this.indexControls.get(key) ?? this.contentControls.get(key);
+	}
+
 	private render(activityOnly = false): void {
 		if (!this.pendingSelection) { this.openingDeadline.cancel(); }
 		const t = this.t, query = this.search.value.trim().toLocaleLowerCase();
 		this.updatesButton.hidden = !this.storeUpdates.size && this.filter !== 'updates';
-		for (const b of this.filters.querySelectorAll('button')) {
+		for (const b of this.filterButtons.values()) {
 			b.setAttribute('aria-pressed', String(b.dataset.id === this.filter));
 			if (b.dataset.id === this.filter) {
 				this.quickFilter.title = `${t('Filter projects', '筛选项目')}: ${b.dataset.label ?? b.textContent}`;
@@ -1015,7 +1041,8 @@ export class LaunchpadLibrary extends Disposable {
 		};
 		const builtins = [...this.projects.values()].filter(p => p.builtin && (filter === 'installed' || inFilter(p)) && matching(p));
 		const rows = library.filter(p => inFilter(p) && matching(p));
-		const focus = document.activeElement instanceof HTMLElement && this.element.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
+		const active = this.element.ownerDocument.activeElement;
+		const focus = isHTMLElement(active) && this.element.contains(active) ? active.dataset.key : undefined;
 		const heading = (title: string, count?: number, action?: HTMLElement) => {
 			const h = element('header', 'lp-shelf-head'); h.append(element('h2', '', title));
 			if (count !== undefined) { h.append(element('small', '', String(count))); }
@@ -1027,16 +1054,17 @@ export class LaunchpadLibrary extends Disposable {
 		this.navigationChanged?.();
 		const restoreFocus = () => {
 			if (!focus) { return; }
-			const target = Array.from(this.element.querySelectorAll<HTMLElement>('[data-key]')).find(b => b.dataset.key === focus);
-			const fallback = !target && focus.startsWith('group-tag:') ? this.content.querySelector<HTMLElement>('[data-key="group-all"]')
-				: !target && focus.startsWith('shortcut') ? Array.from(this.index.querySelectorAll<HTMLElement>('[data-key]')).find(b => b.dataset.key === focus.replace(/^shortcut(-pin)?:/, 'index:')) : undefined;
-			(target ?? fallback)?.focus({ preventScroll: true });
+			const fallback = focus.startsWith('group-tag:') ? 'group-all' : focus.replace(/^shortcut(-pin)?:/, 'index:');
+			(this.actionButton(focus) ?? (fallback !== focus ? this.actionButton(fallback) : undefined))?.focus({ preventScroll: true });
 		};
 		this.updateIndexStatuses();
 		if (activityOnly && (selected || group)) { restoreFocus(); return; }
 		this.updateLabels.clear();
+		this.cards.clear();
+		this.contentControls.clear();
 		this.updateWorkbenchLabels.length = 0;
 		if (selected) {
+			const headingRef = (heading: HTMLElement) => this.contentControls.set('detail:' + selected.uri, heading);
 			const showDetails = (detail: HTMLElement) => {
 				this.content.replaceChildren(detail);
 				restoreFocus();
@@ -1051,8 +1079,8 @@ export class LaunchpadLibrary extends Disposable {
 					try { await this.actions.openPreview?.(selected, scopeKey); }
 					finally { open.disabled = false; setActionLoading(open, false); }
 				}, 'studio-project-action lp-primary');
-				open.dataset.key = 'open:' + selected.uri;
-				showDetails(projectDetails(selected, t, { actions: [open] }));
+				this.trackControl(open, 'open:' + selected.uri);
+				showDetails(projectDetails(selected, t, { headingRef, actions: [open] }));
 				return;
 			}
 			const canRun = !!selected.distribution && !selected.missing;
@@ -1066,9 +1094,9 @@ export class LaunchpadLibrary extends Disposable {
 				? button(runLabel, 'play', () => runProject(), 'studio-project-action lp-primary')
 				: button(this.actions.openLabel?.(selected) ?? openProjectLabel(selected, t), 'open-in-window', () => this.actions.project(selected), 'studio-project-action lp-primary');
 			primary.disabled = !!(selected.managed && selected.missing);
-			primary.dataset.key = (showRun ? 'run:' : 'open:') + selected.uri;
+			this.trackControl(primary, (showRun ? 'run:' : 'open:') + selected.uri);
 			const more = button('', 'ellipsis', () => this.manage(selected, more), 'studio-project-action lp-outline lp-tool');
-			more.dataset.key = 'more:' + selected.uri;
+			this.trackControl(more, 'more:' + selected.uri);
 			more.title = t('Project actions', '项目操作'); more.setAttribute('aria-label', more.title); more.setAttribute('aria-haspopup', 'menu');
 			const secondaryActions = element('div', 'lp-detail-secondary');
 			const bot = this.detailActionGroup(selected, 'local', t('Bot instances', 'Bot 分身'), studioBotIcon);
@@ -1090,7 +1118,7 @@ export class LaunchpadLibrary extends Disposable {
 						const open = button(label, icon, () => {
 							this.openBotModal(kind, selected, entry?.entryId, label, open);
 						}, 'studio-project-action lp-outline');
-						open.dataset.key = `bot-${kind}:${selected.uri}:${entry?.entryId ?? ''}`;
+						this.trackControl(open, `bot-${kind}:${selected.uri}:${entry?.entryId ?? ''}`);
 						open.setAttribute('aria-haspopup', 'dialog');
 						controls.append(open);
 					};
@@ -1108,7 +1136,7 @@ export class LaunchpadLibrary extends Disposable {
 					for (const entry of workflows) {
 						const title = workflows.length > 1 ? `${label} · ${entry?.name ?? entry?.entryId}` : label;
 						const open = button(title, 'calendar', () => this.actions.openProjectSchedules?.(selected, entry?.entryId), 'studio-project-action lp-outline');
-						open.dataset.key = `workflow-schedules:${selected.uri}:${entry?.entryId ?? ''}`;
+						this.trackControl(open, `workflow-schedules:${selected.uri}:${entry?.entryId ?? ''}`);
 						controls.append(open);
 					}
 					secondaryActions.append(group);
@@ -1121,7 +1149,7 @@ export class LaunchpadLibrary extends Disposable {
 				const open = button('', item.glyph, () => item.open(open), 'studio-project-action lp-outline');
 				const label = element('span');
 				open.append(label);
-				open.dataset.key = `workbench:${selected.uri}:${entry.type}:${entry.entryId ?? ''}`;
+				this.trackControl(open, `workbench:${selected.uri}:${entry.type}:${entry.entryId ?? ''}`);
 				const updateLabel = () => {
 					const text = item.label;
 					if (label.textContent === text) { return; }
@@ -1134,7 +1162,7 @@ export class LaunchpadLibrary extends Disposable {
 				const controls = element('span', 'lp-entry-actions');
 				for (const option of additional) {
 					const action = button('', option.glyph, () => option.open(action), 'studio-project-action lp-outline');
-					action.dataset.key = option.id + ':' + entry.entryId;
+					this.trackControl(action, option.id + ':' + entry.entryId);
 					action.title = option.label;
 					action.ariaLabel = option.label + ': ' + entry.name;
 					controls.append(action);
@@ -1151,11 +1179,11 @@ export class LaunchpadLibrary extends Disposable {
 				const remove = item.id === 'removeWorkbench';
 				const action = button(remove ? '' : item.label, item.glyph, () => item.open(action), 'studio-project-action ' + (remove ? 'lp-outline lp-tool' : 'lp-primary'));
 				if (remove) { action.title = action.ariaLabel = item.label; }
-				action.dataset.key = item.id + ':' + selected.uri;
+				this.trackControl(action, item.id + ':' + selected.uri);
 				return action;
 			});
 			if (workbench.length) { primary.classList.replace('lp-primary', 'lp-outline'); }
-			const detail = projectDetails(selected, t, { actions: [...workbench.slice(0, 1), primary, ...workbench.slice(1), more], secondaryActions, usage: usage?.element,
+			const detail = projectDetails(selected, t, { headingRef, actions: [...workbench.slice(0, 1), primary, ...workbench.slice(1), more], secondaryActions, usage: usage?.element,
 				runtimeDependencies: this.projectRuntimeDependencies(selected), versionAction: this.projectStoreUpdate(selected),
 				openEntry: canRun ? runProject : undefined, defaultEntry: fallbackAction ? fallback : undefined,
 				entryAction: entry => entry === fallback ? fallbackAction : entryAction(entry) });
@@ -1197,7 +1225,8 @@ export class LaunchpadLibrary extends Disposable {
 			const section = element('section', `lp-collection lp-${group}`), grid = element('div', 'lp-library-grid');
 			for (const p of projects) {
 				const item = element('article', 'lp-library-item');
-				const b = button('', '', () => this.show(p.uri), 'lp-library-card'); b.dataset.key = group + ':' + p.uri; b.title = p.path;
+				const b = button('', '', () => this.show(p.uri), 'lp-library-card'); this.trackControl(b, group + ':' + p.uri); b.title = p.path;
+				if (!this.cards.has(p.uri)) { this.cards.set(p.uri, b); }
 				const art = libraryArtwork(p, p.publishedCoverKey ? this.actions.publishedCover?.(p.publishedCoverKey) : p.artwork?.cover && this.actions.cover(p));
 				b.append(art, this.projectCaption(p));
 				if (p.published) { b.append(publishedBadge(document, t, 'icon')); }
@@ -1306,7 +1335,7 @@ export class LaunchpadLibrary extends Disposable {
 			lifetime.dispose();
 			dialog.close(); dialog.remove();
 			if (this.selected === project.uri) {
-				const button = origin.isConnected ? origin : Array.from(this.content.querySelectorAll<HTMLButtonElement>('button[data-key]')).find(candidate => candidate.dataset.key === origin.dataset.key);
+				const button = origin.isConnected ? origin : origin.dataset.key ? this.actionButton(origin.dataset.key) : undefined;
 				button?.focus({ preventScroll: true });
 			}
 		} };
@@ -1317,7 +1346,7 @@ export class LaunchpadLibrary extends Disposable {
 			const surface = element('div', 'lp-bot-modal-frame'); surface.inert = true; body.append(surface);
 			attempt.add({ dispose: () => surface.remove() });
 			dialog.classList.remove('lp-bot-modal-ready'); state.hidden = false;
-			if (document.activeElement === retry) { dismiss.focus({ preventScroll: true }); }
+			if (retry.ownerDocument.activeElement === retry) { dismiss.focus({ preventScroll: true }); }
 			retry.hidden = true;
 			symbol.className = 'codicon codicon-loading codicon-modifier-spin'; message.textContent = t('Loading…', '正在加载…');
 			const fail: LibraryBotModal['fail'] = reason => {

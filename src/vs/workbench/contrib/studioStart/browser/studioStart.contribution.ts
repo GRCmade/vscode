@@ -6,6 +6,7 @@
 import { Dimension } from '../../../../base/browser/dom.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
+import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
@@ -14,13 +15,25 @@ import { IThemeService } from '../../../../platform/theme/common/themeService.js
 import { EditorPaneDescriptor, IEditorPaneRegistry } from '../../../browser/editor.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
 import { StudioStartView } from '../../../browser/parts/editor/studioStart.js';
+import { IStudioLaunchpadWebviews } from '../../../browser/studioLaunchpadView.js';
 import { StudioStartInput } from '../../../browser/parts/editor/studioStartInput.js';
 import { EditorExtensions, IEditorFactoryRegistry } from '../../../common/editor.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
 import { IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
+import { IWebviewService } from '../../webview/browser/webview.js';
+import { IWebviewViewService } from '../../webviewView/browser/webviewViewService.js';
 import { ProjectCreationDialogRequest, StudioProjectCreateDialog } from './studioProjectCreateDialog.js';
 import { ProjectUploadDialogRequest, StudioProjectUploadDialog } from './studioProjectUploadDialog.js';
+
+class StudioLaunchpadWebviews implements IStudioLaunchpadWebviews {
+	declare readonly _serviceBrand: undefined;
+	constructor(
+		@IWebviewService public readonly webviews: IWebviewService,
+		@IWebviewViewService public readonly views: IWebviewViewService
+	) { }
+}
+registerSingleton(IStudioLaunchpadWebviews, StudioLaunchpadWebviews, InstantiationType.Delayed);
 
 class StudioStartEditor extends EditorPane {
 	static readonly ID = 'studio.startEditor';

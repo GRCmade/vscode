@@ -85,6 +85,7 @@ export interface ITitlebarPart extends IDisposable {
 
 	/** Controls contributed to this title bar, even while the layout is hiding it. */
 	readonly hasTitlebarContent?: boolean;
+	readonly windowControlInsets?: { left: number; right: number };
 	readonly onDidChangeTitlebarContent?: Event<void>;
 
 	/**
@@ -200,6 +201,7 @@ export class BrowserTitleService extends MultiWindowParts<BrowserTitlebarPart> i
 
 	readonly onMenubarVisibilityChange: Event<boolean>;
 	get hasTitlebarContent(): boolean { return this.mainPart.hasTitlebarContent; }
+	get windowControlInsets() { return this.mainPart.windowControlInsets; }
 	get onDidChangeTitlebarContent(): Event<void> { return this.mainPart.onDidChangeTitlebarContent; }
 
 	private properties: ITitleProperties | undefined = undefined;
@@ -289,6 +291,20 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 
 	protected rootContainer!: HTMLElement;
 	protected windowControlsContainer: HTMLElement | undefined;
+	private secondaryWindowControls: HTMLElement | undefined;
+
+	private controlsIn(parent: HTMLElement): HTMLElement | undefined {
+		if (this.windowControlsContainer?.parentElement === parent) { return this.windowControlsContainer; }
+		if (this.secondaryWindowControls?.parentElement === parent) { return this.secondaryWindowControls; }
+		return undefined;
+	}
+
+	get windowControlInsets() {
+		return {
+			left: this.controlsIn(this.leftContent)?.getBoundingClientRect().width ?? 0,
+			right: this.controlsIn(this.rightContent)?.getBoundingClientRect().width ?? 0
+		};
+	}
 
 	protected dragRegion: HTMLElement | undefined;
 	private title!: HTMLElement;
@@ -686,12 +702,12 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 				if (isWCOEnabled()) {
 					this.windowControlsContainer.classList.add('wco-enabled');
 					if (isWeb || isLinux) {
-						append(primaryWindowControlsLocation === 'left' ? this.rightContent : this.leftContent, $('div.window-controls-container.wco-enabled'));
+						this.secondaryWindowControls = append(primaryWindowControlsLocation === 'left' ? this.rightContent : this.leftContent, $('div.window-controls-container.wco-enabled'));
 					}
 				} else if (isWeb) {
 					// Web: its possible to have control overlays on both sides, for example on macOS
 					// with window controls on the left and PWA controls on the right.
-					append(primaryWindowControlsLocation === 'left' ? this.rightContent : this.leftContent, $('div.window-controls-container'));
+					this.secondaryWindowControls = append(primaryWindowControlsLocation === 'left' ? this.rightContent : this.leftContent, $('div.window-controls-container'));
 				}
 			}
 		}
@@ -770,7 +786,7 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 		const position = () => {
 			const parent = studioModeState.steam ? steamAccount : this.rightContent;
 			if (host.parentElement !== parent) {
-				parent.insertBefore(host, parent.querySelector(':scope > .window-controls-container'));
+				parent.insertBefore(host, this.controlsIn(parent) ?? null);
 			}
 		};
 		position();

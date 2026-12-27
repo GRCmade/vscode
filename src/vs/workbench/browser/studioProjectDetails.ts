@@ -145,6 +145,7 @@ export function storeUpgradeControl(t: StudioLabel, uri: string, install: (ready
 
 interface ProjectDetailsOptions {
 	versionAction?: HTMLElement;
+	headingRef?(heading: HTMLElement): void;
 	actions: readonly HTMLElement[];
 	secondaryActions?: HTMLElement;
 	openEntry?(entryId: string): void;
@@ -157,17 +158,9 @@ interface ProjectDetailsOptions {
 }
 
 /** Native surfaces add window state and their own actions to the shared details view. */
-export function projectDetails(p: StudioProjectDetails, t: StudioLabel, options: ProjectDetailsOptions): HTMLElement {
-	const versionAction = p.version && options.versionAction;
-	const detail = renderProjectDetails(document, { ...p, version: versionAction ? undefined : p.version, avatarUrl: projectAvatarSource(p.avatarUrl, p.projectType) },
+export function projectDetails(p: StudioProjectDetails, t: StudioLabel, options: ProjectDetailsOptions) {
+	return renderProjectDetails(document, { ...p, avatarUrl: projectAvatarSource(p.avatarUrl, p.projectType) },
 		t, { ...options, fallbackIcon: glyph(p), showWindowStatus: true });
-	if (versionAction) {
-		const facts = detail.querySelector('.lp-detail-facts');
-		const row = $('div', undefined, $('dt', undefined, t('Project version', '项目版本')),
-			$('dd.studio-project-version-value', undefined, $('span', undefined, p.version!), versionAction));
-		facts?.insertBefore(row, facts.querySelector('.lp-detail-location')?.parentElement ?? null);
-	}
-	return detail;
 }
 
 export function projectEntryList(entries: readonly ProjectDetailsEntry[], t: StudioLabel): HTMLElement {

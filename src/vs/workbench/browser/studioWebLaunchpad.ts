@@ -32,15 +32,13 @@ import { IProductService } from '../../platform/product/common/productService.js
 import { IQuickInputService } from '../../platform/quickinput/common/quickInput.js';
 import { IStorageService } from '../../platform/storage/common/storage.js';
 import { IWorkspacesService, isRecentFolder } from '../../platform/workspaces/common/workspaces.js';
-import { IWebviewService } from '../contrib/webview/browser/webview.js';
-import { IWebviewViewService } from '../contrib/webviewView/browser/webviewViewService.js';
 import type { BrowserHostService } from '../services/host/browser/browserHostService.js';
 import { IHostService } from '../services/host/browser/host.js';
 import { IWorkbenchLayoutService } from '../services/layout/browser/layoutService.js';
 import { IAuxiliaryWindowService } from '../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import { IStatusbarService, StatusbarAlignment } from '../services/statusbar/browser/statusbar.js';
 import { IStudioStartService, StudioStartState, isStudioProjectScopeReady } from './parts/editor/studioStart.js';
-import { LaunchpadProject, StudioLaunchpadView } from './studioLaunchpadView.js';
+import { LaunchpadProject, StudioLaunchpadView, IStudioLaunchpadWebviews, suspendLaunchpadParts } from './studioLaunchpadView.js';
 import { launchpadAccount, LaunchpadAccount, LaunchpadDirectory, LaunchpadInbox, LaunchpadMenuAccount, SocialResult } from './studioLaunchpadProfile.js';
 import { StudioLaunchpadSettings } from './studioLaunchpadSettings.js';
 import { projectUsageBridge } from './studioProjectUsage.js';
@@ -68,7 +66,7 @@ export class StudioWebLaunchpadNavigation extends Disposable {
 		// both the live account and the current root, including after a reload.
 		try {
 			const opener: Window | null = mainWindow.opener;
-			if (opener?.document.querySelector('.studio-web-launchpad-window')) {
+			if (opener?.document.documentElement.dataset.studioWebLaunchpad === 'true') {
 				this._register(addDisposableListener(opener, 'studio-reveal-bot-chat', (event: Event) => {
 					const target = (event as CustomEvent).detail;
 					const current = workspace.getWorkspace();
@@ -86,7 +84,7 @@ export class StudioWebLaunchpadNavigation extends Disposable {
 		this._register(CommandsRegistry.registerCommand('studio.showLaunchpad', () => {
 			try {
 				const launchpad: Window | null = mainWindow.opener;
-				if (launchpad && !launchpad.closed && launchpad.document.querySelector('.studio-web-launchpad-window')) {
+				if (launchpad && !launchpad.closed && launchpad.document.documentElement.dataset.studioWebLaunchpad === 'true') {
 					launchpad.focus();
 					return;
 				}
@@ -148,8 +146,7 @@ export class StudioWebLaunchpad extends Disposable {
 		@IContextMenuService contextMenu: IContextMenuService,
 		@IHoverService hoverService: IHoverService,
 		@IContextKeyService contextKeys: IContextKeyService,
-		@IWebviewService webviews: IWebviewService,
-		@IWebviewViewService webviewViews: IWebviewViewService,
+		@IStudioLaunchpadWebviews hosts: IStudioLaunchpadWebviews,
 		@IProductService product: IProductService,
 		@IStorageService storage: IStorageService,
 		@IQuickInputService quickInput: IQuickInputService,
@@ -157,6 +154,7 @@ export class StudioWebLaunchpad extends Disposable {
 		@IAuxiliaryWindowService auxiliaryWindows: IAuxiliaryWindowService,
 	) {
 		super();
+		const { webviews, views: webviewViews } = hosts;
 		const run = (operation: Promise<unknown>) => { void operation.catch(error => notifications.error(error)); };
 		let preview: { key: string; accountUrl?: string } | undefined;
 		const inlineChat = this._register(new StudioLaunchpadChat(studioLabel, commands,
@@ -271,19 +269,19 @@ export class StudioWebLaunchpad extends Disposable {
 
 		const root = layout.mainContainer;
 		root.append(this.view.element);
-		const parts = Array.from(root.querySelectorAll<HTMLElement>('.part')).filter(part => !part.inert);
-		for (const part of parts) { part.inert = true; }
+		this._register(suspendLaunchpadParts(layout, false));
+		root.ownerDocument.documentElement.dataset.studioWebLaunchpad = 'true';
 		this._register(toDisposable(() => {
 			++this.revision;
 			++this.accountRevision; ++this.inboxRevision;
+			delete root.ownerDocument.documentElement.dataset.studioWebLaunchpad;
 			start.setVisible('launchpad', false);
-			for (const part of parts) { part.inert = false; }
 			this.view.element.remove();
 		}));
 
 		const changed = () => { ++this.revision; this.projectRefresh.schedule(this.projects ? undefined : 0); };
 		const visible = () => {
-			const isVisible = !document.hidden && !this.view.element.hidden;
+			const isVisible = !mainWindow.document.hidden && !this.view.element.hidden;
 			const activation = start.setVisible('launchpad', isVisible);
 			if (isVisible && !start.state && !this.startVisibilitySettled && activation) {
 				void activation.then(() => {
@@ -341,10 +339,10 @@ export class StudioWebLaunchpad extends Disposable {
 		const repaintNotices = this._register(new RunOnceScheduler(() => this.paint(), 100));
 		this._register(notices.onDidChange(() => repaintNotices.schedule()));
 		this._register(addDisposableListener(mainWindow, 'keydown', event => this.view.shortcut(event), true));
-		this._register(addDisposableListener(document, 'visibilitychange', () => { visible(); this.refreshProfile(); }));
+		this._register(addDisposableListener(mainWindow.document, 'visibilitychange', () => { visible(); this.refreshProfile(); }));
 		const poll = mainWindow.setInterval(() => this.refreshProfile(), 60_000);
 		this._register(toDisposable(() => mainWindow.clearInterval(poll)));
-		const inboxPoll = mainWindow.setInterval(() => { if (!document.hidden) { notices.refresh(); } }, 2_500);
+		const inboxPoll = mainWindow.setInterval(() => { if (!mainWindow.document.hidden) { notices.refresh(); } }, 2_500);
 		this._register(toDisposable(() => mainWindow.clearInterval(inboxPoll)));
 		const activityPoll = mainWindow.setInterval(() => this.view.refreshLibraryActivity(), 2_000);
 		this._register(toDisposable(() => mainWindow.clearInterval(activityPoll)));
@@ -358,7 +356,7 @@ export class StudioWebLaunchpad extends Disposable {
 		};
 		this._register(start.onDidChange(changedProjects));
 		this._register(addDisposableListener(mainWindow, 'focus', () => { changed(); this.refreshProfile(); }));
-		this._register(addDisposableListener(document, 'visibilitychange', () => this.scheduleBuiltins()));
+		this._register(addDisposableListener(mainWindow.document, 'visibilitychange', () => this.scheduleBuiltins()));
 		this._register(start.onDidChange(() => { if (!this.builtinProjects) { this.scheduleBuiltins(); } }));
 		this.view.element.focus({ preventScroll: true });
 		updatePlatform();
@@ -393,7 +391,7 @@ export class StudioWebLaunchpad extends Disposable {
 
 	private refreshProfile(): void {
 		this.notices.refresh();
-		if (!this.account?.signedIn || document.hidden || this.view.element.hidden || this._store.isDisposed) { return; }
+		if (!this.account?.signedIn || mainWindow.document.hidden || this.view.element.hidden || this._store.isDisposed) { return; }
 		this.refreshInbox.schedule(); this.view.refreshSocial();
 	}
 
@@ -408,7 +406,7 @@ export class StudioWebLaunchpad extends Disposable {
 	}
 
 	private async readInbox(): Promise<void> {
-		if (!this.account?.signedIn || document.hidden || this._store.isDisposed) { return; }
+		if (!this.account?.signedIn || mainWindow.document.hidden || this._store.isDisposed) { return; }
 		const revision = ++this.inboxRevision;
 		const inbox = await this.commands.executeCommand<LaunchpadInbox>('studio.getLaunchpadInbox').catch(() => undefined);
 		if (revision !== this.inboxRevision || this._store.isDisposed) { return; }
@@ -518,7 +516,7 @@ export class StudioWebLaunchpad extends Disposable {
 				const saved = previous.get(project.uri);
 				if (saved) { projects.set(project.uri, saved); } else { projects.delete(project.uri); }
 			}
-			if (incomplete && !document.hidden) { this.projectRefresh.schedule(5000); }
+			if (incomplete && !mainWindow.document.hidden) { this.projectRefresh.schedule(5000); }
 			if (!projects.size && pending.size) {
 				// No declaration was readable: don't replace the pending shelf with an authoritative empty state.
 				this.projects = undefined; this.paint(); return;
@@ -529,11 +527,11 @@ export class StudioWebLaunchpad extends Disposable {
 	}
 
 	private scheduleBuiltins(): void {
-		if (this.projectScopeReady() && !document.hidden && !this.builtinReading && !this.builtinRefresh.isScheduled()) { this.builtinRefresh.schedule(); }
+		if (this.projectScopeReady() && !mainWindow.document.hidden && !this.builtinReading && !this.builtinRefresh.isScheduled()) { this.builtinRefresh.schedule(); }
 	}
 
 	private async refreshBuiltins(): Promise<void> {
-		if (!this.projectScopeReady() || document.hidden || this._store.isDisposed) { return; }
+		if (!this.projectScopeReady() || mainWindow.document.hidden || this._store.isDisposed) { return; }
 		const owner = this.account?.workspaceOwner;
 		this.builtinReading = true;
 		try {
@@ -546,7 +544,7 @@ export class StudioWebLaunchpad extends Disposable {
 				return uri && project.kind === 'folder' && project.distribution === 'release' ? [{ ...project, uri: uri.toString(), builtin: true as const }] : [];
 			});
 			this.paint();
-			if (result.pending && !document.hidden) { this.builtinRefresh.schedule(1500); }
+			if (result.pending && !mainWindow.document.hidden) { this.builtinRefresh.schedule(1500); }
 		} catch { if (!this._store.isDisposed && owner === this.account?.workspaceOwner) { this.builtinSettled = true; this.paint(); } }
 		finally {
 			this.builtinReading = false;

@@ -433,7 +433,7 @@ export class LaunchpadLibrary extends Disposable {
 				// Keep focus, decoded images and scroll position when verification confirms the same cards.
 				for (const [uri, p] of this.projects) {
 					const old = previous.get(uri);
-					if (!old || old.name !== p.name || old.avatarUrl !== p.avatarUrl || old.published !== p.published ||
+					if (!old || old.name !== p.name || old.avatarUrl !== p.avatarUrl || old.published !== p.published || old.developerName !== p.developerName ||
 						old.publishedCoverKey !== p.publishedCoverKey || old.artwork?.accentColor !== p.artwork?.accentColor ||
 						old.artwork?.backgroundColor !== p.artwork?.backgroundColor || uri === this.selected && old.listingStatus !== p.listingStatus) {
 						this.render(); break;
@@ -448,7 +448,7 @@ export class LaunchpadLibrary extends Disposable {
 			const cached = id && this.appearance && Object.hasOwn(this.appearance.listings, id) ? this.appearance.listings[id] : undefined;
 			const info = id && this.published.status(id) === 'unknown' ? cached : this.published.get(id);
 			if (!info) { return [uri, p.projectId && !p.builtin && !p.managed && !this.preview && this.actions.readPublished && this.actions.storeAvailable?.() !== false ? { ...p, listingStatus: this.published.status(p.projectId) } : p]; }
-			return [uri, { ...p, name: info.name, avatarUrl: info.avatarUrl || p.avatarUrl, published: true, publishedCoverKey: info.coverKey,
+			return [uri, { ...p, name: info.name, developerName: info.developerName, avatarUrl: info.avatarUrl || p.avatarUrl, published: true, publishedCoverKey: info.coverKey,
 				artwork: { entries: [info.avatarUrl], accentColor: info.accentColor, backgroundColor: info.backgroundColor } }];
 		}));
 		this.variants = libraryVariants([...this.projects.values()].filter(p => !p.builtin), this.t);
@@ -776,6 +776,11 @@ export class LaunchpadLibrary extends Disposable {
 		const tags = element('span', 'lp-card-tags');
 		tags.append(element('small', 'lp-purpose', purpose));
 		if (copy) { tags.append(element('span', 'lp-edition', copy)); }
+		if (project.published) {
+			const developer = element('small', 'lp-card-developer', this.t('Developer', '开发者'));
+			developer.append(' ', element('bdi', '', project.developerName ?? this.t('Not provided', '未提供')));
+			tags.append(developer);
+		}
 
 		const location = element('span', 'lp-card-location');
 		const path = element('small', 'lp-variant-location');

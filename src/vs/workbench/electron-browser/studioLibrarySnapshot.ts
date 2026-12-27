@@ -145,7 +145,9 @@ function displayListings(rows: PublishedProjects, reserved = 0): PublishedProjec
 	let remaining = limit - 2048 - reserved;
 	for (const [id, row] of Object.entries(rows ?? {}).slice(0, 200)) {
 		if (!projectId.test(id) || !row || typeof row.name !== 'string' || !row.name.trim()) { continue; }
-		const item = { name: row.name.slice(0, 512), avatarUrl: '', accentColor: color.test(row.accentColor) ? row.accentColor : '',
+		const item = { name: row.name.slice(0, 512),
+			...(typeof row.developerName === 'string' && row.developerName.length <= 240 ? { developerName: row.developerName } : {}),
+			avatarUrl: '', accentColor: color.test(row.accentColor) ? row.accentColor : '',
 			backgroundColor: row.backgroundColor && color.test(row.backgroundColor) ? row.backgroundColor : undefined };
 		// Keep room for the identity of other cards even when a listing uses a full-size image.
 		if (inlineIcon(row.avatarUrl, Math.min(128_000, remaining / 2))) { item.avatarUrl = row.avatarUrl; }

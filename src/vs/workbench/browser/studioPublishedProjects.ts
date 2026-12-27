@@ -5,6 +5,7 @@
 
 export interface PublishedProject {
 	name: string;
+	developerName?: string;
 	avatarUrl: string;
 	accentColor: string;
 	backgroundColor?: string;

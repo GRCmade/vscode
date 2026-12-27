@@ -32,6 +32,7 @@ type StoreReviewStatus = 'unsubmitted' | 'draft' | 'pending' | 'approved' | 'rej
 
 interface StoreProjectDetails {
 	uri: string;
+	developerName?: string;
 	entryId?: string;
 	status?: 'notApplied' | 'checking' | 'unverified' | 'listed';
 	review?: { profile: StoreReviewStatus; code: StoreReviewStatus };
@@ -44,6 +45,7 @@ interface StoreProjectDetails {
 }
 
 interface StudioOverviewProject {
+	developerName?: string;
 	storeUpdate?: string;
 	storeImported?: boolean;
 	listingStatus?: StudioProjectDetails['listingStatus'];
@@ -71,7 +73,7 @@ export interface StudioStartState {
 	labels: Record<string, string>;
 	hasWorkspace: boolean;
 	workspaceFolders?: StudioOverviewFolder[];
-	recommendations?: { title: string; openLabel: string; browseLabel: string; message?: string; items: { id: string; name: string; description?: string; projectType?: string; version?: string; avatarUrl?: string }[] };
+	recommendations?: { title: string; openLabel: string; browseLabel: string; message?: string; items: { id: string; name: string; developerName?: string; description?: string; projectType?: string; version?: string; avatarUrl?: string }[] };
 	projects: StudioOverviewProject[];
 	recent: { uri: string; label: string; kind: string; lastOpened: number; pinnedAt?: number; managed?: true; current?: boolean; projectId?: string; projectType?: string; version?: string; avatarUrl?: string;
 		projectName?: string; description?: string; storeImported?: boolean;
@@ -120,7 +122,7 @@ class StudioStartService extends Disposable implements IStudioStartService {
 			}
 			const present = () => ({...state, projects: state.projects.map(p => {
 				const info = this.published.get(p.projectId);
-				return info ? {...p, name:info.name, avatarUrl:info.avatarUrl, published:true} : state.platform && p.projectId ? { ...p, listingStatus: this.published.status(p.projectId) } : p;
+				return info ? { ...p, name: info.name, developerName: info.developerName, avatarUrl: info.avatarUrl, published: true } : state.platform && p.projectId ? { ...p, listingStatus: this.published.status(p.projectId) } : p;
 			})});
 			this.published.update(state.platform ? state.projects.flatMap(p => p.projectId ? [p.projectId] : []) : [], state.workspaceOwner ?? '',
 				state.platform ? ids => this.commands.executeCommand<PublishedProjects>('studio.internalReadPublishedProjects', ids) : undefined,
@@ -446,6 +448,9 @@ export class StudioStartView extends Disposable {
 			fact(t('Code review status', '代码审核状态'), code);
 		} else {
 			fact(t('Store status', '商店状态'), statuses[store?.status ?? 'checking']);
+		}
+		if (store?.review || store?.status === 'listed') {
+			fact(t('Developer', '开发者'), $('bdi', undefined, store.developerName ?? t('Not provided', '未提供')));
 		}
 		fact('Store ID', store?.entryId ? $('code', undefined, store.entryId) : '—');
 		const link = (label: string, href: string, command: string, arg: URI | { uri: string }) => {

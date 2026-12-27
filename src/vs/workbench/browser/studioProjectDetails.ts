@@ -20,6 +20,7 @@ export interface StudioProjectEntry extends ProjectDetailsEntry {
 
 export interface StudioProjectDetails extends ProjectDetailsData {
 	path: string;
+	developerName?: string;
 	entries?: readonly StudioProjectEntry[];
 }
 
@@ -159,8 +160,12 @@ interface ProjectDetailsOptions {
 
 /** Native surfaces add window state and their own actions to the shared details view. */
 export function projectDetails(p: StudioProjectDetails, t: StudioLabel, options: ProjectDetailsOptions) {
+	const extraFacts = options.extraFacts?.slice() ?? [];
+	if (p.published) {
+		extraFacts.unshift([t('Developer', '开发者'), p.developerName ?? t('Not provided', '未提供')]);
+	}
 	return renderProjectDetails(document, { ...p, avatarUrl: projectAvatarSource(p.avatarUrl, p.projectType) },
-		t, { ...options, fallbackIcon: glyph(p), showWindowStatus: true });
+		t, { ...options, extraFacts, fallbackIcon: glyph(p), showWindowStatus: true });
 }
 
 export function projectEntryList(entries: readonly ProjectDetailsEntry[], t: StudioLabel): HTMLElement {

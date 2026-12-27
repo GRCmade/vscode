@@ -526,19 +526,27 @@ import { showStudioLaunchpadSplash } from '../../../workbench/electron-browser/s
 		// Set product configuration as global (used e.g. to select the ASAR path in `amdX`)
 		globalThis._VSCODE_PRODUCT_JSON = { ...configuration.product };
 
-		// Dev only: CSS import map tricks
-		setupCSSImportMaps<T>(configuration, baseUrl);
-
 		// ESM Import
 		try {
 			let workbenchUrl: string;
-			if (!!safeProcess.env['VSCODE_DEV'] && globalThis._VSCODE_USE_RELATIVE_IMPORTS) {
-				workbenchUrl = '../../../workbench/workbench.desktop.main.js'; // for dev purposes only
+			const env = safeProcess.env;
+			const bundle = env['VSCODE_DEV'] && !env['VSCODE_DEV_SERVER_URL'] && !globalThis._VSCODE_USE_RELATIVE_IMPORTS
+				? env['STEAMHARNESS_STUDIO_DEV_WORKBENCH'] : undefined;
+			const prepared = bundle && /^[a-f0-9]{64}$/.test(bundle) ? await preloadStudioWorkbench(baseUrl, bundle) : undefined;
+			if (prepared) {
+				workbenchUrl = prepared;
 			} else {
-				workbenchUrl = new URL(`vs/workbench/workbench.desktop.main.js`, baseUrl).href;
+				setupCSSImportMaps<T>(configuration, baseUrl);
+				workbenchUrl = env['VSCODE_DEV'] && globalThis._VSCODE_USE_RELATIVE_IMPORTS
+					? '../../../workbench/workbench.desktop.main.js'
+					: new URL('vs/workbench/workbench.desktop.main.js', baseUrl).href;
 			}
 
 			const result = await import(workbenchUrl);
+			if (launchpad && env['VSCODE_DEV']) {
+				const timing = performance.measure('studio/loadLaunchpadWorkbench', 'code/willLoadWorkbenchMain');
+				console.info(`[Studio Launchpad] Workbench import (${prepared ? 'bundle' : 'source'}): ${Math.round(timing.duration)}ms`);
+			}
 			if (developerDeveloperKeybindingsDisposable && removeDeveloperKeybindingsAfterLoad) {
 				developerDeveloperKeybindingsDisposable();
 			}
@@ -550,6 +558,31 @@ import { showStudioLaunchpadSplash } from '../../../workbench/electron-browser/s
 			}
 
 			throw error;
+		}
+	}
+
+	/** Preload both files before evaluating any contributions. A cleaned development output can fall back to source without double registration. */
+	async function preloadStudioWorkbench(baseUrl: URL, generation: string): Promise<string | undefined> {
+		const root = new URL(`studio-desktop/${generation}/`, baseUrl);
+		const links = ['stylesheet', 'modulepreload'].map(rel => {
+			const link = document.createElement('link');
+			link.rel = rel;
+			link.href = new URL(rel === 'stylesheet' ? 'workbench.css' : 'workbench.js', root).href;
+			return link;
+		});
+		try {
+			await Promise.all(links.map(link => new Promise<void>((resolve, reject) => {
+				link.onload = () => resolve();
+				link.onerror = () => reject(new Error(`Failed to load ${link.rel}`));
+				window.document.head.appendChild(link);
+			})));
+			return links[1].href;
+		} catch (error) {
+			for (const link of links) {
+				link.remove();
+			}
+			console.warn('[Studio] Development bundle unavailable, loading workbench modules.', error);
+			return undefined;
 		}
 	}
 

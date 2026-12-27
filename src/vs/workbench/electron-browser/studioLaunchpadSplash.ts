@@ -165,29 +165,28 @@ export function showStudioLaunchpadSplash(targetDocument: Document, options: {
 			if (!splash.isConnected) {
 				return;
 			}
+			retry.hidden = false;
+			if (slow) {
+				// Startup is still running. Enter must not restart it while the user waits.
+				status.textContent = chinese ? '启动台仍在加载，请稍候…' : 'Launchpad is still loading. Please wait…';
+				return;
+			}
 			status.setAttribute('role', 'alert');
-			status.textContent = slow
-				? (chinese ? '启动台暂未就绪' : 'Launchpad is taking longer than expected')
-				: (chinese ? '无法打开启动台' : 'Could not open Launchpad');
+			status.textContent = chinese ? '无法打开启动台' : 'Could not open Launchpad';
 			progress.hidden = true;
-			if (!slow) {
-				// A failed workbench may already have mounted interactive controls behind the splash.
-				// eslint-disable-next-line no-restricted-syntax
-				const workbench = targetDocument.querySelector<HTMLElement>('.monaco-workbench.studio-launchpad-window');
-				if (workbench) {
-					workbench.inert = true;
-				}
+			// A failed workbench may already have mounted interactive controls behind the splash.
+			// eslint-disable-next-line eslint-js/no-restricted-syntax
+			const workbench = targetDocument.querySelector<HTMLElement>('.monaco-workbench.studio-launchpad-window');
+			if (workbench) {
+				workbench.inert = true;
 			}
-			if (retry.hidden) {
-				retry.hidden = false;
-				retry.focus({ preventScroll: true });
-			}
+			retry.focus({ preventScroll: true });
 		},
 	};
 }
 
 export function removeStudioLaunchpadSplash(targetDocument: Document): void {
 	// Bootstrap and workbench load independently, so hand off via the splash's DOM ID.
-	// eslint-disable-next-line no-restricted-syntax
+	// eslint-disable-next-line eslint-js/no-restricted-syntax
 	targetDocument.getElementById(splashId)?.remove();
 }

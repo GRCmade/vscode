@@ -191,7 +191,40 @@
 .lp-library .lp-shelf { padding: 16px clamp(16px,2.5vw,44px) 44px; }
 .lp-library-actions .lp-search-field { flex: 1 1 180px; min-width: min(170px,100%); }
 .lp-library-options { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
-.lp-library-options .lp-filters { flex: 1 1 300px; min-width: 0; }
+.lp-library-options .lp-library-filters {
+	flex: 1 1 300px; min-width: 0; display: grid; grid-template-columns: minmax(0,1fr); gap: var(--vscode-spacing-size80,8px);
+}
+.lp-filter-primary,.lp-filter-types,.lp-refinements,.lp-refinements > div {
+	display: flex; flex-wrap: wrap; align-items: center; min-width: 0; gap: var(--vscode-spacing-size40,4px);
+}
+.lp-filter-primary { flex-wrap: nowrap; justify-content: space-between; }
+.lp-filter-types { gap: var(--vscode-spacing-size20,2px); }
+.studio-launchpad .lp-library .lp-filter-types .lp-filter-btn {
+	position: relative; min-height: 32px; padding: var(--vscode-spacing-size40,4px) var(--vscode-spacing-size100,10px);
+	border-radius: var(--vscode-cornerRadius-medium,6px); color: var(--lp-muted); white-space: nowrap;
+}
+.studio-launchpad .lp-library .lp-filter-types .lp-filter-btn[aria-pressed=true] {
+	color: var(--lp-strong); background: transparent; font-weight: var(--vscode-fontWeight-semiBold,600);
+}
+.lp-filter-types button[aria-pressed=true]::after {
+	content: ''; position: absolute; inset: auto var(--vscode-spacing-size80,8px) 0; height: 2px;
+	border-radius: var(--vscode-cornerRadius-small,4px); background: var(--vscode-contrastActiveBorder,var(--lp-accent));
+}
+.studio-launchpad .lp-filter-types button > .codicon { color: inherit; }
+.studio-launchpad .lp-filter-reset { flex: none; color: var(--lp-muted); min-height: 28px; border-radius: var(--vscode-cornerRadius-medium,6px); }
+.lp-refinements { gap: var(--vscode-spacing-size40,4px) var(--vscode-spacing-size200,20px); }
+@container (min-width: 740px) {
+	.lp-filter-statuses::before { content: ''; width: var(--vscode-strokeThickness,1px); height: 16px; background: var(--lp-line); }
+}
+.lp-filter-label { color: var(--lp-muted); font-size: var(--vscode-fontSize-label1,12px); padding-inline: var(--vscode-spacing-size100,10px) var(--vscode-spacing-size40,4px); }
+.studio-launchpad .lp-library .lp-refinements .lp-filter-btn {
+	padding: var(--vscode-spacing-size40,4px) var(--vscode-spacing-size80,8px); border-radius: var(--vscode-cornerRadius-medium,6px);
+	max-width: 100%; overflow-wrap: anywhere; min-height: 28px; gap: var(--vscode-spacing-size40,4px);
+}
+.studio-launchpad .lp-library .lp-refinements .lp-filter-btn[aria-pressed=true] {
+	color: var(--lp-strong); background: var(--lp-active,var(--vscode-list-inactiveSelectionBackground));
+	box-shadow: inset 0 0 0 var(--vscode-strokeThickness,1px) var(--vscode-contrastActiveBorder,var(--lp-edge));
+}
 .lp-library-views { display: flex; flex: none; padding: 2px; margin-inline-start: auto; border-radius: var(--vscode-cornerRadius-large,8px); background: var(--lp-side); border: 1px solid var(--lp-line); }
 .studio-launchpad .lp-library-views .lp-tool { width: 32px; height: 26px; border-radius: var(--vscode-cornerRadius-medium,6px); }
 .studio-launchpad .lp-library-views [aria-pressed=true] { background: var(--lp-active,var(--vscode-list-inactiveSelectionBackground)); outline: 1px solid var(--vscode-contrastBorder,transparent); }
@@ -281,12 +314,32 @@
 	.lp-library-views { position: absolute; top: 0; inset-inline-end: 0; }
 	.lp-library-actions { display: grid; grid-template-columns: minmax(0,1fr) auto auto; }
 	.lp-library-actions .lp-search-field { min-width: 0; }
-	.lp-library-options .lp-filters { gap: 4px; }
+	.lp-library-options .lp-library-filters { gap: var(--vscode-spacing-size40,4px); }
+}
+@container (max-width: 600px) {
+	.lp-refinements { display: grid; grid-template-columns: minmax(0,1fr); }
+	.lp-filter-label { min-width: 4.5em; }
+	.studio-launchpad .lp-filter-reset { width: 28px; padding: 0; }
+	.lp-filter-reset > span:not(.codicon) { display: none; }
+}
+@container (max-width: 500px) {
+	.studio-launchpad .lp-library .lp-filter-types .lp-filter-btn { padding-inline: var(--vscode-spacing-size60,6px); }
+	.studio-launchpad .lp-filter-types .lp-filter-btn .codicon { display: none; }
 }
 @container (max-width: 460px) {
 	.lp-library-actions { grid-template-columns: repeat(2,minmax(0,1fr)); }
 	.lp-library-actions .lp-search-field { grid-column: 1 / -1; }
 	.studio-launchpad .lp-library .lp-filter-btn { padding: 4px 8px; }
+	.lp-filter-label { min-width: 3.75em; padding-inline-start: var(--vscode-spacing-size60,6px); }
+	.studio-launchpad .lp-library .lp-refinements .lp-filter-btn { padding-inline: var(--vscode-spacing-size60,6px); }
+}
+@container (max-width: 360px) {
+	.studio-launchpad .lp-library .lp-filter-types .lp-filter-btn { padding-inline: var(--vscode-spacing-size40,4px); font-size: var(--vscode-fontSize-label1,12px); }
+	.lp-filter-types button[aria-pressed=true]::after { inset-inline: var(--vscode-spacing-size40,4px); }
+}
+@container (max-width: 320px) {
+	.lp-filter-types { flex: 1; justify-content: space-between; gap: 0; }
+	.studio-launchpad .lp-library .lp-filter-types .lp-filter-btn { padding-inline: var(--vscode-spacing-size20,2px); }
 }
 .lp-shelf-head { justify-content: flex-start; margin-bottom: 10px; }
 .lp-collection { margin-top: 24px; }

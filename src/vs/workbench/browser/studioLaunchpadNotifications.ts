@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 import { RunOnceScheduler } from '../../base/common/async.js';
 import { Disposable } from '../../base/common/lifecycle.js';
+import { equals } from '../../base/common/objects.js';
 import { button, element, icon, type LaunchpadLabel } from './studioLaunchpadPicker.js';
 import { loadingStatus, setActionLoading } from './studioLoading.js';
 import type { NotificationPage, NotificationQuery, NoticeCategory, StudioNotice, StudioNotificationInbox } from './studioNotificationInbox.js';
@@ -16,11 +17,11 @@ export class LaunchpadNotifications extends Disposable {
 	private readonly list = element('div', 'lp-notice-list lp-scroll');
 	private readonly detail = element('article', 'lp-notice-detail lp-scroll');
 	private readonly status = element('div', 'lp-notice-status');
-	private readonly toolbar = element('div', 'lp-notice-actions');
-	private readonly batch = element('div', 'lp-notice-batch');
+	private readonly readAll: HTMLButtonElement;
+	private readonly rows = new Map<string, HTMLButtonElement>();
+	private readonly readError = element('div', 'lp-notice-status');
 	private readonly pages = element('div', 'lp-notice-pages');
 	private readonly tabs = new Map<NotificationQuery['filter'], HTMLButtonElement>();
-	private readonly selected = new Set<string>();
 	private readonly previous: string[] = [];
 	private readonly debounce = this._register(new RunOnceScheduler(() => this.reset(), 220));
 	private readonly names: Record<NoticeCategory, string>;
@@ -39,7 +40,11 @@ export class LaunchpadNotifications extends Disposable {
 		this.names = { store: t('Store', '商店'), library: t('Library', '仓库'), collaboration: t('Collaboration', '协作'), models: t('Models', '模型'), billing: t('Billing', '账单'), security: t('Security', '安全'), system: t('System', '系统') };
 		const header = element('header', 'lp-notice-head');
 		const settings = button(t('Notification settings', '通知设置'), 'settings-gear', () => void this.execute(settings, () => inbox.request({ kind: 'settings' })), 'lp-outline');
-		header.append(element('h1', '', t('Notifications', '通知中心')), this.toolbar, settings);
+		const toolbar = element('div', 'lp-notice-actions');
+		this.readAll = button(t('Mark all as read', '全部已读'), 'check-all', () => this.markAllRead(), 'lp-outline');
+		this.readAll.disabled = true;
+		toolbar.append(this.readAll);
+		header.append(element('h1', '', t('Notifications', '通知中心')), toolbar, settings);
 		const filters = element('div', 'lp-notice-filters');
 		for (const [id, name] of [['all', t('All', '全部')], ['unread', t('Unread', '未读')], ['pending', t('Pending', '待处理')], ['archived', t('Archived', '已归档')]] as const) {
 			const tab = button(name, '', () => { if (this.filter !== id) { this.filter = id; this.reset(); } });
@@ -62,15 +67,19 @@ export class LaunchpadNotifications extends Disposable {
 		this.search.maxLength = 200;
 		this.search.placeholder = t('Search notifications', '搜索通知');
 		this.search.setAttribute('aria-label', this.search.placeholder);
-		this.search.addEventListener('input', () => this.debounce.schedule());
+		this.search.addEventListener('input', () => {
+			this.readAll.disabled = true;
+			this.debounce.schedule();
+		});
 		this.search.addEventListener('keydown', e => { if (e.key === 'Enter') { this.debounce.cancel(); this.reset(); } });
 		filters.append(this.search);
 		this.status.setAttribute('role', 'status');
+		this.readError.setAttribute('role', 'status');
 		this.detail.hidden = true;
 		const body = element('div', 'lp-notice-body');
 		body.append(this.list, this.detail);
-		this.element.append(header, filters, this.batch, this.status, body, this.pages);
-		this.element.addEventListener('keydown', e => { if (e.key === 'Escape' && this.current) { e.stopPropagation(); this.hideDetail(); } });
+		this.element.append(header, filters, this.status, body, this.pages);
+		this.element.addEventListener('keydown', e => { if (e.key === 'Escape' && !this.detail.hidden) { e.stopPropagation(); this.hideDetail(true); } });
 	}
 
 	private query(): NotificationQuery {
@@ -87,7 +96,12 @@ export class LaunchpadNotifications extends Disposable {
 		}
 		const enter = active && !this.active;
 		this.active = active;
-		if (!active) { ++this.generation; return; }
+		if (!active) {
+			++this.generation;
+			++this.selection;
+			if (!this.current && !this.detail.hidden) { this.hideDetail(); }
+			return;
+		}
 		const token = JSON.stringify(this.inbox.summary);
 		if (enter || this.token !== token) {
 			this.token = token;
@@ -104,11 +118,14 @@ export class LaunchpadNotifications extends Disposable {
 		this.reset();
 	}
 
-	private hideDetail(): void {
+	private hideDetail(restoreFocus = false): void {
+		const origin = this.current && this.rows.get(this.current.id);
+		origin?.removeAttribute('aria-current');
 		++this.selection;
 		this.current = undefined;
 		this.detail.hidden = true;
 		this.detail.replaceChildren();
+		if (restoreFocus) { (origin ?? this.rows.values().next().value ?? this.tabs.get(this.filter))?.focus({ preventScroll: true }); }
 	}
 
 	private reset(clearHistory = true): void {
@@ -117,10 +134,9 @@ export class LaunchpadNotifications extends Disposable {
 		this.hideDetail();
 		if (clearHistory) { this.previous.length = 0; }
 		this.page = undefined;
-		this.selected.clear();
+		this.rows.clear();
 		this.list.replaceChildren();
-		this.toolbar.replaceChildren();
-		this.batch.replaceChildren();
+		this.readAll.disabled = true;
 		this.pages.replaceChildren();
 		this.status.replaceChildren();
 		if (this.active) { void this.load(); }
@@ -144,13 +160,17 @@ export class LaunchpadNotifications extends Disposable {
 				this.fail(() => void this.load());
 				return;
 			}
-			if (!page.items.length && this.previous.length && !page.offline) { this.previous.pop(); this.reset(false); return; }
+			if (!page.items.length && this.previous.length && !page.offline) {
+				// Opening the final unread item on a page must not dismiss its detail.
+				this.previous.pop();
+				void this.load();
+				return;
+			}
 			this.page = page;
 			this.status.replaceChildren();
 			if (page.offline) {
 				this.status.append(element('span', '', t('Online notifications unavailable.', '线上通知暂不可用。')), button(t('Retry', '重试'), 'refresh', () => void this.load()));
 			}
-			for (const id of this.selected) { if (!page.items.some(row => row.id === id)) { this.selected.delete(id); } }
 			this.render(page);
 		} catch {
 			if (generation === this.generation) { this.fail(() => void this.load()); }
@@ -167,7 +187,7 @@ export class LaunchpadNotifications extends Disposable {
 		try {
 			const ok = await work();
 			if (ok === false) { throw new Error(); }
-			if (owner === this.scope && this.active) { this.selected.clear(); void this.load(); }
+			if (owner === this.scope && this.active) { void this.load(); }
 		} catch {
 			if (owner === this.scope && this.active) { this.fail(() => void this.execute(control, work)); }
 		} finally {
@@ -176,21 +196,33 @@ export class LaunchpadNotifications extends Disposable {
 		}
 	}
 
-	private control(name: string, glyph: string, action: 'read' | 'archive' | 'restore', ids?: string[]): HTMLButtonElement {
-		const query = this.query(), heads = this.page?.heads;
-		const b = button(name, glyph, () => void this.execute(b, () => this.inbox.change(action, ids, query, heads)), 'lp-outline');
+	private control(name: string, glyph: string, action: 'archive' | 'restore', id: string): HTMLButtonElement {
+		const b = button(name, glyph, () => void this.execute(b, async () => {
+			await this.inbox.change(action, [id]);
+			if (this.current?.id === id) { this.hideDetail(); }
+		}), 'lp-outline');
 		return b;
 	}
-	private batchControls(): void {
-		const t = this.t;
-		this.batch.replaceChildren();
-		if (!this.selected.size) { return; }
-		const ids = [...this.selected];
-		const items = this.page!.items.filter(row => this.selected.has(row.id));
-		this.batch.append(element('span', '', t(`${ids.length} selected`, `已选 ${ids.length} 条`)));
-		if (items.some(row => !row.read)) { this.batch.append(this.control(t('Mark as read', '标为已读'), 'mail-read', 'read', ids)); }
-		if (this.filter === 'archived') { this.batch.append(this.control(t('Restore', '恢复'), 'discard', 'restore', ids)); }
-		else if (items.every(row => row.read && row.task !== 'open')) { this.batch.append(this.control(t('Archive', '归档'), 'archive', 'archive', ids)); }
+
+	private markAllRead(): void {
+		if (!this.page || !this.canReadAll(this.page)) { return; }
+		const query = this.query(), heads = this.page.heads;
+		// An offline page has no online snapshot. Never clear unseen remote notifications.
+		if (this.page.offline) { query.origin = 'local'; }
+		void this.execute(this.readAll, () => this.inbox.change('read', undefined, query, heads));
+	}
+
+	private canReadAll(page: NotificationPage): boolean {
+		const { filter, q, category, origin } = this.query();
+		if (this.debounce.isScheduled() || q || filter === 'archived' || filter === 'pending') { return false; }
+		// Check the entire filtered inbox, including other pages but excluding chat conversations.
+		if (page.items.some(item => !item.read && item.origin !== 'chat')) { return true; }
+		const counts = this.inbox.summary?.byOrigin;
+		if (!counts || (!page.next && !this.previous.length)) { return false; }
+		return (['online', 'local'] as const).some(source => {
+			if ((origin && source !== origin) || (source === 'online' && page.offline)) { return false; }
+			return category ? !!counts[source][category] : Object.values(counts[source]).some(Boolean);
+		});
 	}
 
 	private render(page: NotificationPage): void {
@@ -200,19 +232,8 @@ export class LaunchpadNotifications extends Disposable {
 		const scroll = this.list.scrollTop;
 		let restore: HTMLButtonElement | undefined;
 		const fragment = this.list.ownerDocument.createDocumentFragment();
-		this.toolbar.replaceChildren();
-		if (!this.search.value.trim() && this.filter !== 'archived' && this.filter !== 'pending') {
-			const readAll = this.control(t('Mark all as read', '全部已读'), 'check-all', 'read');
-			const summary = this.inbox.summary;
-			const category = this.query().category;
-			if (summary) {
-				const count = category ? summary.counts[category] ?? 0 : summary.unread;
-				const chat = !category || category === 'collaboration' ? summary.chatUnread : 0;
-				readAll.disabled = count <= chat;
-			}
-			this.toolbar.append(readAll);
-		}
-		this.batchControls();
+		this.rows.clear();
+		this.readAll.disabled = !this.canReadAll(page);
 		if (!page.items.length) {
 			const empty = element('div', 'lp-notice-empty');
 			empty.append(icon('inbox'), element('span', '', t('No notifications', '暂无通知')));
@@ -226,17 +247,19 @@ export class LaunchpadNotifications extends Disposable {
 			const row = element('div', 'lp-notice-row');
 			row.dataset.key = item.id;
 			row.classList.toggle('unread', !item.read);
-			if (item.origin !== 'chat') {
-				const checkbox = element('input');
-				checkbox.type = 'checkbox'; checkbox.checked = this.selected.has(item.id);
-				checkbox.setAttribute('aria-label', t('Select ', '选择 ') + item.title);
-				checkbox.addEventListener('change', () => { if (checkbox.checked) { this.selected.add(item.id); } else { this.selected.delete(item.id); } this.batchControls(); });
-				row.append(checkbox);
-			} else { row.append(icon('comment-discussion')); }
 			const main = button('', '', () => item.origin === 'chat' ? this.open(item) : void this.show(item.id), 'lp-notice-main');
+			this.rows.set(item.id, main);
+			if (this.current?.id === item.id) { main.setAttribute('aria-current', 'true'); }
+			if (!item.read) {
+				const dot = element('span', 'lp-notice-dot');
+				dot.setAttribute('role', 'img');
+				dot.setAttribute('aria-label', t('Unread', '未读'));
+				main.append(dot);
+			}
 			const meta = element('span', 'lp-notice-sub');
+			if (item.origin === 'chat') { meta.append(icon('comment-discussion')); }
 			meta.append(element('span', '', this.names[item.category] + ' · ' + (item.origin === 'local' ? t('Local', '本地') : t('Online', '线上'))));
-			if (!item.read) { meta.append(element('strong', '', item.count ? t(`${item.count} unread`, `${item.count} 条未读`) : t('Unread', '未读'))); }
+			if (item.count) { meta.append(element('strong', '', t(`${item.count} unread`, `${item.count} 条未读`))); }
 			if (item.task) { meta.append(element('span', '', item.task === 'open' ? t('Pending', '待处理') : t('Resolved', '已处理'))); }
 			if (item.level !== 'info') { meta.append(element('span', '', item.level === 'urgent' ? t('Urgent', '紧急') : t('Important', '重要'))); }
 			meta.append(element('time', '', date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
@@ -244,10 +267,10 @@ export class LaunchpadNotifications extends Disposable {
 			if (item.detail) { main.append(element('span', 'lp-notice-description', item.detail)); }
 			row.append(main);
 			if (focused === item.id) { restore = main; }
-			if (item.origin !== 'chat') {
-				if (!item.read) { row.append(this.control(t('Mark as read', '标为已读'), 'mail-read', 'read', [item.id])); }
-				else if (item.archived) { row.append(this.control(t('Restore', '恢复'), 'discard', 'restore', [item.id])); }
-				else if (item.task !== 'open') { row.append(this.control(t('Archive', '归档'), 'archive', 'archive', [item.id])); }
+			if (item.origin !== 'chat' && item.read && item.task !== 'open') {
+				row.append(item.archived
+					? this.control(t('Restore', '恢复'), 'discard', 'restore', item.id)
+					: this.control(t('Archive', '归档'), 'archive', 'archive', item.id));
 			}
 			fragment.append(row);
 		}
@@ -260,10 +283,22 @@ export class LaunchpadNotifications extends Disposable {
 		if (next) { this.pages.append(button(t('Next', '下一页'), 'chevron-right', () => { this.previous.push(next); this.reset(false); })); }
 	}
 
+	private async markRead(id: string): Promise<void> {
+		const owner = this.scope;
+		try { await this.inbox.change('read', [id]); }
+		catch {
+			if (this._store.isDisposed || !this.active || owner !== this.scope || this.current?.id !== id || this.current.read) { return; }
+			const retry = button(this.t('Retry', '重试'), 'refresh', () => void this.show(id), 'lp-outline');
+			this.readError.replaceChildren(element('span', '', this.t('Could not mark this notification as read.', '未能将这条通知标为已读。')), retry);
+			this.detail.append(this.readError);
+		}
+	}
+
 	async show(id: string, mark = true): Promise<void> {
 		const seq = ++this.selection;
 		const t = this.t;
 		if (mark) {
+			if (this.current) { this.rows.get(this.current.id)?.removeAttribute('aria-current'); }
 			this.current = undefined;
 			this.detail.hidden = false;
 			this.detail.replaceChildren(loadingStatus(t('Loading…', '加载中…')));
@@ -271,9 +306,16 @@ export class LaunchpadNotifications extends Disposable {
 		try {
 			const item = await this.inbox.request<StudioNotice>({ kind: 'open', id });
 			if (seq !== this.selection || this._store.isDisposed) { return; }
-			if (!item) { throw new Error(); }
+			if (!item || item.id !== id) { throw new Error(); }
+			// A read receipt refreshes the summary. Keep focus and scroll in an unchanged detail panel.
+			if (!mark && this.current && equals({ ...this.current, read: item.read, version: item.version }, item)) {
+				this.current = item;
+				if (item.read) { this.readError.remove(); }
+				return;
+			}
 			this.current = item;
-			const close = button(t('Close', '关闭'), 'close', () => this.hideDetail(), 'lp-outline');
+			this.rows.get(id)?.setAttribute('aria-current', 'true');
+			const close = button(t('Close', '关闭'), 'close', () => this.hideDetail(true), 'lp-outline');
 			const actions = element('div', 'lp-notice-actions');
 			if (item.task === 'open' && (item.target?.type === 'friend' || item.target?.type === 'join')) {
 				for (const accept of [true, false]) {
@@ -293,7 +335,7 @@ export class LaunchpadNotifications extends Disposable {
 				element('h2', '', item.title), element('p', '', item.detail), actions);
 			if (mark) {
 				close.focus({ preventScroll: true });
-				if (!item.read) { await this.inbox.change('read', [id]); }
+				if (!item.read) { await this.markRead(id); }
 			}
 		} catch {
 			if (seq === this.selection) {

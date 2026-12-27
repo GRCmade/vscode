@@ -5,7 +5,7 @@
 
 import type { ProjectTransfer } from '../browser/studioLaunchpadTransfers.js';
 import { DataTransfers } from '../../base/browser/dnd.js';
-import { addDisposableListener, DragAndDropObserver } from '../../base/browser/dom.js';
+import { addDisposableListener, DisposableResizeObserver, DragAndDropObserver } from '../../base/browser/dom.js';
 import { mainWindow } from '../../base/browser/window.js';
 import { raceTimeout, RunOnceScheduler, Throttler } from '../../base/common/async.js';
 import { mountStudioBotManagement } from '../browser/studioBotManagementView.js';
@@ -318,24 +318,36 @@ export class StudioLaunchpad extends Disposable {
 				if (paths.size) { run(this.importFolders(Array.from(paths, path => URI.file(path)))); }
 			},
 		}));
+		const root = layout.mainContainer;
+		const titlebar = layout.getContainer(mainWindow, Parts.TITLEBAR_PART);
 		let lastBarHeight = 0;
 		const resize = () => {
-			const titlebar = layout.getContainer(mainWindow, Parts.TITLEBAR_PART);
-			const root = layout.mainContainer;
-			const height = titlebar?.offsetHeight || STUDIO_LAUNCHPAD_BAR_HEIGHT;
+			const nativeHeight = titlebar?.offsetHeight;
+			const height = nativeHeight || STUDIO_LAUNCHPAD_BAR_HEIGHT;
+			const controls = titleService.windowControls;
+			const left = controls?.left?.getBoundingClientRect().width ?? 0;
+			const right = controls?.right?.getBoundingClientRect().width ?? 0;
+			// Before titlebar CSS loads an unstyled control placeholder can span the entire row.
+			if (Math.round(left + right) < (titlebar?.clientWidth || root.clientWidth)) {
+				const macInset = root.classList.contains('mac') && !root.classList.contains('fullscreen') && nativeHeight && !right ? 76 : 0;
+				root.style.setProperty('--lp-controls-left', `${Math.max(left, macInset)}px`);
+				root.style.setProperty('--lp-controls-right', `${right}px`);
+			}
 			if (height !== lastBarHeight) {
 				lastBarHeight = height;
 				root.style.setProperty('--studio-launchpad-bar', `${height}px`);
 				try { mainWindow.sessionStorage.setItem('studio.launchpad.splashTop', String(height)); } catch { /* Optional layout hint. */ }
 			}
-			const { left, right } = titleService.windowControlInsets ?? { left: 0, right: 0 };
-			const macInset = root.classList.contains('mac') && !root.classList.contains('fullscreen') && titlebar?.offsetHeight && !right ? 76 : 0;
-			root.style.setProperty('--lp-controls-left', `${Math.max(left, macInset)}px`);
-			root.style.setProperty('--lp-controls-right', `${right}px`);
-			root.classList.toggle('lp-no-native-bar', !titlebar?.offsetHeight);
+			root.classList.toggle('lp-no-native-bar', !nativeHeight);
 		};
 		resize();
 		this._register(layout.onDidLayoutMainContainer(resize));
+		// Late styles and overlay changes resize the buttons without resizing the window.
+		const observer = this._register(new DisposableResizeObserver('StudioLaunchpad.titlebar', resize));
+		const controls = titleService.windowControls;
+		for (const element of [titlebar, controls?.left, controls?.right]) {
+			if (element) { this._register(observer.observe(element, { box: 'border-box' })); }
+		}
 		this._register(addDisposableListener(mainWindow, 'keydown', event => this.view.shortcut(event), true));
 		this._register(CommandsRegistry.registerCommand('studio.internalShowLaunchpad', () => this.showHome()));
 		this._register(CommandsRegistry.registerCommand('studio.internalShowLaunchpadSettings', (_accessor, title: string) => this.settings.show(title, this.view.element.classList.contains('lp-pointer'))));

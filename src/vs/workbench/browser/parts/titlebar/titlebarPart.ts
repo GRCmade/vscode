@@ -85,8 +85,10 @@ export interface ITitlebarPart extends IDisposable {
 
 	/** Controls contributed to this title bar, even while the layout is hiding it. */
 	readonly hasTitlebarContent?: boolean;
-	readonly windowControlInsets?: { left: number; right: number };
 	readonly onDidChangeTitlebarContent?: Event<void>;
+
+	/** Native control placeholders whose sizes can change independently of the workbench layout. */
+	readonly windowControls?: { readonly left?: HTMLElement; readonly right?: HTMLElement };
 
 	/**
 	 * Update some environmental title properties.
@@ -201,7 +203,7 @@ export class BrowserTitleService extends MultiWindowParts<BrowserTitlebarPart> i
 
 	readonly onMenubarVisibilityChange: Event<boolean>;
 	get hasTitlebarContent(): boolean { return this.mainPart.hasTitlebarContent; }
-	get windowControlInsets() { return this.mainPart.windowControlInsets; }
+	get windowControls() { return this.mainPart.windowControls; }
 	get onDidChangeTitlebarContent(): Event<void> { return this.mainPart.onDidChangeTitlebarContent; }
 
 	private properties: ITitleProperties | undefined = undefined;
@@ -299,10 +301,10 @@ export class BrowserTitlebarPart extends Part implements ITitlebarPart {
 		return undefined;
 	}
 
-	get windowControlInsets() {
+	get windowControls() {
 		return {
-			left: this.controlsIn(this.leftContent)?.getBoundingClientRect().width ?? 0,
-			right: this.controlsIn(this.rightContent)?.getBoundingClientRect().width ?? 0
+			left: this.controlsIn(this.leftContent),
+			right: this.controlsIn(this.rightContent)
 		};
 	}
 

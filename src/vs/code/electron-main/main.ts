@@ -61,7 +61,7 @@ import { IStateReadService, IStateService } from '../../platform/state/node/stat
 import { NullTelemetryService } from '../../platform/telemetry/common/telemetryUtils.js';
 import { IThemeMainService } from '../../platform/theme/electron-main/themeMainService.js';
 import { IUserDataProfilesMainService, UserDataProfilesMainService } from '../../platform/userDataProfile/electron-main/userDataProfile.js';
-import { isInnoSetupInstall } from '../../platform/update/electron-main/win32UpdateType.js';
+import { isInnoSetupInstall, win32UpdateCachePath } from '../../platform/update/electron-main/win32UpdateType.js';
 import { IPolicyService, NullPolicyService } from '../../platform/policy/common/policy.js';
 import { NativePolicyService } from '../../platform/policy/node/nativePolicyService.js';
 import { FilePolicyService } from '../../platform/policy/common/filePolicyService.js';
@@ -571,8 +571,23 @@ class CodeMain {
 			const mutex = await import('@vscode/windows-mutex');
 
 			if (!productService.win32VersionedUpdate) {
-				// Only defer to an explicit restart. A staged update may wait for ordinary use to end for hours.
+				// Staging can take place during normal use. Only defer while setup
+				// owns a restart or is replacing the files needed by the renderer.
 				if (mutex.isActive(`${productService.win32MutexName}-restarting`) && !mutex.isActive(`${productService.win32MutexName}-installed`)) {
+					onActive();
+					return true;
+				}
+				if (mutex.isActive(`${productService.win32MutexName}-applying`) && !mutex.isActive(`${productService.win32MutexName}-installed`)) {
+					// A normal close does not request a relaunch. Let setup remember this
+					// new launch without keeping the old executable or its DLLs open.
+					const request = join(win32UpdateCachePath(productService.quality, productService.target), `${productService.win32MutexName}-reopen.flag`);
+					try {
+						await promises.writeFile(request, '', { flag: 'wx' });
+					} catch (error) {
+						if (error.code !== 'EEXIST') {
+							logService.warn('Could not request a launch after the Windows update', error);
+						}
+					}
 					onActive();
 					return true;
 				}

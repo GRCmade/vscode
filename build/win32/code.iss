@@ -1556,7 +1556,13 @@ end;
 
 var
   BackgroundUpdateSucceeded: Boolean;
+  ReopenAfterSwap: Boolean;
   RestartPage: TOutputMarqueeProgressWizardPage;
+
+function ReopenRequestFile(): String;
+begin
+  Result := ExtractFilePath(ExpandConstant('{param:update}')) + '{#AppMutex}-reopen.flag';
+end;
 
 // Ordinary exits stay silent. On an explicit restart, setup owns a single visible
 // progress page from shutdown through the in-place file replacement.
@@ -1576,7 +1582,7 @@ end;
 function ShouldRunAfterUpdate(): Boolean;
 begin
   if IsBackgroundUpdate() then
-    Result := BackgroundUpdateSucceeded and not LockFileExists() and not SessionEndFileExists() and not CancelFileExists()
+    Result := BackgroundUpdateSucceeded and (not LockFileExists() or ReopenAfterSwap) and not SessionEndFileExists() and not CancelFileExists()
   else
     Result := True;
 end;
@@ -1896,8 +1902,16 @@ procedure InstallStagedUpdate();
 var
   UpdaterStarted: Boolean;
   UpdateResultCode: Integer;
+  SilentSwap: Boolean;
 begin
   ShowRestartProgress();
+  // An ordinary quit also replaces files in place. Do not let a second
+  // launch load DLLs while the helper holds exclusive handles to them.
+  SilentSwap := not IsVersionedUpdate() and LockFileExists();
+  if SilentSwap then begin
+    DeleteFile(ReopenRequestFile());
+    CreateMutex('{#AppMutex}-applying');
+  end;
   StopTunnelServiceIfNeeded();
   Log('Invoking inno_updater for background update');
   // Setup owns the progress page. Do not also open the helper's progress window.
@@ -1914,6 +1928,10 @@ begin
   end;
   DeleteFile(ExpandConstant('{app}\updating_version'));
   CreateMutex('{#AppMutex}-installed');
+  if SilentSwap and FileExists(ReopenRequestFile()) then begin
+    ReopenAfterSwap := True;
+    DeleteFile(ReopenRequestFile());
+  end;
   Log('inno_updater completed successfully');
 end;
 

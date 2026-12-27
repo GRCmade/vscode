@@ -7,7 +7,7 @@ import { ChildProcess, spawn } from 'child_process';
 import { app } from 'electron';
 import { unlinkSync, writeFileSync } from 'fs';
 import { mkdir, readFile, unlink } from 'fs/promises';
-import { release, tmpdir } from 'os';
+import { release } from 'os';
 import { ProcessTimeRunOnceScheduler, RunOnceScheduler, timeout } from '../../../base/common/async.js';
 import { VSBuffer } from '../../../base/common/buffer.js';
 import { CancellationTokenSource } from '../../../base/common/cancellation.js';
@@ -38,7 +38,7 @@ import { ITelemetryService } from '../../telemetry/common/telemetry.js';
 import { AvailableForDownload, DisablementReason, IQuitAndInstallOptions, IUpdate, State, StateType, UpdateType } from '../common/update.js';
 import { AbstractUpdateService, createUpdateURL, getUpdateRequestHeaders, IUpdateURLOptions, UpdateErrorClassification, UpdateErrorEvent } from './abstractUpdateService.js';
 import { getRelaunchArguments } from './updateRelaunchArguments.js';
-import { getWin32UpdateType } from './win32UpdateType.js';
+import { getWin32UpdateType, win32UpdateCachePath } from './win32UpdateType.js';
 
 interface IAvailableUpdate {
 	packagePath: string;
@@ -66,7 +66,7 @@ export class Win32UpdateService extends AbstractUpdateService implements IRelaun
 	private readonly setupMutexName: string;
 
 	private get cachePathSync(): string {
-		return path.join(tmpdir(), `vscode-${this.productService.quality}-${this.productService.target}-${process.arch}`);
+		return win32UpdateCachePath(this.productService.quality, this.productService.target);
 	}
 
 	@memoize

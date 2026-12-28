@@ -781,6 +781,12 @@
 .lp-notice-detail { min-width: 0; flex: 0 0 clamp(260px,35%,500px); overflow-y: auto; padding: 18px; background: var(--lp-panel); border: 1px solid var(--lp-line); border-radius: 8px; overflow-wrap: anywhere; }
 .lp-notice-detail :is(p,h2) { margin-block: 14px; white-space: pre-wrap; user-select: text; }
 .lp-notice-detail p { font-size: 14px; line-height: 1.6; }
+.lp-notice-history { margin-top: 20px; user-select: text; }
+.lp-notice-history ol { list-style: none; padding: 0; }
+.lp-notice-history li { padding: 12px 0; border-top: 1px solid var(--lp-line); }
+.lp-notice-history li h4, .lp-notice-history li p { margin: 4px 0; }
+.lp-notice-history time { color: var(--lp-muted); font-size: 12px; }
+.lp-notice-history li button { margin-top: 6px; }
 .lp-notice-list h2 { font-size: 12px; font-weight: 500; color: var(--lp-muted); padding-block: 10px; }
 .lp-notice-row { display: flex; align-items: center; border-bottom: 1px solid var(--lp-line); }
 .lp-notice-row:has([aria-current=true]) { background: var(--lp-active,var(--vscode-list-inactiveSelectionBackground)); }

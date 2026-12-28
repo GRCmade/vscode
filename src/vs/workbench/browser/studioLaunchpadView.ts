@@ -539,6 +539,10 @@ export class StudioLaunchpadView extends Disposable {
 	}
 
 	async showNotificationPreview(row: StudioNotice): Promise<boolean> {
+		if (row.projectGroup) {
+			this.showNotificationDetails(row);
+			return false;
+		}
 		return this.center?.activate(row) ?? false;
 	}
 

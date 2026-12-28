@@ -30,6 +30,7 @@ export interface StudioNotice {
 	uri?: string;
 	assistant?: { folder: string; workspace?: string };
 	turnId?: string;
+	projectGroup?: true;
 	target?: { type: string; id?: string; ref?: string; entry?: string; session?: string };
 }
 export type NoticeDestination = 'native' | 'web' | 'account' | 'overview' | 'orders' | 'plans' | 'models';
@@ -73,6 +74,7 @@ export interface NotificationSummary {
 	latest?: StudioNotice; heads: NotificationHeads; previews: StudioNotice[]; offline: boolean;
 }
 export interface NotificationPage { items: StudioNotice[]; heads: NotificationHeads; next?: string; offline: boolean }
+export interface ProjectNotificationHistory { items: StudioNotice[]; next?: string }
 export interface NotificationQuery {
 	origin?: 'local' | 'online' | 'chat'; category?: NoticeCategory; filter: 'all' | 'unread' | 'archived' | 'pending';
 	q?: string; before?: string;

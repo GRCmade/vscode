@@ -12,7 +12,7 @@ import { equals } from '../../base/common/objects.js';
 import { button, element, icon, type LaunchpadLabel } from './studioLaunchpadPicker.js';
 import { noticeMark } from './studioNotificationArtwork.js';
 import { loadingStatus, setActionLoading } from './studioLoading.js';
-import { noticeDestinations, type NoticeDestination, type NotificationPage, type NotificationQuery, type NotificationSummary, type NoticeCategory, type StudioNotice, type StudioNotificationInbox } from './studioNotificationInbox.js';
+import { noticeDestinations, type NoticeDestination, type NotificationPage, type NotificationQuery, type NotificationSummary, type NoticeCategory, type ProjectNotificationHistory, type StudioNotice, type StudioNotificationInbox } from './studioNotificationInbox.js';
 
 export class LaunchpadNotifications extends Disposable {
 	readonly element = element('section', 'lp-notifications');
@@ -38,6 +38,7 @@ export class LaunchpadNotifications extends Disposable {
 	private filter: NotificationQuery['filter'] = 'all';
 	private page?: NotificationPage;
 	private current?: StudioNotice;
+	private projectHistory?: { element: HTMLElement; refresh(): void };
 	private expanded?: string;
 	private generation = 0;
 	private selection = 0;
@@ -132,6 +133,7 @@ export class LaunchpadNotifications extends Disposable {
 		origin?.removeAttribute('aria-current');
 		++this.selection;
 		this.current = undefined;
+		this.projectHistory = undefined;
 		this.detail.hidden = true;
 		this.detail.replaceChildren();
 		if (restoreFocus) { (origin ?? this.rows.values().next().value ?? this.tabs.get(this.filter))?.focus({ preventScroll: true }); }
@@ -276,7 +278,7 @@ export class LaunchpadNotifications extends Disposable {
 			const row = element('div', 'lp-notice-row');
 			row.dataset.key = item.id;
 			row.classList.toggle('unread', !item.read);
-			const main = button('', '', () => void this.activate(item), 'lp-notice-main');
+			const main = button('', '', () => void (item.projectGroup ? this.show(item.id, true, item) : this.activate(item)), 'lp-notice-main');
 			main.classList.toggle('expanded', item.id === this.expanded);
 			const details = (event: MouseEvent | KeyboardEvent) => this.detailsMenu(main, item, event, () => void this.show(item.id, true, item));
 			main.addEventListener('contextmenu', details);
@@ -366,14 +368,73 @@ export class LaunchpadNotifications extends Disposable {
 		}
 	}
 
+	private history(item: StudioNotice): { element: HTMLElement; refresh(): void } {
+		const t = this.t;
+		const section = element('section', 'lp-notice-history');
+		const rows = element('ol');
+		const status = element('div', 'lp-notice-status');
+		status.setAttribute('role', 'status');
+		const owner = this.scope;
+		let nextCursor: string | undefined;
+		let revision = 0;
+		const current = () => section.isConnected && !this._store.isDisposed && owner === this.inbox.scope && this.current?.id === item.id;
+		const load = async (before?: string) => {
+			const request = ++revision;
+			status.replaceChildren(loadingStatus(t('Loading history…', '正在加载历史…')));
+			try {
+				const page = await this.inbox.request<ProjectNotificationHistory>({ kind: 'runHistory', id: item.id, query: { before } });
+				if (!current() || request !== revision) { return; }
+				const fragment = rows.ownerDocument.createDocumentFragment();
+				for (const row of page.items) {
+					const entry = element('li');
+					entry.dataset.notice = row.id;
+					entry.append(element('time', '', new Date(row.time).toLocaleString()), element('h4', '', row.title), element('p', '', row.detail));
+					if (row.task === 'open') { entry.append(element('small', '', t('Pending', '待处理'))); }
+					if (row.target?.type === 'run' && row.target.entry) {
+						const label = row.target.id ? t('Open run', '查看运行') : t('View schedules', '查看定时任务');
+						entry.append(button(label, 'arrow-right', () => {
+							if (current()) { void this.open(row, 'native'); }
+						}, 'lp-outline'));
+					}
+					fragment.append(entry);
+				}
+				const scroll = this.detail.scrollTop;
+				if (before) {
+					rows.append(fragment);
+					nextCursor = page.next;
+				} else {
+					const last = page.items.at(-1)?.id;
+					const existing = Array.from(rows.children);
+					const overlap = existing.findIndex(row => (row as HTMLElement).dataset.notice === last);
+					const older = page.next && overlap >= 0 ? existing.slice(overlap + 1) : [];
+					rows.replaceChildren(fragment, ...older);
+					if (!older.length) { nextCursor = page.next; }
+				}
+				this.detail.scrollTop = scroll;
+				status.replaceChildren();
+				const next = nextCursor;
+				if (next) { status.append(button(t('Load older notifications', '加载更早的通知'), 'chevron-down', () => void load(next), 'lp-outline')); }
+				else if (!rows.childElementCount) { status.textContent = t('No notification history', '暂无通知历史'); }
+			} catch {
+				if (current() && request === revision) {
+					status.replaceChildren(element('span', '', t('Could not load history.', '未能加载通知历史。')),
+						button(t('Retry', '重试'), 'refresh', () => void load(before), 'lp-outline'));
+				}
+			}
+		};
+		section.append(element('h3', '', t('Notification history', '通知历史')), rows, status);
+		return { element: section, refresh: () => void load() };
+	}
+
 	async show(id: string, mark = true, preview?: StudioNotice): Promise<void> {
 		if (this.scope !== this.inbox.scope) { return; }
 		const seq = ++this.selection;
 		const t = this.t;
-		const cached = preview?.origin === 'chat' ? preview : this.inbox.cachedNotice(id);
+		const cached = preview?.origin === 'chat' || preview?.projectGroup ? preview : this.inbox.cachedNotice(id);
 		if (mark) {
 			if (this.current) { this.rows.get(this.current.id)?.removeAttribute('aria-current'); }
 			this.current = undefined;
+			this.projectHistory = undefined;
 			this.detail.hidden = false;
 			if (!cached) { this.detail.replaceChildren(loadingStatus(t('Loading…', '加载中…'))); }
 		}
@@ -382,11 +443,12 @@ export class LaunchpadNotifications extends Disposable {
 			if (seq !== this.selection || this._store.isDisposed) { return; }
 			if (!item || item.id !== id) { throw new Error(); }
 			// A read receipt refreshes the summary. Keep focus and scroll in an unchanged detail panel.
-			if (!mark && this.current && equals({ ...this.current, read: item.read, version: item.version }, item)) {
+			if (!mark && this.current && equals({ ...this.current, read: item.read, version: item.projectGroup ? this.current.version : item.version }, item)) {
 				this.current = item;
 				if (item.read) { this.readError.remove(); }
 				return;
 			}
+			const refreshHistory = !this.projectHistory || this.current?.version !== item.version;
 			this.current = item;
 			this.rows.get(id)?.setAttribute('aria-current', 'true');
 			const close = button(t('Close', '关闭'), 'close', () => this.hideDetail(true), 'lp-outline');
@@ -400,7 +462,7 @@ export class LaunchpadNotifications extends Disposable {
 					}), accept ? 'lp-primary' : 'lp-outline');
 					actions.append(b);
 				}
-			} else if (item.target && item.task !== 'done') {
+			} else if (item.target && item.task !== 'done' && !item.projectGroup) {
 				for (const [index, destination] of noticeDestinations(item).entries()) {
 					const web = destination === 'web';
 					const label = web ? t('Open in Web', '在 Web 中打开') : destination === 'native' ? t('Open', '前往查看') : t('Open in Studio', '在 Studio 中打开');
@@ -415,8 +477,15 @@ export class LaunchpadNotifications extends Disposable {
 			this.detail.hidden = false;
 			const heading = element('div', 'lp-notice-heading');
 			heading.append(noticeMark(item), element('small', '', this.names[item.category] + ' · ' + new Date(item.time).toLocaleString()));
+			const scroll = this.detail.scrollTop;
 			this.detail.replaceChildren(heading,
 				element('h2', '', item.title), element('p', '', item.detail), actions);
+			if (item.projectGroup) {
+				this.projectHistory ??= this.history(item);
+				this.detail.append(this.projectHistory.element);
+				if (refreshHistory) { this.projectHistory.refresh(); }
+			}
+			if (!mark) { this.detail.scrollTop = scroll; }
 			if (mark) {
 				close.focus({ preventScroll: true });
 				if (!item.read && item.origin !== 'chat') { await this.markRead(item); }

@@ -28,6 +28,8 @@ export interface StudioNotice {
 	task?: 'open' | 'done';
 	count?: number;
 	uri?: string;
+	assistant?: { folder: string; workspace?: string };
+	turnId?: string;
 	target?: { type: string; id?: string; ref?: string; entry?: string; session?: string };
 }
 export interface NotificationHeads { online: number; local: number; chat: number }

@@ -97,7 +97,7 @@ export interface IStudioTray extends IDisposable {
 	setNotifications(notices: IStudioTrayNotifications, reset?: boolean): void;
 }
 
-export function createStudioTray(show: () => void, quit: () => void, markAll: () => Promise<boolean>, open: (id?: string) => Promise<boolean>, clearRead: () => void, onError: (error: unknown) => void): IStudioTray {
+export function createStudioTray(show: () => void, quit: () => void, markAll: () => Promise<boolean>, open: (id?: string, details?: boolean) => Promise<boolean>, clearRead: () => void, onError: (error: unknown) => void): IStudioTray {
 	const zh = getNLSLanguage()?.toLowerCase().startsWith('zh');
 	const image = nativeImage.createFromBuffer(Buffer.from(isMacintosh ? templatePng : colorPng, 'base64'), { scaleFactor: 2 });
 	if (isMacintosh) { image.setTemplateImage(true); }

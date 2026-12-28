@@ -345,7 +345,7 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
 	}
 
 	async openStudioLaunchpadInbox(_windowId: number | undefined, notice?: string): Promise<boolean> {
-		if (notice !== undefined && (typeof notice !== 'string' || !/^(local-)?[a-f0-9-]{36}$/.test(notice))) { return false; }
+		if (notice !== undefined && (typeof notice !== 'string' || !/^(?:(?:local-)?[a-f0-9-]{36}|chat-[\w.:-]{1,256})$/.test(notice))) { return false; }
 		if (!this.windowsMainService.hasStudioLaunchpad) { return false; }
 		await this.windowsMainService.openStudioLaunchpad(false, 'inbox', notice);
 		return true;
@@ -370,14 +370,14 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
 		this.windowsMainService.getWindows().find(candidate => candidate.isStudioLaunchpad && candidate.isReady)?.send('vscode:studioProjectWindowsChanged');
 	}
 
-	async focusStudioProjectWindow(windowId: number | undefined, uri: URI, owner: string | undefined, preferredWindowId?: number, chat?: { entryId?: string; conversationId: string }): Promise<boolean> {
+	async focusStudioProjectWindow(windowId: number | undefined, uri: URI, owner: string | undefined, preferredWindowId?: number, chat?: { entryId?: string; conversationId: string; assistantNotice?: string }): Promise<boolean> {
 		if (windowId === undefined || !this.windowsMainService.getWindowById(windowId)?.isStudioLaunchpad) { return false; }
 		const window = findStudioProjectWindow(this.windowsMainService.getWindows(), this.studioWorkspaceOwners, uri, owner, preferredWindowId);
 		if (!window) { return false; }
 		if (chat) {
 			const entry = studioEntryForOpenables([uri.path.endsWith('.code-workspace') ? { workspaceUri: uri } : { folderUri: uri }], { studioProjectEntry: chat });
 			if (!entry?.conversationId) { return false; }
-			window.sendWhenReady('vscode:runAction', CancellationToken.None, { id: 'studio.internalRevealBotChat', from: 'mouse', args: [entry] });
+			window.sendWhenReady('vscode:runAction', CancellationToken.None, { id: entry.assistantNotice ? 'studio.internalLaunchProjectEntry' : 'studio.internalRevealBotChat', from: 'mouse', args: [entry] });
 		}
 		window.focus({ mode: FocusMode.Force });
 		return true;
@@ -1795,7 +1795,7 @@ export class NativeHostMainService extends Disposable implements INativeHostMain
 		if (windowId !== undefined) { this.windowsMainService.setStudioTrayNotifications(windowId, notices, scope); }
 	}
 
-	async finishStudioTrayNotificationAction(windowId: number | undefined, requestId: string, success: boolean): Promise<void> {
+	async finishStudioTrayNotificationAction(windowId: number | undefined, requestId: string, success: boolean | 'external'): Promise<void> {
 		if (windowId !== undefined) { this.windowsMainService.finishStudioTrayNotificationAction(windowId, requestId, success); }
 	}
 

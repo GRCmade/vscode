@@ -102,6 +102,14 @@ export class LaunchpadTransfers extends Disposable {
 		this.refreshGroups();
 	}
 
+	reveal(id?: string): void {
+		const row = id && this.rows.get(id);
+		const node = row && row.progress.scope === this.scope ? row.view.node : this.heading;
+		node.tabIndex = -1;
+		node.focus({ preventScroll: true });
+		node.scrollIntoView({ block: 'nearest' });
+	}
+
 	private refreshGroups(): void {
 		for (const group of [this.active, this.history]) {
 			group.section.hidden = !this.scope || !group.list.childElementCount;

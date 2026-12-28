@@ -6,7 +6,8 @@
 import { LaunchpadTransfers, type ControlTransfer, type ProjectTransfer } from './studioLaunchpadTransfers.js';
 import { addDisposableListener } from '../../base/browser/dom.js';
 import { mainWindow } from '../../base/browser/window.js';
-import type { URI } from '../../base/common/uri.js';
+import { generateUuid } from '../../base/common/uuid.js';
+import { URI } from '../../base/common/uri.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
 import { Disposable, IDisposable, toDisposable } from '../../base/common/lifecycle.js';
 import { isMacintosh } from '../../base/common/platform.js';
@@ -83,6 +84,7 @@ interface LaunchpadActions extends Omit<LibraryActions, 'importProjects'>, Store
 	open(): void; workspace(): void; settings(): void;
 	profile?: ProfileActions;
 	center?: StudioNotificationInbox;
+	openAssistant?(uri: URI, workspace: boolean, entry: { assistantNotice: string; conversationId: string }): Promise<boolean>;
 }
 const assistantProjectId = 'a3aca697-b086-459b-84e4-d357ad2d9fb2';
 const homeSeenKey = 'studio.launchpad.homeSeen';
@@ -193,7 +195,7 @@ export class StudioLaunchpadView extends Disposable {
 				section: t('Recently opened projects', '最近打开的项目'), avatarUrl: projectAvatarSource(p.avatarUrl, p.projectType),
 				description: p.path, run: () => this.select('library', p.uri) }))];
 		}, query => this.workbench?.searchMessages(query) ?? Promise.resolve([])));
-		if (actions.center) { this.center = this._register(new LaunchpadNotifications(t, actions.center, notice => this.openNotification(notice))); }
+		if (actions.center) { this.center = this._register(new LaunchpadNotifications(t, actions.center, notice => this.openNotification(notice), actions.contextMenu)); }
 		this.bell = tool(t('Studio notifications', 'Studio 通知'), 'bell', () => this.showNotifications());
 		this.bell.id = 'lp-tab-notifications';
 		this.bell.setAttribute('aria-controls', 'lp-page-notifications');
@@ -396,9 +398,17 @@ export class StudioLaunchpadView extends Disposable {
 		const foot = element('footer', 'lp-sidebar-footer');
 		this.latestNotice = button('', '', () => {
 			const latest = this.actions.center?.summary?.latest;
-			if (latest) { this.showNotificationPreview(latest); }
+			if (latest) { void this.showNotificationPreview(latest); }
 		}, 'lp-latest-notice');
 		this.latestNotice.hidden = true;
+		const details = (event: MouseEvent | KeyboardEvent) => {
+			const item = this.actions.center?.summary?.latest;
+			if (item) { this.center?.detailsMenu(this.latestNotice, item, event, () => this.showNotificationDetails(item)); }
+		};
+		this.latestNotice.addEventListener('contextmenu', details);
+		this.latestNotice.addEventListener('keydown', event => {
+			if (event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey) { details(event); }
+		});
 		const commandsBar = element('div', 'lp-window-actions');
 		commandsBar.append(this.indexHost);
 		if (release) { commandsBar.append(this._register(new StudioLaunchpadUpdate(t, release)).element); }
@@ -508,45 +518,90 @@ export class StudioLaunchpadView extends Disposable {
 		return this.active === 'profile' ? 'collaboration' : this.active === 'store' || this.active === 'library' ? this.active : undefined;
 	}
 
-	showNotifications(category?: NoticeCategory, id?: string): void {
+	showNotifications(category?: NoticeCategory): void {
 		if (!this.center) { return; }
 		if (this.active !== 'notifications') { this.previousTab = this.active; }
 		this.center.configure(category);
 		this.select('notifications');
-		if (id) { void this.center.show(id); }
 	}
 
-	showNotificationPreview(row: StudioNotice): void {
-		if (row.origin === 'chat') { this.openNotification(row); }
-		else { this.showNotifications(undefined, row.id); }
+	showNotificationDetails(row: StudioNotice): void {
+		this.showNotifications();
+		void this.center?.show(row.id, true, row);
 	}
 
-	private openNotification(row: StudioNotice): void {
+	async showNotificationPreview(row: StudioNotice): Promise<boolean> {
+		return this.center?.activate(row) ?? false;
+	}
+
+	async activateNotification(id: string): Promise<void> {
+		const inbox = this.actions.center;
+		if (!inbox) { return; }
+		try {
+			const row = inbox.summary?.previews.find(item => item.id === id) ?? inbox.cachedNotice(id) ??
+				await inbox.request<StudioNotice>({ kind: 'open', id });
+			if (row?.id === id) { await this.showNotificationPreview(row); return; }
+		} catch { /* Show the inbox if the notification has been withdrawn. */ }
+		this.showNotifications();
+	}
+
+	private async openNotification(row: StudioNotice): Promise<boolean> {
 		const target = row.target;
-		if (!target) { return; }
-		if (target.type === 'chat' && target.id) { void this.openChat({ conversation: target.id, title: row.title }); return; }
-		if (target.type === 'im-group' && target.id) { void this.openChat({ conversation: 'group_' + target.id, title: row.detail }); return; }
-		if (target.type === 'friend') { this.showSocial('people'); return; }
-		if (row.origin === 'online') {
-			void this.actions.center?.request({ kind: 'settings', id: row.id }).catch(() => this.notifications.warn(this.t('Sign in to view this notification.', '请登录后查看通知。')));
-			return;
+		if (!target) {
+			if (this.active !== 'notifications') { this.showNotifications(); }
+			this.center?.expand(row.id);
+			return false;
 		}
-		if (target.type === 'download') { this.select('downloads'); return; }
-		if (target.type === 'permissions') { void this.commands.executeCommand('studio.openSettings', { section: 'permissions', target: 'user' }); return; }
+		if (target.type === 'chat' && target.id) { void this.openChat({ conversation: target.id, title: row.title }); return false; }
+		if (target.type === 'im-group' && target.id) { void this.openChat({ conversation: 'group_' + target.id, title: row.detail }); return false; }
+		if (target.type === 'friend') { this.showSocial('people'); return false; }
+		if (target.type === 'join' && target.ref) { void this.openChat({ conversation: 'group_' + target.ref, title: row.detail }); return false; }
+		if (row.origin === 'online') {
+			try {
+				if (await this.actions.center?.request({ kind: 'settings', id: row.id })) { return true; }
+			} catch { /* The session can expire between a preview and its activation. */ }
+			this.notifications.warn(this.t('Sign in to view this notification.', '请登录后查看通知。'));
+			return false;
+		}
+		if (target.type === 'download') { this.select('downloads'); this.downloads.reveal(target.id); return false; }
+		if (target.type === 'permissions') { void this.commands.executeCommand('studio.openSettings', { section: 'permissions', target: 'user' }); return false; }
+		if (row.assistant && target.type === 'run' && target.ref === assistantProjectId && target.session) {
+			const owner = this.actions.center?.scope;
+			const { folder, workspace } = row.assistant;
+			for (const value of [workspace, folder]) {
+				if (!owner || owner !== this.actions.center?.scope || !value || !value.startsWith('file:///')) { continue; }
+				try {
+					const uri = URI.parse(value, true);
+					if (uri.query || uri.fragment || uri.authority || value === workspace && !uri.path.endsWith('.code-workspace')) { continue; }
+					if (await this.actions.openAssistant?.(uri, value === workspace, { conversationId: target.session, assistantNotice: row.id })) { return true; }
+				} catch { /* A removed workspace file can still have a valid original folder. */ }
+			}
+			if (owner === this.actions.center?.scope) { this.notifications.warn(this.t('The original assistant folder is unavailable.', '找不到原来的助手工作文件夹。')); }
+			return false;
+		}
 		const projects = [...this.state?.recent ?? [], ...this.state?.builtinProjects ?? [], ...this.state?.windows ?? []];
-		const project = projects.find(p => p.uri === row.uri && (!target.ref || p.projectId === target.ref));
-		if (project && target.type === 'run' && this.workbench && target.entry && target.ref && target.id) {
+		const matches = (p: LaunchpadProject) => {
+			if (!row.uri || target.ref && p.projectId !== target.ref) { return false; }
+			const local = this.actions.botChats?.localUri(p);
+			return p.uri === row.uri || local === row.uri || URI.parse(local ?? p.uri).toString() === URI.parse(row.uri).toString();
+		};
+		const builtIn = target.ref && row.uri?.endsWith('/project') && row.uri.includes('/builds/')
+			? this.state?.builtinProjects?.find(p => p.projectId === target.ref && !p.previewOnly) : undefined;
+		const project = projects.find(matches) ?? builtIn;
+		if (project && target.type === 'run' && target.entry && target.ref) {
+			if (!target.id && this.actions.openProjectSchedules) { this.actions.openProjectSchedules(project, target.entry); return false; }
 			const entry = workbenchEntries(project).find(candidate => candidate.entryId === target.entry);
-			if (entry) {
+			if (entry && this.workbench && target.id) {
 				this.select('workbench');
-				this.workbench.openPreview(project, entry, { requestId: row.id, entryId: target.entry, projectId: target.ref,
-					...(target.session ? { conversationId: target.session, turnId: target.id } : { runId: target.id }) });
-				return;
+				this.workbench.openPreview(project, entry, { requestId: generateUuid(), entryId: target.entry, projectId: target.ref,
+					...(target.session ? { conversationId: target.session, turnId: row.turnId } : { runId: target.id }) });
+				return false;
 			}
 		}
 		this.select('library', project?.uri);
 		if (!project && target.type === 'update') { this.library.showUpdates(); }
 		else if (!project) { this.notifications.warn(this.t('Project not found in Library.', '未能在仓库中找到项目。')); }
+		return false;
 	}
 
 	private goBack(): void {

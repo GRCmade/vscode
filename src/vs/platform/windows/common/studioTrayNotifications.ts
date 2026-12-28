@@ -33,7 +33,7 @@ export function isStudioTrayAvatar(value: unknown): value is string {
 
 export const emptyStudioTrayNotifications: IStudioTrayNotifications = { count: 0, canMarkRead: false, items: [] };
 
-export type StudioTrayNotificationAction = 'markAllRead' | 'clearRead' | 'openCenter' | { readonly open: string };
+export type StudioTrayNotificationAction = 'markAllRead' | 'clearRead' | 'openCenter' | { readonly open: string; readonly details?: true };
 
 export interface IStudioTrayPreview extends IStudioTrayNotifications {
 	readonly language: string;

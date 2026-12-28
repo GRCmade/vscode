@@ -94,10 +94,11 @@ CommandsRegistry.registerCommand('studio.internalPostDesktopNotification', async
 				if (await nativeHost.openStudioLaunchpadInbox(id)) { close(); }
 				return;
 			}
-			const target = await commands.executeCommand<boolean | 'launchpadInbox'>('studio.internalDesktopNotificationAction', id);
+			const target = await commands.executeCommand<boolean | 'launchpadInbox' | { conversation: string }>('studio.internalDesktopNotificationAction', id);
 			if (!target || closed) { return; }
-			if (target === 'launchpadInbox') {
-				if (!await nativeHost.openStudioLaunchpadInbox()) { return; }
+			if (typeof target === 'object' || target === 'launchpadInbox') {
+				const chat = typeof target === 'object' && /^[\w.:-]{1,256}$/.test(target.conversation) ? 'chat-' + target.conversation : undefined;
+				if (!await nativeHost.openStudioLaunchpadInbox(chat)) { return; }
 			} else if (focus) {
 				await host.focus(mainWindow, { mode: FocusMode.Force });
 			}

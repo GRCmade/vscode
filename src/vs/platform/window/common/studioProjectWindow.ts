@@ -13,6 +13,7 @@ export interface IStudioProjectEntry {
 	readonly uri: string;
 	readonly entryId?: string;
 	readonly conversationId?: string;
+	readonly assistantNotice?: string;
 	readonly botArtifacts?: true;
 	readonly botMemory?: true;
 }
@@ -21,10 +22,12 @@ export function studioEntryForOpenables(toOpen: readonly IWindowOpenable[], opti
 	const [item] = toOpen;
 	const entry = options.studioProjectEntry;
 	if (!entry || toOpen.length !== 1 || options.addMode || options.removeMode) { return undefined; }
-	const { conversationId, botArtifacts, botMemory } = entry;
+	const { conversationId, assistantNotice, botArtifacts, botMemory } = entry;
+	if (assistantNotice !== undefined && (typeof assistantNotice !== 'string' || !/^local-[a-f0-9-]{36}$/.test(assistantNotice) ||
+		!conversationId || entry.entryId !== undefined || botArtifacts || botMemory)) { return undefined; }
 	if (conversationId !== undefined && (typeof conversationId !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(conversationId))) { return undefined; }
 	if (botArtifacts !== undefined && botArtifacts !== true || botMemory !== undefined && botMemory !== true || botArtifacts && botMemory) { return undefined; }
-	const navigation = { ...(conversationId && { conversationId }), ...(botArtifacts && { botArtifacts }), ...(botMemory && { botMemory }) };
+	const navigation = { ...(assistantNotice && { assistantNotice }), ...(conversationId && { conversationId }), ...(botArtifacts && { botArtifacts }), ...(botMemory && { botMemory }) };
 	if (isFolderToOpen(item)) {
 		return { uri: URI.revive(item.folderUri).toString(), entryId: entry.entryId, ...navigation };
 	}

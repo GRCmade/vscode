@@ -349,7 +349,7 @@ export interface ICommonNativeHostService {
 	openStudioLaunchpadInbox(notice?: string): Promise<boolean>;
 	openStudioLaunchpadStore(): Promise<boolean>;
 	setStudioWorkspaceOwner(owner: string | null | undefined): Promise<void>;
-	focusStudioProjectWindow(uri: URI, owner: string | undefined, preferredWindowId?: number, chat?: { entryId?: string; conversationId: string }): Promise<boolean>;
+	focusStudioProjectWindow(uri: URI, owner: string | undefined, preferredWindowId?: number, chat?: { entryId?: string; conversationId: string; assistantNotice?: string }): Promise<boolean>;
 	notifyStudioSocialChanged(): Promise<void>;
 
 	openAgentsWindow(options?: IOpenAgentsWindowOptions): Promise<void>;
@@ -592,7 +592,7 @@ export interface ICommonNativeHostService {
 	getStudioDesktopNotificationStatus(): Promise<IStudioDesktopNotificationStatus>;
 	openStudioNotificationSettings(): Promise<boolean>;
 	setStudioTrayNotifications(notices: IStudioTrayNotifications, scope: string): Promise<void>;
-	finishStudioTrayNotificationAction(requestId: string, success: boolean): Promise<void>;
+	finishStudioTrayNotificationAction(requestId: string, success: boolean | 'external'): Promise<void>;
 
 	// Zip
 	/**

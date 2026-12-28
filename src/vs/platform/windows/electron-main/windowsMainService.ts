@@ -302,7 +302,7 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 	private launchpadOpening?: Promise<ICodeWindow>;
 	private studioTray?: IStudioTray;
 	private studioTrayScope?: string;
-	private studioTrayAction?: { readonly windowId: number; readonly requestId: string; readonly result: DeferredPromise<boolean> };
+	private studioTrayAction?: { readonly windowId: number; readonly requestId: string; readonly result: DeferredPromise<boolean | 'external'> };
 	get hasStudioLaunchpad(): boolean { return this.studioLaunchpadEnabled; }
 
 	setStudioTrayNotifications(windowId: number, notices: IStudioTrayNotifications, scope: string): void {
@@ -331,10 +331,12 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 	private async runStudioTrayNotificationAction(action: StudioTrayNotificationAction): Promise<boolean> {
 		const window = this.getWindows().find(window => window.isStudioLaunchpad && window.isReady && !window.win?.isDestroyed());
 		if (!window?.win || !this.studioTrayScope || this.studioTrayAction) { return false; }
-		const request = this.studioTrayAction = { windowId: window.id, requestId: generateUuid(), result: new DeferredPromise<boolean>() };
+		const request = this.studioTrayAction = { windowId: window.id, requestId: generateUuid(), result: new DeferredPromise<boolean | 'external'>() };
 		try {
 			window.send('vscode:studioTrayNotificationAction', request.requestId, this.studioTrayScope, action);
-			const success = await raceTimeout(request.result.p, 60_000) === true;
+			const result = await raceTimeout(request.result.p, 60_000);
+			if (result === 'external') { return true; }
+			const success = result === true;
 			if (success && (typeof action === 'object' || action === 'openCenter') && window.win && !window.win.isDestroyed()) {
 				window.showStudioLaunchpad();
 			}
@@ -342,9 +344,9 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 		} finally { this.studioTrayAction = undefined; }
 	}
 
-	finishStudioTrayNotificationAction(windowId: number, requestId: string, success: boolean): void {
+	finishStudioTrayNotificationAction(windowId: number, requestId: string, success: boolean | 'external'): void {
 		const request = this.studioTrayAction;
-		if (request?.windowId === windowId && request.requestId === requestId) { void request.result.complete(success === true); }
+		if (request?.windowId === windowId && request.requestId === requestId) { void request.result.complete(success === 'external' ? 'external' : success === true); }
 	}
 
 	private async clearReadStudioTrayNotifications(): Promise<void> {
@@ -367,7 +369,7 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 				() => { void this.openStudioLaunchpad().catch(error => this.logService.error(error)); },
 				() => { void this.lifecycleMainService.quit(); },
 				() => this.runStudioTrayNotificationAction('markAllRead'),
-				id => this.runStudioTrayNotificationAction(id === undefined ? 'openCenter' : { open: id }),
+				(id, details) => this.runStudioTrayNotificationAction(id === undefined ? 'openCenter' : { open: id, ...(details && { details: true as const }) }),
 				() => { void this.clearReadStudioTrayNotifications().catch(error => this.logService.error(error)); },
 				error => this.logService.warn('Studio could not show its tray notification preview', error),
 			));

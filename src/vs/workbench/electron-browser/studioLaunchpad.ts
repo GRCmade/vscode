@@ -248,6 +248,18 @@ export class StudioLaunchpad extends Disposable {
 			catalog: async request => { const page = await commands.executeCommand<CatalogPage>('studio.getLocalCatalog', request); if (!page) { throw new Error('Catalog unavailable'); } return page; },
 			createExample: id => run(commands.executeCommand('studio.createExample', id)),
 			center: notices,
+			openAssistant: async (uri, workspace, entry) => {
+				const owner = this.account?.workspaceOwner;
+				const current = () => !this._store.isDisposed && this.account?.workspaceOwner === owner && this.projectScopeReady();
+				if (!current()) { return false; }
+				if (await this.native.focusStudioProjectWindow(uri, owner, undefined, entry)) { return true; }
+				const stat = await this.files.stat(uri);
+				if (!current() || !(workspace ? stat.isFile : stat.isDirectory)) { return false; }
+				await this.native.openWindow([workspace ? { workspaceUri: uri } : { folderUri: uri }], {
+					forceNewWindow: true, noRecentEntry: !!owner, studioProjectEntry: entry,
+				});
+				return true;
+			},
 			profile: {
 				contextMenu,
 				signIn: () => run(commands.executeCommand('studio.launchpadSignIn')),
@@ -354,7 +366,7 @@ export class StudioLaunchpad extends Disposable {
 		this._register(CommandsRegistry.registerCommand('studio.internalShowLaunchpad', () => this.showHome()));
 		this._register(CommandsRegistry.registerCommand('studio.internalShowLaunchpadSettings', (_accessor, title: string) => this.settings.show(title, this.view.element.classList.contains('lp-pointer'))));
 		this._register(CommandsRegistry.registerCommand('studio.internalCloseLaunchpadSettings', () => { if (this.settings.isOpen) { this.showHome(); } }));
-		this._register(CommandsRegistry.registerCommand('studio.internalOpenNotificationCenter', (_accessor, id?: string) => { this.showHome(); this.view.showNotifications(undefined, id); }));
+		this._register(CommandsRegistry.registerCommand('studio.internalOpenNotificationCenter', (_accessor, id?: string) => { this.showHome(); if (id) { return this.view.activateNotification(id); } this.view.showNotifications(); return; }));
 		this._register(CommandsRegistry.registerCommand('studio.internalOpenLaunchpadInbox', () => { this.showHome(); this.view.showSocial('activity'); }));
 		this._register(CommandsRegistry.registerCommand('studio.internalPrepareLaunchpadApp', (_accessor, key: string, app: LaunchpadApp) => this.chat.prepare(key, app)));
 		this._register(CommandsRegistry.registerCommand('studio.internalShowLaunchpadApp', (_accessor, key: string, requestId: string, view: LaunchpadAppView) => {
@@ -388,7 +400,7 @@ export class StudioLaunchpad extends Disposable {
 		}));
 		const onTrayNotificationAction = async (_event: unknown, requestId: unknown, scope: unknown, action: unknown) => {
 			if (typeof requestId !== 'string') { return; }
-			let success = false;
+			let success: boolean | 'external' = false;
 			try {
 				if (scope === this.trayScope && !this._store.isDisposed) {
 					if (action === 'markAllRead' || action === 'clearRead') {
@@ -403,8 +415,13 @@ export class StudioLaunchpad extends Disposable {
 						const row = typeof id === 'string' && this.notices.summary?.previews.find(item => item.id === id);
 						if (row) {
 							this.showHome();
-							this.view.showNotificationPreview(row);
-							success = true;
+							if ((action as { details?: unknown }).details === true) {
+								this.view.showNotificationDetails(row);
+								success = true;
+							} else {
+								const external = await this.view.showNotificationPreview(row);
+								success = scope !== this.trayScope || this._store.isDisposed ? false : external ? 'external' : true;
+							}
 						}
 					}
 				}

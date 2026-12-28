@@ -108,7 +108,7 @@
 			status.hidden = !failure;
 			status.textContent = failure === 'open' ? preview.labels.openFailed : failure ? preview.labels.failed : '';
 		};
-		const submit = async (button: HTMLButtonElement, id?: string) => {
+		const submit = async (button: HTMLButtonElement, id?: string, details = false) => {
 			if (pending || !preview || button.disabled) { return; }
 			const restore = doc.activeElement === button;
 			pending = button;
@@ -117,7 +117,7 @@
 			try {
 				const done = button === read ? await ipcRenderer.invoke('vscode:studioTray:readAll')
 					: button === center ? await ipcRenderer.invoke('vscode:studioTray:center')
-						: await ipcRenderer.invoke('vscode:studioTray:open', id);
+						: await ipcRenderer.invoke('vscode:studioTray:open', id, ...(details ? [true] : []));
 				if (!done) { failure = button === read ? 'read' : 'open'; }
 			} catch { failure = button === read ? 'read' : 'open'; }
 			finally {
@@ -141,6 +141,10 @@
 				button.addEventListener('click', event => {
 					if (event.detail && !doc.getSelection()?.isCollapsed) { return; }
 					void submit(button, item.id);
+				});
+				button.addEventListener('contextmenu', event => {
+					event.preventDefault();
+					void submit(button, item.id, true);
 				});
 				actions.set(item.id, button);
 				const symbol = create('span', 'glyph');

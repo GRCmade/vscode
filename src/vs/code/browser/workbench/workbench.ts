@@ -515,7 +515,7 @@ class WorkspaceProvider implements IWorkspaceProvider {
 				if (!tab) { return false; }
 				try {
 					const href = new URL(targetHref).href;
-					writeStudioWebProjectEntry(tab.sessionStorage, href, projectEntry.entryId, projectEntry.conversationId);
+					writeStudioWebProjectEntry(tab.sessionStorage, href, projectEntry.entryId, projectEntry.conversationId, projectEntry.assistantNotice);
 					tab.location.replace(href);
 					return true;
 				} catch {

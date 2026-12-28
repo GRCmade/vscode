@@ -2,6 +2,9 @@
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
+import { isMouseEvent } from '../../base/browser/dom.js';
+import { toAction } from '../../base/common/actions.js';
+import type { IContextMenuService } from '../../platform/contextview/browser/contextView.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
 import { safeIntl } from '../../base/common/date.js';
 import { Disposable } from '../../base/common/lifecycle.js';
@@ -35,11 +38,13 @@ export class LaunchpadNotifications extends Disposable {
 	private filter: NotificationQuery['filter'] = 'all';
 	private page?: NotificationPage;
 	private current?: StudioNotice;
+	private expanded?: string;
 	private generation = 0;
 	private selection = 0;
 	private saving = false;
 
-	constructor(private readonly t: LaunchpadLabel, private readonly inbox: StudioNotificationInbox, private readonly open: (row: StudioNotice) => void) {
+	constructor(private readonly t: LaunchpadLabel, private readonly inbox: StudioNotificationInbox, private readonly open: (row: StudioNotice) => Promise<boolean>,
+		private readonly contextMenu: IContextMenuService) {
 		super();
 		this.names = { store: t('Store', '商店'), library: t('Library', '仓库'), collaboration: t('Collaboration', '协作'), models: t('Models', '模型'), billing: t('Billing', '账单'), security: t('Security', '安全'), system: t('System', '系统') };
 		const header = element('header', 'lp-notice-head');
@@ -114,6 +119,7 @@ export class LaunchpadNotifications extends Disposable {
 	}
 
 	configure(category?: NoticeCategory): void {
+		this.expanded = undefined;
 		this.filter = 'all';
 		this.origin.value = '';
 		this.category.value = category ?? '';
@@ -191,7 +197,10 @@ export class LaunchpadNotifications extends Disposable {
 				this.present(page);
 			}
 			// The list response normally already contains the detail and its updated read state.
-			if (current && current === this.current) { void this.show(current.id, false); }
+			if (current && current === this.current) {
+				if (current.origin === 'chat' && !this.page?.items.some(item => item.id === current.id)) { this.hideDetail(); }
+				else { void this.show(current.id, false, this.page?.items.find(item => item.id === current.id)); }
+			}
 		} catch {
 			if (generation === this.generation && !this._store.isDisposed) { this.fail(() => void this.load(true)); }
 		} finally {
@@ -267,7 +276,13 @@ export class LaunchpadNotifications extends Disposable {
 			const row = element('div', 'lp-notice-row');
 			row.dataset.key = item.id;
 			row.classList.toggle('unread', !item.read);
-			const main = button('', '', () => item.origin === 'chat' ? this.open(item) : void this.show(item.id), 'lp-notice-main');
+			const main = button('', '', () => void this.activate(item), 'lp-notice-main');
+			main.classList.toggle('expanded', item.id === this.expanded);
+			const details = (event: MouseEvent | KeyboardEvent) => this.detailsMenu(main, item, event, () => void this.show(item.id, true, item));
+			main.addEventListener('contextmenu', details);
+			main.addEventListener('keydown', event => {
+				if (event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey) { details(event); }
+			});
 			this.rows.set(item.id, main);
 			if (this.current?.id === item.id) { main.setAttribute('aria-current', 'true'); }
 			if (!item.read) {
@@ -284,7 +299,11 @@ export class LaunchpadNotifications extends Disposable {
 			if (item.level !== 'info') { meta.append(element('span', '', item.level === 'urgent' ? t('Urgent', '紧急') : t('Important', '重要'))); }
 			meta.append(element('time', '', this.time.value.format(date)));
 			main.append(meta, element('span', 'lp-notice-title', item.title));
-			if (item.detail) { main.append(element('span', 'lp-notice-description', item.detail)); }
+			if (item.detail) {
+				const description = element('span', 'lp-notice-description', item.detail);
+				description.title = item.detail;
+				main.append(description);
+			}
 			row.append(main);
 			if (focused === item.id) { restore = main; }
 			if (item.origin !== 'chat' && item.read && item.task !== 'open') {
@@ -303,6 +322,32 @@ export class LaunchpadNotifications extends Disposable {
 		if (next) { this.pages.append(button(t('Next', '下一页'), 'chevron-right', () => { this.previous.push(next); this.reset(false); })); }
 	}
 
+	/** True when navigation leaves the Launchpad. The tray must not bring it back over the destination. */
+	async activate(item: StudioNotice): Promise<boolean> {
+		if (this._store.isDisposed || this.scope !== this.inbox.scope) { return false; }
+		this.hideDetail();
+		if (item.origin !== 'chat' && !item.read) { void this.markRead(item); }
+		return this.open(item);
+	}
+
+	expand(id: string): void {
+		this.expanded = id;
+		for (const [key, button] of this.rows) { button.classList.toggle('expanded', key === id); }
+		this.rows.get(id)?.focus();
+	}
+
+	detailsMenu(button: HTMLElement, item: StudioNotice, event: MouseEvent | KeyboardEvent, show: () => void): void {
+		event.preventDefault();
+		event.stopPropagation();
+		const scope = this.inbox.scope;
+		this.contextMenu.showContextMenu({
+			getMenuClassName: () => 'studio-workbench-menu',
+			getAnchor: () => isMouseEvent(event) ? { x: event.clientX, y: event.clientY } : button,
+			getActions: () => [toAction({ id: 'studio.notification.details', label: this.t('View details', '查看详情'), class: 'codicon codicon-info',
+				run: () => { if (scope && scope === this.inbox.scope && !this._store.isDisposed && button.isConnected && item.id) { show(); } } })],
+		});
+	}
+
 	private async markRead(item: StudioNotice): Promise<void> {
 		const { id } = item;
 		const owner = this.scope;
@@ -312,18 +357,20 @@ export class LaunchpadNotifications extends Disposable {
 			await this.inbox.change('read', [id], undefined, heads);
 			if (this.active && owner === this.scope) { void this.load(); }
 		} catch {
-			if (this._store.isDisposed || !this.active || owner !== this.scope || this.current?.id !== id || this.current.read) { return; }
+			if (this._store.isDisposed || !this.active || owner !== this.scope) { return; }
+			if (!this.current) { this.fail(() => void this.markRead(item)); return; }
+			if (this.current.id !== id || this.current.read) { return; }
 			const retry = button(this.t('Retry', '重试'), 'refresh', () => void this.show(id), 'lp-outline');
 			this.readError.replaceChildren(element('span', '', this.t('Could not mark this notification as read.', '未能将这条通知标为已读。')), retry);
 			this.detail.append(this.readError);
 		}
 	}
 
-	async show(id: string, mark = true): Promise<void> {
+	async show(id: string, mark = true, preview?: StudioNotice): Promise<void> {
 		if (this.scope !== this.inbox.scope) { return; }
 		const seq = ++this.selection;
 		const t = this.t;
-		const cached = this.inbox.cachedNotice(id);
+		const cached = preview?.origin === 'chat' ? preview : this.inbox.cachedNotice(id);
 		if (mark) {
 			if (this.current) { this.rows.get(this.current.id)?.removeAttribute('aria-current'); }
 			this.current = undefined;
@@ -354,7 +401,7 @@ export class LaunchpadNotifications extends Disposable {
 					actions.append(b);
 				}
 			} else if (item.target && item.task !== 'done') {
-				actions.append(button(t('Open', '前往查看'), 'arrow-right', () => this.open(item), 'lp-primary'));
+				actions.append(button(t('Open', '前往查看'), 'arrow-right', () => void this.open(item), 'lp-primary'));
 			}
 			actions.append(close);
 			this.detail.hidden = false;
@@ -364,7 +411,7 @@ export class LaunchpadNotifications extends Disposable {
 				element('h2', '', item.title), element('p', '', item.detail), actions);
 			if (mark) {
 				close.focus({ preventScroll: true });
-				if (!item.read) { await this.markRead(item); }
+				if (!item.read && item.origin !== 'chat') { await this.markRead(item); }
 			}
 		} catch {
 			if (seq === this.selection) {

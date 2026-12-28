@@ -818,6 +818,7 @@
 .lp-notice-title { font-size: 14px; overflow-wrap: anywhere; }
 .lp-notice-row.unread .lp-notice-title { font-weight: 600; color: var(--lp-strong); }
 .lp-notice-description { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--lp-muted); }
+.lp-notice-main.expanded .lp-notice-description { white-space: pre-wrap; overflow-wrap: anywhere; }
 .lp-notice-pages { justify-content: end; }
 .lp-notice-empty { display: grid; gap: 12px; justify-items: center; padding-block: 10vh; color: var(--lp-muted); }
 .lp-notice-empty > .codicon { font-size: 28px; }

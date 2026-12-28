@@ -232,6 +232,15 @@ export class StudioWebLaunchpad extends Disposable {
 			cover: projectCoverReader(files, uri => !!this.localUri(uri) && !uri.query && !uri.fragment),
 			settings: () => run(commands.executeCommand('studio.openSettings', { section: 'account', target: 'user' })),
 			center: notices,
+			openAssistant: async (uri, workspace, entry) => {
+				const folder = this.hostUri(uri);
+				const scope = this.projectScope();
+				if (!folder || !scope.current()) { return false; }
+				const stat = await this.files.stat(folder);
+				if (!scope.current() || !(workspace ? stat.isFile : stat.isDirectory)) { return false; }
+				await this.host.openWindow([workspace ? { workspaceUri: folder } : { folderUri: folder }], { forceNewWindow: true, studioProjectEntry: entry });
+				return true;
+			},
 			profile: {
 				contextMenu,
 				signIn: () => run(commands.executeCommand('studio.launchpadSignIn')),

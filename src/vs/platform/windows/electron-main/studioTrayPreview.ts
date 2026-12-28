@@ -40,7 +40,7 @@ export class StudioTrayPreview {
 	private ready = false;
 	private busy = false;
 
-	constructor(anchor: Rectangle | undefined, private notices: IStudioTrayNotifications, markAll: () => Promise<boolean>, open: (id?: string) => Promise<boolean>, onClose: () => void, onError: (error: unknown) => void) {
+	constructor(anchor: Rectangle | undefined, private notices: IStudioTrayNotifications, markAll: () => Promise<boolean>, open: (id?: string, details?: boolean) => Promise<boolean>, onClose: () => void, onError: (error: unknown) => void) {
 		// The default session only serves trusted app resources over the workbench protocol.
 		// Keep the escaped URL for the exact main-frame sender check below.
 		const url = FileAccess.asBrowserUri('vs/platform/windows/electron-browser/studioTrayPreview.html').toString();
@@ -88,11 +88,11 @@ export class StudioTrayPreview {
 		});
 		const allowed = (event: Electron.IpcMainInvokeEvent) => this.ready && !this.busy && !win.isDestroyed() && win.isVisible() &&
 			!!event.senderFrame && event.senderFrame === win.webContents.mainFrame && event.senderFrame.url === url;
-		const navigate = async (event: Electron.IpcMainInvokeEvent, id?: string) => {
+		const navigate = async (event: Electron.IpcMainInvokeEvent, id?: string, details?: boolean) => {
 			if (!allowed(event)) { return false; }
 			this.busy = true;
 			try {
-				const opened = await open(id);
+				const opened = await open(id, details);
 				if (opened) { this.close(); }
 				return opened;
 			} finally {
@@ -100,9 +100,9 @@ export class StudioTrayPreview {
 				if (!this.notices.count) { this.close(); }
 			}
 		};
-		win.webContents.ipc.handle('vscode:studioTray:open', (event, id: unknown) => {
+		win.webContents.ipc.handle('vscode:studioTray:open', (event, id: unknown, details?: unknown) => {
 			if (typeof id !== 'string' || !this.notices.items.some(item => item.id === id)) { return false; }
-			return navigate(event, id);
+			return navigate(event, id, details === true);
 		});
 		win.webContents.ipc.handle('vscode:studioTray:center', event => navigate(event));
 		win.webContents.ipc.handle('vscode:studioTray:readAll', async event => {

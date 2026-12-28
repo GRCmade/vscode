@@ -12,7 +12,7 @@ import { equals } from '../../base/common/objects.js';
 import { button, element, icon, type LaunchpadLabel } from './studioLaunchpadPicker.js';
 import { noticeMark } from './studioNotificationArtwork.js';
 import { loadingStatus, setActionLoading } from './studioLoading.js';
-import type { NotificationPage, NotificationQuery, NotificationSummary, NoticeCategory, StudioNotice, StudioNotificationInbox } from './studioNotificationInbox.js';
+import { noticeDestinations, type NoticeDestination, type NotificationPage, type NotificationQuery, type NotificationSummary, type NoticeCategory, type StudioNotice, type StudioNotificationInbox } from './studioNotificationInbox.js';
 
 export class LaunchpadNotifications extends Disposable {
 	readonly element = element('section', 'lp-notifications');
@@ -43,7 +43,7 @@ export class LaunchpadNotifications extends Disposable {
 	private selection = 0;
 	private saving = false;
 
-	constructor(private readonly t: LaunchpadLabel, private readonly inbox: StudioNotificationInbox, private readonly open: (row: StudioNotice) => Promise<boolean>,
+	constructor(private readonly t: LaunchpadLabel, private readonly inbox: StudioNotificationInbox, private readonly open: (row: StudioNotice, destination: NoticeDestination) => Promise<boolean>,
 		private readonly contextMenu: IContextMenuService) {
 		super();
 		this.names = { store: t('Store', '商店'), library: t('Library', '仓库'), collaboration: t('Collaboration', '协作'), models: t('Models', '模型'), billing: t('Billing', '账单'), security: t('Security', '安全'), system: t('System', '系统') };
@@ -327,7 +327,7 @@ export class LaunchpadNotifications extends Disposable {
 		if (this._store.isDisposed || this.scope !== this.inbox.scope) { return false; }
 		this.hideDetail();
 		if (item.origin !== 'chat' && !item.read) { void this.markRead(item); }
-		return this.open(item);
+		return this.open(item, noticeDestinations(item)[0]);
 	}
 
 	expand(id: string): void {
@@ -401,7 +401,15 @@ export class LaunchpadNotifications extends Disposable {
 					actions.append(b);
 				}
 			} else if (item.target && item.task !== 'done') {
-				actions.append(button(t('Open', '前往查看'), 'arrow-right', () => void this.open(item), 'lp-primary'));
+				for (const [index, destination] of noticeDestinations(item).entries()) {
+					const web = destination === 'web';
+					const label = web ? t('Open in Web', '在 Web 中打开') : destination === 'native' ? t('Open', '前往查看') : t('Open in Studio', '在 Studio 中打开');
+					actions.append(button(label, web ? 'link-external' : 'arrow-right', () => {
+						if (!this._store.isDisposed && this.scope === this.inbox.scope && this.current?.id === id && actions.isConnected) {
+							void this.open(item, destination);
+						}
+					}, index === 0 ? 'lp-primary' : 'lp-outline'));
+				}
 			}
 			actions.append(close);
 			this.detail.hidden = false;

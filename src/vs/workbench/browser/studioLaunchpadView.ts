@@ -20,7 +20,7 @@ import { STEAMHARNESS_ICON_DATA_URI } from '../common/studioBranding.js';
 import { glyph, LaunchpadProject, openProjectLabel, picture } from './studioLaunchpadCards.js';
 import { noticeMark } from './studioNotificationArtwork.js';
 import { LaunchpadNotifications } from './studioLaunchpadNotifications.js';
-import type { NoticeCategory, StudioNotice, StudioNotificationInbox } from './studioNotificationInbox.js';
+import type { NoticeCategory, NoticeDestination, StudioNotice, StudioNotificationInbox } from './studioNotificationInbox.js';
 import { LaunchpadHome } from './studioLaunchpadHome.js';
 import { LaunchpadLibrary, LibraryActions, LibraryProjectCategory } from './studioLaunchpadLibrary.js';
 import { LaunchpadEntryWorkbench } from './studioLaunchpadBotChats.js';
@@ -195,7 +195,7 @@ export class StudioLaunchpadView extends Disposable {
 				section: t('Recently opened projects', '最近打开的项目'), avatarUrl: projectAvatarSource(p.avatarUrl, p.projectType),
 				description: p.path, run: () => this.select('library', p.uri) }))];
 		}, query => this.workbench?.searchMessages(query) ?? Promise.resolve([])));
-		if (actions.center) { this.center = this._register(new LaunchpadNotifications(t, actions.center, notice => this.openNotification(notice), actions.contextMenu)); }
+		if (actions.center) { this.center = this._register(new LaunchpadNotifications(t, actions.center, (notice, destination) => this.openNotification(notice, destination), actions.contextMenu)); }
 		this.bell = tool(t('Studio notifications', 'Studio 通知'), 'bell', () => this.showNotifications());
 		this.bell.id = 'lp-tab-notifications';
 		this.bell.setAttribute('aria-controls', 'lp-page-notifications');
@@ -545,7 +545,7 @@ export class StudioLaunchpadView extends Disposable {
 		this.showNotifications();
 	}
 
-	private async openNotification(row: StudioNotice): Promise<boolean> {
+	private async openNotification(row: StudioNotice, destination: NoticeDestination): Promise<boolean> {
 		const target = row.target;
 		if (!target) {
 			if (this.active !== 'notifications') { this.showNotifications(); }
@@ -557,10 +557,13 @@ export class StudioLaunchpadView extends Disposable {
 		if (target.type === 'friend') { this.showSocial('people'); return false; }
 		if (target.type === 'join' && target.ref) { void this.openChat({ conversation: 'group_' + target.ref, title: row.detail }); return false; }
 		if (row.origin === 'online') {
+			const web = destination === 'web' || destination === 'native';
+			const scope = this.actions.center?.scope;
 			try {
-				if (await this.actions.center?.request({ kind: 'settings', id: row.id })) { return true; }
+				const request = web ? { kind: 'settings', id: row.id } : { kind: 'studio', destination };
+				if (await this.actions.center?.request(request)) { return web; }
 			} catch { /* The session can expire between a preview and its activation. */ }
-			this.notifications.warn(this.t('Sign in to view this notification.', '请登录后查看通知。'));
+			if (scope === this.actions.center?.scope) { this.notifications.warn(this.t('Could not open this notification.', '无法打开这条通知。')); }
 			return false;
 		}
 		if (target.type === 'download') { this.select('downloads'); this.downloads.reveal(target.id); return false; }

@@ -32,6 +32,40 @@ export interface StudioNotice {
 	turnId?: string;
 	target?: { type: string; id?: string; ref?: string; entry?: string; session?: string };
 }
+export type NoticeDestination = 'native' | 'web' | 'account' | 'overview' | 'orders' | 'plans' | 'models';
+
+/** The first choice is shared by the list, preview, keyboard and tray. Only offer a second surface if it can help. */
+export function noticeDestinations(item: StudioNotice): readonly [NoticeDestination, ...NoticeDestination[]] {
+	const target = item.target;
+	if (!target || item.origin !== 'online') { return ['native']; }
+	switch (target.type) {
+		case 'chat':
+		case 'friend':
+		case 'join':
+		case 'im-group':
+			return ['native'];
+		case 'account':
+			return item.kind === 'security.admin' || item.kind === 'permissions.project' ? ['web'] : ['account', 'web'];
+		case 'plans':
+			return item.kind === 'plan.expired' ? ['web', 'plans'] : ['plans', 'web'];
+		case 'models':
+			return ['models', 'web'];
+		case 'payments':
+			return item.kind === 'order.refunded' ? ['web', 'orders'] : ['web'];
+		case 'orders':
+			// Studio can show the result, but only the console can resume an exact order.
+			switch (item.kind) {
+				case 'order.completed': return [target.ref === 'plans' ? 'plans' : 'overview', 'web'];
+				case 'order.cancelled':
+				case 'order.expired':
+				case 'announcement': return ['orders', 'web'];
+				case 'order.pending':
+				case 'order.failed': return ['web', 'orders'];
+			}
+	}
+	return ['web'];
+}
+
 export interface NotificationHeads { online: number; local: number; chat: number }
 export interface NotificationSummary {
 	unread: number; chatUnread: number; counts: Partial<Record<NoticeCategory, number>>;

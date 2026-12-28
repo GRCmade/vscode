@@ -20,6 +20,7 @@ export interface StudioNotice {
 	level: 'info' | 'important' | 'urgent';
 	title: string;
 	detail: string;
+	avatarUrl?: string;
 	time: number;
 	version: number;
 	read: boolean;

@@ -30,6 +30,7 @@
 		update: 'M21 4v6h-6M3 20v-6h6M4 9a8.5 8.5 0 0 1 14-3l3 4M20 15a8.5 8.5 0 0 1-14 3l-3-4',
 		success: 'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM7.5 12l3 3 6-6',
 		failure: 'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM9 9l6 6m0-6-6 6',
+		stopped: 'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM9 9h6v6H9z',
 		attention: 'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM12 7v6m0 3.5v.1',
 	};
 	const glyph = (name: keyof typeof paths) => {
@@ -144,6 +145,15 @@
 				actions.set(item.id, button);
 				const symbol = create('span', 'glyph');
 				symbol.dataset.icon = item.icon;
+				symbol.setAttribute('aria-hidden', 'true');
+				if (item.avatar?.startsWith('data:image/png;base64,')) {
+					const img = create('img');
+					img.alt = '';
+					img.draggable = false;
+					img.onerror = () => img.remove();
+					img.src = item.avatar;
+					symbol.append(img);
+				}
 				symbol.append(glyph(item.icon));
 				const copy = create('span', 'copy');
 				const first = create('span', 'line');

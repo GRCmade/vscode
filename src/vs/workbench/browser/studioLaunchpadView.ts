@@ -17,6 +17,7 @@ import { StorageScope, StorageTarget } from '../../platform/storage/common/stora
 import type { IQuickInputService } from '../../platform/quickinput/common/quickInput.js';
 import { STEAMHARNESS_ICON_DATA_URI } from '../common/studioBranding.js';
 import { glyph, LaunchpadProject, openProjectLabel, picture } from './studioLaunchpadCards.js';
+import { noticeMark } from './studioNotificationArtwork.js';
 import { LaunchpadNotifications } from './studioLaunchpadNotifications.js';
 import type { NoticeCategory, StudioNotice, StudioNotificationInbox } from './studioNotificationInbox.js';
 import { LaunchpadHome } from './studioLaunchpadHome.js';
@@ -112,6 +113,7 @@ export class StudioLaunchpadView extends Disposable {
 	private avatarFace?: { key?: string; initial: string; src?: string };
 	private readonly latestNotice: HTMLButtonElement;
 	private readonly noticeContent = element('span');
+	private latestItem?: StudioNotice;
 	private readonly bell: HTMLButtonElement;
 	private readonly center?: LaunchpadNotifications;
 	private readonly total = element('span', 'lp-bell-count');
@@ -392,12 +394,11 @@ export class StudioLaunchpadView extends Disposable {
 			this.panels.append(page);
 		}
 		const foot = element('footer', 'lp-sidebar-footer');
-		this.latestNotice = button('', 'bell', () => {
+		this.latestNotice = button('', '', () => {
 			const latest = this.actions.center?.summary?.latest;
 			if (latest) { this.showNotificationPreview(latest); }
 		}, 'lp-latest-notice');
 		this.latestNotice.hidden = true;
-		this.latestNotice.append(this.noticeContent);
 		const commandsBar = element('div', 'lp-window-actions');
 		commandsBar.append(this.indexHost);
 		if (release) { commandsBar.append(this._register(new StudioLaunchpadUpdate(t, release)).element); }
@@ -822,8 +823,11 @@ export class StudioLaunchpadView extends Disposable {
 			badge.ariaLabel = badge.title + ' ' + unread;
 		}
 		this.center?.update(this.active === 'notifications');
-		const preview = notice ? `${notice.title}${notice.detail ? `: ${notice.detail}` : ''}` : '';
-		if (this.noticeContent.textContent !== preview) { this.noticeContent.textContent = this.latestNotice.title = preview; }
+		if (notice !== this.latestItem) {
+			this.latestItem = notice;
+			this.noticeContent.textContent = this.latestNotice.title = notice ? [notice.title, notice.detail].filter(Boolean).join(': ') : '';
+			this.latestNotice.replaceChildren(...(notice ? [noticeMark(notice), this.noticeContent] : []));
+		}
 		this.bell.classList.toggle('lp-has-unread', toolbar.unread && !count);
 		this.updateLibraryVisibility();
 		this.updateLibrary();

@@ -7,6 +7,7 @@ import { safeIntl } from '../../base/common/date.js';
 import { Disposable } from '../../base/common/lifecycle.js';
 import { equals } from '../../base/common/objects.js';
 import { button, element, icon, type LaunchpadLabel } from './studioLaunchpadPicker.js';
+import { noticeMark } from './studioNotificationArtwork.js';
 import { loadingStatus, setActionLoading } from './studioLoading.js';
 import type { NotificationPage, NotificationQuery, NotificationSummary, NoticeCategory, StudioNotice, StudioNotificationInbox } from './studioNotificationInbox.js';
 
@@ -276,7 +277,7 @@ export class LaunchpadNotifications extends Disposable {
 				main.append(dot);
 			}
 			const meta = element('span', 'lp-notice-sub');
-			if (item.origin === 'chat') { meta.append(icon('comment-discussion')); }
+			main.append(noticeMark(item));
 			meta.append(element('span', '', this.names[item.category] + ' · ' + (item.origin === 'local' ? t('Local', '本地') : t('Online', '线上'))));
 			if (item.count) { meta.append(element('strong', '', t(`${item.count} unread`, `${item.count} 条未读`))); }
 			if (item.task) { meta.append(element('span', '', item.task === 'open' ? t('Pending', '待处理') : t('Resolved', '已处理'))); }
@@ -357,7 +358,9 @@ export class LaunchpadNotifications extends Disposable {
 			}
 			actions.append(close);
 			this.detail.hidden = false;
-			this.detail.replaceChildren(element('small', '', this.names[item.category] + ' · ' + new Date(item.time).toLocaleString()),
+			const heading = element('div', 'lp-notice-heading');
+			heading.append(noticeMark(item), element('small', '', this.names[item.category] + ' · ' + new Date(item.time).toLocaleString()));
+			this.detail.replaceChildren(heading,
 				element('h2', '', item.title), element('p', '', item.detail), actions);
 			if (mark) {
 				close.focus({ preventScroll: true });

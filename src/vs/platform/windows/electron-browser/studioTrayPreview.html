@@ -3,7 +3,7 @@
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width,initial-scale=1">
-	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
 	<style>
 		:root {
 			color-scheme: light dark;
@@ -80,8 +80,16 @@
 		[data-icon=chat], [data-icon=collaboration] { color: light-dark(#6450c6, #b9a6ff); }
 		[data-icon=success] { color: light-dark(#087951, #65d8a5); }
 		[data-icon=failure], [data-icon=security] { color: light-dark(#c1343b, #ff8e93); }
-		[data-icon=attention] { color: light-dark(#ae5b00, #ffbe66); }
+		[data-icon=attention], [data-icon=stopped] { color: light-dark(#ae5b00, #ffbe66); }
 		[data-icon=billing], [data-icon=models] { color: light-dark(#007577, #5dd5d5); }
+		.glyph:has(img) { position: relative; background: transparent; }
+		.glyph img { width: 36px; height: 36px; border-radius: 10px; object-fit: cover; }
+		.glyph img + svg {
+			position: absolute; right: -4px; bottom: -4px; width: 19px; height: 19px; padding: 2px;
+			background: var(--surface); border-radius: 50%; stroke-width: 2.5;
+		}
+		.glyph[data-icon=chat] img { border-radius: 50%; }
+		.glyph[data-icon=chat] img + svg, button[aria-busy=true] .glyph img { display: none; }
 		.copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
 		.line { display: flex; align-items: center; gap: 8px; }
 		strong, .detail { flex: 1; min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; unicode-bidi: plaintext; }

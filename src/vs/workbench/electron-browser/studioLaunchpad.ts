@@ -12,7 +12,7 @@ import { mountStudioBotManagement } from '../browser/studioBotManagementView.js'
 import { mountStudioCredentials } from '../browser/studioBotDialog.js';
 import { Emitter, Event } from '../../base/common/event.js';
 import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
-import { ResourceSet } from '../../base/common/map.js';
+import { LRUCache, ResourceSet } from '../../base/common/map.js';
 import { Schemas } from '../../base/common/network.js';
 import { basenameOrAuthority, extUriBiasedIgnorePathCase } from '../../base/common/resources.js';
 import { MicrotaskDelay } from '../../base/common/symbols.js';
@@ -42,13 +42,14 @@ import { IUserDataProfilesService } from '../../platform/userDataProfile/common/
 import { isSingleFolderWorkspaceIdentifier, isWorkspaceIdentifier } from '../../platform/workspace/common/workspace.js';
 import { IWorkspaceTrustManagementService } from '../../platform/workspace/common/workspaceTrust.js';
 import { parseStudioReleaseProject } from '../../platform/window/common/studioReleaseProject.js';
-import { studioTrayPreviewLimit, type StudioTrayIcon } from '../../platform/windows/common/studioTrayNotifications.js';
+import { isStudioTrayAvatar, studioTrayPreviewLimit } from '../../platform/windows/common/studioTrayNotifications.js';
 import { IWorkspacesService, isRecentFolder } from '../../platform/workspaces/common/workspaces.js';
 import { IStudioStartService, isStudioProjectScopeReady } from '../browser/parts/editor/studioStart.js';
 import { INativeWorkbenchEnvironmentService } from '../services/environment/electron-browser/environmentService.js';
 import { projectUsageBridge } from '../browser/studioProjectUsage.js';
 import { projectHistoryFields, projectRuntimeDependencyReader } from '../browser/studioProjectDetails.js';
-import type { StudioNotice, StudioNotificationInbox } from '../browser/studioNotificationInbox.js';
+import { noticeAvatar, noticeIcon } from '../browser/studioNotificationArtwork.js';
+import type { StudioNotificationInbox } from '../browser/studioNotificationInbox.js';
 import { ITitleService } from '../services/title/browser/titleService.js';
 import { IWorkbenchLayoutService, Parts } from '../services/layout/browser/layoutService.js';
 import { IAuxiliaryWindowService } from '../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
@@ -115,6 +116,7 @@ export class StudioLaunchpad extends Disposable {
 	private inboxRevision = 0;
 	private trayScope = generateUuid();
 	private trayPublished?: string;
+	private readonly trayAvatars = new LRUCache<string, Promise<string | undefined>>(32);
 	private readonly refreshProjects = this._register(new RunOnceScheduler(() => void this.readProjects().catch(() => undefined), 100));
 	private readonly language = getNLSLanguage() ?? 'en';
 	private readonly refreshInbox = this._register(new RunOnceScheduler(() => void this.readInbox(), 160));
@@ -451,6 +453,7 @@ export class StudioLaunchpad extends Disposable {
 			const scopeChanged = account?.scopeKey !== this.account?.scopeKey || !!account?.signedIn !== !!this.account?.signedIn;
 			if (scopeChanged) {
 				this.trayScope = generateUuid();
+				this.trayAvatars.clear();
 				++this.inboxRevision; this.inbox = undefined; this.refreshInbox.schedule();
 				this.libraryCategory = undefined;
 			}
@@ -942,27 +945,36 @@ export class StudioLaunchpad extends Disposable {
 			}
 		}
 	}
-	private trayIcon({ category, origin, level, kind, task }: StudioNotice): StudioTrayIcon {
-		if (origin === 'chat') { return 'chat'; }
-		if (level === 'urgent') { return 'attention'; }
-		if (origin !== 'local') { return category; }
-		if (task === 'open') { return 'attention'; }
-		switch (kind) {
-			case 'failed': case 'transferFailed': case 'interrupted': case 'timed_out': case 'missed': return 'failure';
-			case 'download': case 'install': return 'download';
-			case 'update': return 'update';
-			case 'success': case 'schedule': case 'installed': return 'success';
-			default: return category;
-		}
+	private trayAvatar(src: string | undefined): Promise<string | undefined> | undefined {
+		if (!src) { return; }
+		const cached = this.trayAvatars.get(src);
+		if (cached) { return cached; }
+		// Draw once in the workbench. The sandbox receives neither SVG markup nor a project-supplied URL.
+		const img = mainWindow.document.createElement('img');
+		img.src = src;
+		const pending = raceTimeout(img.decode().then(() => {
+			const canvas = mainWindow.document.createElement('canvas');
+			canvas.width = canvas.height = 72;
+			const size = Math.min(img.naturalWidth, img.naturalHeight);
+			const context = canvas.getContext('2d');
+			if (!context || !size) { return undefined; }
+			context.drawImage(img, (img.naturalWidth - size) / 2, (img.naturalHeight - size) / 2, size, size, 0, 0, 72, 72);
+			const value = canvas.toDataURL('image/png');
+			return isStudioTrayAvatar(value) ? value : undefined;
+		}).catch(() => undefined), 350);
+		this.trayAvatars.set(src, pending);
+		return pending;
 	}
 
 	private async publishTrayNotifications(): Promise<void> {
 		const scope = this.trayScope;
 		const summary = this.notices.summary;
-		const items = (summary?.previews ?? []).slice(0, studioTrayPreviewLimit).map(item => ({
-			id: item.id, title: item.title, detail: item.detail, time: item.time,
-			icon: this.trayIcon(item), chatCount: item.origin === 'chat' ? item.count : undefined,
-		}));
+		if (!summary) { this.trayAvatars.clear(); }
+		const items = await Promise.all((summary?.previews ?? []).slice(0, studioTrayPreviewLimit).map(async item => ({
+			id: item.id, title: item.title, detail: item.detail, time: item.time, avatar: await this.trayAvatar(noticeAvatar(item)),
+			icon: noticeIcon(item), chatCount: item.origin === 'chat' ? item.count : undefined,
+		})));
+		if (this._store.isDisposed || scope !== this.trayScope || summary !== this.notices.summary) { return; }
 		const count = summary?.unread ?? 0;
 		const canMarkRead = count > (summary?.chatUnread ?? 0);
 		const snapshot = JSON.stringify([scope, count, canMarkRead, items]);

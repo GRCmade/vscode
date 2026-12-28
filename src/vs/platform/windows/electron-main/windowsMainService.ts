@@ -64,7 +64,7 @@ import { ResourceSet } from '../../../base/common/map.js';
 import { VSBuffer } from '../../../base/common/buffer.js';
 import { resolveAgentsWindowFolder, sendAgentsWindowOpenIntent } from './agentsWindow.js';
 import { createStudioTray, IStudioTray } from './studioTray.js';
-import { emptyStudioTrayNotifications, IStudioTrayNotifications, StudioTrayNotificationAction, studioTrayIcons, studioTrayPreviewLimit } from '../common/studioTrayNotifications.js';
+import { emptyStudioTrayNotifications, IStudioTrayNotifications, isStudioTrayAvatar, StudioTrayNotificationAction, studioTrayIcons, studioTrayPreviewLimit } from '../common/studioTrayNotifications.js';
 import { readStudioReleaseProject } from '../node/studioReleaseProject.js';
 import { studioEntryForWorkspace, type IStudioProjectEntry } from '../../window/common/studioProjectWindow.js';
 
@@ -311,6 +311,7 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 		const items = notices.items.slice(0, studioTrayPreviewLimit).flatMap(item => typeof item?.title === 'string' && typeof item.id === 'string' && item.id.length > 0 && item.id.length <= 256 ? [{
 			id: item.id, title: item.title.slice(0, 500), detail: typeof item.detail === 'string' ? item.detail.slice(0, 500) : undefined,
 			icon: studioTrayIcons.includes(item.icon) ? item.icon : 'system',
+			avatar: isStudioTrayAvatar(item.avatar) ? item.avatar : undefined,
 			time: Number.isSafeInteger(item.time) && item.time > 0 && item.time <= 8.64e15 ? item.time : undefined,
 			chatCount: item.icon === 'chat' && Number.isSafeInteger(item.chatCount) && item.chatCount > 0 && item.chatCount <= 1e9 ? item.chatCount : undefined,
 		}] : []);

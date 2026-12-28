@@ -296,12 +296,20 @@ export class StudioLaunchpadView extends Disposable {
 			next.focus();
 			next.click();
 		});
-		this.home = new LaunchpadHome(t, () => {
+		const startChat = () => {
 			const target = this.assistant();
 			if (!target || !this.workbench) { return; }
 			this.select('workbench');
 			this.workbench.joinAndReveal(target.project, target.entry);
-		}, actions.open, () => this.select('store'), () => this.workbench ? this.workbench.showHome() : this.select('library'));
+		};
+		this.home = new LaunchpadHome(t, startChat, actions.open, () => this.select('store'),
+			() => this.workbench ? this.workbench.showHome() : this.select('library'), (scope, revision) => {
+				void commands.executeCommand<boolean>('studio.internalClaimWelcomePack', scope, revision).then(claimed => {
+					if (claimed && this.active === 'home' && this.state?.account?.signedIn && this.state.account.scopeKey === scope && !this.element.hidden) {
+						startChat();
+					}
+				}, () => this.notifications.warn(t('Could not claim the welcome pack. Try again.', '新人套餐领取失败，请重试。')));
+			});
 		this.library = this._register(new LaunchpadLibrary(t, {
 			...actions,
 			storeUpdateCountChanged: showUpdates,
@@ -556,6 +564,10 @@ export class StudioLaunchpadView extends Disposable {
 		if (target.type === 'im-group' && target.id) { void this.openChat({ conversation: 'group_' + target.id, title: row.detail }); return false; }
 		if (target.type === 'friend') { this.showSocial('people'); return false; }
 		if (target.type === 'join' && target.ref) { void this.openChat({ conversation: 'group_' + target.ref, title: row.detail }); return false; }
+		if (row.origin === 'online' && row.kind === 'ai.welcome-pack' && target.type === 'account') {
+			void this.commands.executeCommand('studio.openSettings', { section: 'account', target: 'user' });
+			return false;
+		}
 		if (row.origin === 'online') {
 			const web = destination === 'web' || destination === 'native';
 			const scope = this.actions.center?.scope;
@@ -851,7 +863,7 @@ export class StudioLaunchpadView extends Disposable {
 		this.downloads.setScope(state.account?.signedIn ? state.account.scopeKey : undefined);
 		if (this.active === 'home') {
 			const ready = !state.libraryLoading && !state.libraryPreview;
-			this.home.update(!!this.assistant(), !ready || !!state.workbenchPending, ready);
+			this.home.update(!!this.assistant(), !ready || !!state.workbenchPending, ready, state.account?.welcomePack);
 		}
 		if (state.libraryLoading || state.libraryPreview) { this.setProjectDropActive(false); }
 		// The preview avatar's name is only an initial, not the account's display name.

@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import './media/studioLaunchpadHome.css';
+import { isHTMLElement } from '../../base/browser/dom.js';
 import { IntervalTimer } from '../../base/common/async.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
 import type { ICommandService } from '../../platform/commands/common/commands.js';
@@ -11,6 +12,7 @@ import { STEAMHARNESS_ICON_DATA_URI } from '../common/studioBranding.js';
 import { studioBotIcon } from '../common/studioProjectIcons.js';
 import { loadingStatus, setActionLoading } from './studioLoading.js';
 import { projectMark, type LaunchpadProject } from './studioLaunchpadCards.js';
+import type { LaunchpadMenuAccount } from './studioLaunchpadProfile.js';
 import { storeUpgradeControl } from './studioProjectDetails.js';
 import { button, element, icon, picture, type StudioLabel } from './studioUiElements.js';
 
@@ -18,14 +20,32 @@ export class LaunchpadHome {
 	readonly element = element('div', 'lp-home lp-scroll');
 	private readonly ask: HTMLButtonElement;
 	private readonly folder: HTMLButtonElement;
+	private readonly gift = element('section', 'lp-home-gift');
+	private readonly giftTitle = element('h2');
+	private readonly giftDescription = element('p');
+	private readonly claim: HTMLButtonElement;
+	private offer: LaunchpadMenuAccount['welcomePack'];
 
-	constructor(private readonly t: StudioLabel, ask: () => void, openFolder: () => void, store: () => void, workbench: () => void) {
+	constructor(private readonly t: StudioLabel, ask: () => void, openFolder: () => void, store: () => void, workbench: () => void,
+		claim: (scope: string, revision: number) => void) {
 		const content = element('div', 'lp-home-content');
 		const title = element('h1', '', t('Welcome to ', '欢迎使用 '));
 		title.append(element('span', '', 'SteamHarness Studio'));
 		const header = element('header');
 		header.append(picture(STEAMHARNESS_ICON_DATA_URI), title);
 		content.append(header);
+		const giftIcon = element('div', 'lp-home-icon');
+		giftIcon.append(icon('gift'));
+		const giftCopy = element('div', 'lp-home-copy');
+		this.giftDescription.id = 'lp-home-gift-description';
+		giftCopy.append(this.giftTitle, this.giftDescription);
+		this.claim = button('', '', () => {
+			if (this.offer && !this.offer.busy) { claim(this.offer.scope, this.offer.revision); }
+		}, 'lp-primary');
+		this.claim.setAttribute('aria-describedby', this.giftDescription.id);
+		this.gift.append(giftIcon, giftCopy, this.claim);
+		this.gift.hidden = true;
+		content.append(this.gift);
 
 		const row = (id: string, glyph: string, heading: string, text: string, label: string, run: () => void) => {
 			const item = element('section', 'lp-home-' + id);
@@ -60,7 +80,16 @@ export class LaunchpadHome {
 		this.update(false, true, false);
 	}
 
-	update(available: boolean, preparing: boolean, canImport: boolean): void {
+	update(available: boolean, preparing: boolean, canImport: boolean, offer?: LaunchpadMenuAccount['welcomePack']): void {
+		this.offer = offer;
+		this.gift.hidden = !offer;
+		if (offer) {
+			this.giftTitle.textContent = offer.title;
+			this.giftDescription.textContent = offer.description;
+			this.claim.textContent = offer.action;
+			this.claim.disabled = offer.busy;
+			setActionLoading(this.claim, offer.busy);
+		}
 		const label = available ? this.t('Start chatting', '开始对话')
 			: preparing ? this.t('Getting ready…', '准备中…') : this.t('Unavailable', '暂不可用');
 		if (this.ask.textContent !== label) { this.ask.textContent = label; }
@@ -96,6 +125,7 @@ export class WorkbenchHome extends Disposable {
 	private readonly importButton: HTMLButtonElement;
 	private rendered?: { items: WorkbenchHomeItem[]; newTask: boolean; ready: boolean; restoring: boolean };
 	private readonly updateRows = new Map<string, HTMLElement[]>();
+	private readonly projectButtons = new Map<string, HTMLButtonElement>();
 	private readonly updateScope = this._register(new MutableDisposable<DisposableStore>());
 	private updatesEnabled = false;
 
@@ -168,7 +198,7 @@ export class WorkbenchHome extends Disposable {
 	}
 
 	focusProject(key: string, preventScroll = false): void {
-		this.list.querySelector<HTMLElement>(`[data-project="${CSS.escape(key)}"]`)?.focus({ preventScroll });
+		this.projectButtons.get(key)?.focus({ preventScroll });
 	}
 
 	update(items: WorkbenchHomeItem[], newTask: boolean, ready: boolean, restoring: boolean): void {
@@ -186,13 +216,15 @@ export class WorkbenchHome extends Disposable {
 		this.add.disabled = this.importButton.disabled = !ready;
 		this.heading.textContent = newTask ? t('Choose a project', '选择项目') : t('Workbench projects', '工作台项目');
 		const focused = this.list.ownerDocument.activeElement;
-		const key = focused instanceof HTMLElement && this.list.contains(focused) ? focused.dataset.project : undefined;
+		const key = isHTMLElement(focused) && this.list.contains(focused) ? focused.dataset.project : undefined;
 		const rows = document.createDocumentFragment();
 		this.updateRows.clear();
+		this.projectButtons.clear();
 		for (const item of items) {
 			const { project, detail } = item;
 			const row = button('', '', item.open, 'lp-workbench-project');
 			row.dataset.project = item.key;
+			this.projectButtons.set(item.key, row);
 			item.bindMenu(row);
 			const caption = element('span', 'lp-chat-option-caption');
 			const name = element('span', 'lp-workbench-project-name');

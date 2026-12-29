@@ -49,8 +49,8 @@ import { showStudioLaunchpadSplash } from '../../../workbench/electron-browser/s
 			}
 		}
 
-		// A release window must not paint an IDE-shaped splash before its application UI.
-		if (data && (configuration.extensionDevelopmentPath || configuration.studioReleaseProject || configuration.studioReleasePending)) {
+		// A Steam-only window must not paint an IDE-shaped splash before its application UI.
+		if (data && (configuration.extensionDevelopmentPath || configuration.studioReleaseProject || configuration.studioReleasePending || configuration.studioRemoteProject)) {
 			data = { ...data, layoutInfo: undefined };
 		}
 

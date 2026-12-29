@@ -211,7 +211,10 @@ export class StudioModeContribution extends Disposable {
 			group: '2_configuration',
 		}));
 		let wasFolder = false;
+		let remoteUnavailable = false;
 		const updateMode = (state: typeof studioModeState.state) => {
+			const retryRemote = remoteUnavailable && state.available;
+			remoteUnavailable = studioModeState.remoteWindow && !state.available;
 			toolsTitle.value = state.labels.tools ?? toolsTitle.original;
 			const folder = state.kind === 'folder';
 			const changed = this.initialized && folder !== wasFolder;
@@ -225,7 +228,7 @@ export class StudioModeContribution extends Disposable {
 				return;
 			}
 			if (changed && !state.releaseOnly) { this.requested = false; }
-			if (changed || pendingReleaseEntry || !this.initialized || !state.available || state.releaseOnly && !this.requested) {
+			if (retryRemote || changed || pendingReleaseEntry || !this.initialized || !state.available || state.releaseOnly && !this.requested) {
 				this.initialized = true;
 				const entry = pendingReleaseEntry;
 				pendingReleaseEntry = undefined;
@@ -313,7 +316,11 @@ export class StudioModeContribution extends Disposable {
 				await this.rememberMode(false);
 				if (revision === this.revision) { throw error; }
 			} finally {
-				if (revision === this.revision || !this.steam) { this.loading.hide(); }
+				if (revision === this.revision || !this.steam) {
+					const issue = studioModeState.remoteWindow && studioModeState.state.releaseIssue;
+					if (issue) { this.loading.show(issue); }
+					else { this.loading.hide(); }
+				}
 				studioModeState.setMode(this.steam, false);
 			}
 		});

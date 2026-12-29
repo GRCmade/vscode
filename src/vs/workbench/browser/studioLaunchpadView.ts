@@ -214,9 +214,13 @@ export class StudioLaunchpadView extends Disposable {
 		const sidebarScroll = element('div', 'lp-sidebar-scroll lp-scroll');
 		sidebarScroll.append(this.tabs);
 		const importProjects = (fromLibrary?: () => void) => this.picker.importProject(!!this.state?.platform, actions.pickFolders, actions.addFolders,
-			(value, remote) => remote ? void this.importRemoteProject(value) : actions.importLink(value), fromLibrary);
+			(value, remote) => remote ? void this.importRemoteProject(value, !!fromLibrary) : actions.importLink(value), fromLibrary);
 		if (actions.botChats) {
-			this.workbench = this._register(new LaunchpadEntryWorkbench(t, sidebarScroll, commands, this.picker, this.search, actions.contextMenu, actions.botChats, notifications, () => {
+			this.workbench = this._register(new LaunchpadEntryWorkbench(t, sidebarScroll, commands, this.picker, this.search, actions.contextMenu, {
+				...actions.botChats,
+				workspace: (project, entryId, conversationId) => project.remote ? this.runRemoteAction('studio.internalOpenRemoteLibraryProject', project)
+					: actions.botChats!.workspace(project, entryId, conversationId),
+			}, notifications, () => {
 				if (this.active !== 'workbench') { this.select('workbench'); }
 				else {
 					this.rememberPage();
@@ -229,7 +233,7 @@ export class StudioLaunchpadView extends Disposable {
 			}));
 			this._register(CommandsRegistry.registerCommand('studio.internalAddToWorkbench', (_accessor, owner: string | null, uri: string, reveal?: boolean) => {
 				if (!this.state || this.state.libraryLoading || this.state.libraryPreview || (this.state.account?.workspaceOwner ?? null) !== owner ||
-					typeof uri !== 'string' || !uri.startsWith('file:')) { return false; }
+					typeof uri !== 'string' || !uri.startsWith('file:') && !this.remoteProjects.some(project => project.uri === uri)) { return false; }
 				this.addProjects([uri], !!reveal && !this.element.hidden);
 				return true;
 			}));
@@ -337,7 +341,7 @@ export class StudioLaunchpadView extends Disposable {
 			inWorkbench: project => workbenchEntries(project).some(entry => this.workbench?.isJoined(project, entry)),
 			workbenchActions: (project, target) => {
 				const workbench = this.workbench;
-				if (!workbench || !actions.botChats?.localUri(project)) { return []; }
+				if (!workbench || !(project.remote || actions.botChats?.localUri(project))) { return []; }
 				const entries = workbenchEntries(project).filter(entry => !target || entry.type === target.type && entry.entryId === target.entryId);
 				if (!entries.length) { return []; }
 				const owner = this.state?.account?.workspaceOwner;
@@ -759,7 +763,8 @@ export class StudioLaunchpadView extends Disposable {
 		const visible = !this.element.hidden && !this.element.ownerDocument.hidden;
 		this.library.setVisible(visible && this.active === 'library', visible);
 		if (this.state) {
-			this.workbench?.update(this.state, visible, this.active === 'workbench');
+			this.workbench?.update({ ...this.state, recent: [...this.state.recent, ...this.remoteProjects],
+				workbenchPending: this.state.workbenchPending || this.remotePending }, visible, this.active === 'workbench');
 		}
 	}
 	private updateStoreVisibility(): void {
@@ -819,19 +824,23 @@ export class StudioLaunchpadView extends Disposable {
 		const result = await this.commands.executeCommand<{ owner: string; projects: LaunchpadProject[] }>('studio.internalListRemoteLibraryProjects').catch(() => undefined);
 		if (this._store.isDisposed || revision !== this.remoteRevision || owner !== this.remoteOwner()) { return; }
 		this.remotePending = false;
-		if (result?.owner !== owner) { this.updateLibrary(); return; }
+		if (result?.owner !== owner) { this.updateLibrary(); this.updateLibraryVisibility(); return; }
 		this.remoteProjects = result.projects;
 		this.actions.rememberRemoteProjects?.(owner, result.projects);
+		this.updateLibraryVisibility();
 		this.updateLibrary();
 		this.search.update();
 	}
 
-	private async importRemoteProject(value: string): Promise<void> {
+	private async importRemoteProject(value: string, toWorkbench: boolean): Promise<void> {
 		try {
-			const owner = await this.commands.executeCommand<string>('studio.internalImportRemoteLibraryProject', value);
+			const result = await this.commands.executeCommand<{ owner: string; uri: string }>('studio.internalImportRemoteLibraryProject', value);
+			const owner = result?.owner;
 			if (!owner || owner !== this.remoteOwner() || this._store.isDisposed) { return; }
 			await this.refreshRemoteProjects();
-			if (owner === this.remoteOwner() && !this._store.isDisposed) { this.showImportedProjects(); }
+			if (owner !== this.remoteOwner() || this._store.isDisposed) { return; }
+			if (toWorkbench && this.remoteProjects.some(project => project.uri === result.uri)) { this.addProjects([result.uri], true); }
+			else { this.showImportedProjects(); }
 		} catch (error) { this.notifications.error(error instanceof Error ? error : String(error)); }
 	}
 

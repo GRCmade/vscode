@@ -207,6 +207,10 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private readonly toolsDock = element('div', 'lp-chat-tools-dock');
 	private readonly toolsToggle: HTMLButtonElement;
 	private readonly toolsToggleIcon = icon('layout-sidebar-right-off');
+	readonly gitPreview: HTMLButtonElement;
+	private readonly gitBranch = element('span', 'lp-git-branch');
+	private readonly gitChanges = element('span', 'lp-git-count');
+	private readonly gitSync = element('span', 'lp-git-sync');
 	readonly workingFolder: HTMLButtonElement;
 	private readonly workingFolderName = element('span', 'lp-chat-working-folder-name');
 	readonly folderBot: HTMLButtonElement;
@@ -296,6 +300,17 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.toolsToggle.hidden = true;
 		this.toolsDock.hidden = true;
 		this.toolsDock.append(this.toolsToggle);
+		this.gitPreview = this.tool(t('Preview Git changes', '预览 Git 变更'), 'git-branch', () => {
+			const target = this.selected;
+			const frame = target && this.frames.get(target);
+			if (this.contentVisible && this.home.element.hidden && target?.kind === 'bot' && frame instanceof BotChatFrame && frame.git && frame.git.id === target.id) {
+				frame.post({ action: 'git-preview', id: target.id });
+			}
+		});
+		this.gitPreview.classList.add('lp-chat-git');
+		this.gitPreview.setAttribute('aria-haspopup', 'dialog');
+		this.gitPreview.append(this.gitBranch, icon('diff'), this.gitChanges, icon('sync'), this.gitSync);
+		this.gitPreview.hidden = true;
 		this.workingFolder = this.tool(t('Open working folder', '打开工作文件夹'), 'folder', () => {
 			const folder = this.selectedFolderPath();
 			if (folder) { this.openFolderInTools(folder); }
@@ -1408,7 +1423,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 
 	private chatFolderPath(project: LaunchpadProject, chat?: Chat): string | undefined {
 		if (!this.actions.localUri(project)) { return; }
-		return project.managed ? (project.path || chat?.workdir) : chat?.workdir;
+		return project.managed && !chat?.gitWorktree ? (project.path || chat?.workdir) : chat?.workdir;
 	}
 
 	private showCurrentMenu(): void {
@@ -1772,7 +1787,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.returnToSource.hidden = !this.back || !this.home.element.hidden || !this.groups.some(group =>
 			group.key === this.back?.key && group.uris.includes(this.back.uri));
 		if (this.preview.length && (this.incomplete || !this.loaded || this.suspended)) {
-			this.folderBot.hidden = this.workspace.hidden = this.workingFolder.hidden = this.toolsDock.hidden = this.toolsToggle.hidden = true;
+			this.folderBot.hidden = this.workspace.hidden = this.workingFolder.hidden = this.gitPreview.hidden = this.toolsDock.hidden = this.toolsToggle.hidden = true;
 			this.renderPreview();
 			return;
 		}
@@ -2262,6 +2277,16 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const selected = this.selected;
 		const frame = selected ? this.frames.get(selected) : undefined;
 		const available = (hasSelection ?? (!!selected && this.projects.has(selected.uri))) && this.home.element.hidden && !!frame && !selected?.waitingForInstall;
+		const git = available && frame instanceof BotChatFrame && selected?.kind === 'bot' && frame.git?.id === selected.id ? frame.git : undefined;
+		this.gitPreview.hidden = !git;
+		if (git) {
+			this.gitBranch.textContent = git.branch;
+			this.gitChanges.textContent = String(git.changed);
+			this.gitSync.textContent = `↓${git.behind} ↑${git.ahead}`;
+			this.gitPreview.ariaLabel = this.gitPreview.title = this.t(
+				`Preview Git changes · ${git.branch} · ${git.changed} changed files · ${git.behind} incoming · ${git.ahead} outgoing`,
+				`预览 Git 变更 · ${git.branch} · ${git.changed} 个文件变更 · 待拉取 ${git.behind} · 待推送 ${git.ahead}`);
+		}
 		const open = available && frame.toolsOpen;
 		const showDock = available && !open;
 		this.toolsDock.hidden = !showDock;
@@ -2415,7 +2440,9 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			// Pinning from the rail can update an already warm page without activating it.
 			if ((!target.standby || target.pinPending) && hasHistory(group.kind) && this.visible) { this.reload.schedule(); }
 			target.pinPending = false;
-		}, reason => this.failed(target, reason), !!target.standby, accessor => requestContext(created)(accessor));
+		}, reason => this.failed(target, reason), !!target.standby, accessor => requestContext(created)(accessor), () => {
+			if (target === this.selected && this.frames.get(target) === created) { this.updateToolsToggle(); }
+		});
 		this.frames.set(target, created);
 		if (target === this.selected) { this.updateToolsToggle(); }
 	}

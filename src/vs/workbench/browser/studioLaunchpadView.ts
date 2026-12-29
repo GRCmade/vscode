@@ -424,7 +424,7 @@ export class StudioLaunchpadView extends Disposable {
 		if (this.workbench) {
 			location.insertBefore(this.workbench.returnToSource, this.pageButton);
 			location.append(icon('chevron-right'), this.workbench.currentName);
-			commandsBar.append(this.workbench.folderBot, this.workbench.workingFolder, this.workbench.workspace);
+			commandsBar.append(this.workbench.folderBot, this.workbench.gitPreview, this.workbench.workingFolder, this.workbench.workspace);
 		}
 		chrome.append(commandsBar);
 		this.sidebar.append(this.workbench?.rail ?? sidebarScroll, foot);

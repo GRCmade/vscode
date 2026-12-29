@@ -49,6 +49,7 @@ export class BotChatFrame extends Disposable {
 	private ready = false;
 	private loaded = false;
 	private busy = false;
+	git?: { id: string; branch: string; changed: number; ahead: number; behind: number };
 	private tools?: BotChatTools;
 	private toolsInset = 36;
 	private lastToolsInset?: number;
@@ -58,7 +59,7 @@ export class BotChatFrame extends Disposable {
 	get toolsOpen(): boolean { return !!this.tools?.isOpen; }
 
 	constructor(private readonly kind: WorkbenchKind, actions: BotChatActions, body: HTMLElement, title: string, target: BotChatTarget, selected: (id?: string) => void, error: (reason: string) => void, standby = false,
-		private readonly createTools?: (accessor: ServicesAccessor) => BotChatToolsContext) {
+		private readonly createTools?: (accessor: ServicesAccessor) => BotChatToolsContext, gitChanged?: () => void) {
 		super();
 		const viewType = entryWorkbenches[kind].view;
 		this.surface.className = 'lp-chat-surface';
@@ -73,8 +74,17 @@ export class BotChatFrame extends Disposable {
 		this.deadline = this._register(new RunOnceScheduler(() => fail('timeout'), 60000));
 		this._register(webview.onFatalError(() => fail('failed')));
 		this._register(webview.onMessage(({ message }) => {
+			if (kind === 'bot' && message?.type === 'workflow-bot-git' && typeof message.id === 'string' && isUUID(message.id)) {
+				const git = message.git;
+				this.git = git && typeof git.branch === 'string' && git.branch.length <= 256
+					&& [git.changed, git.ahead, git.behind].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 1e9)
+					? { id: message.id, branch: git.branch, changed: git.changed, ahead: git.ahead, behind: git.behind } : undefined;
+				gitChanged?.();
+				return;
+			}
 			if (message?.type === 'workflow-frame-ready') {
 				this.loaded = true;
+				if (kind === 'bot' && this.surface.inert) { this.post({ action: 'git-hidden' }); }
 				this.syncToolsInset(true);
 			}
 			if (kind === 'kanban') {
@@ -162,6 +172,7 @@ export class BotChatFrame extends Disposable {
 		this.surface.inert = !visible;
 		this.tools?.setVisible(visible);
 		this.visibility.fire(visible);
+		if (this.kind === 'bot' && this.loaded) { this.post({ action: visible ? 'git-visible' : 'git-hidden' }); }
 		// Background frames can have their first paint throttled by Chromium.
 		if (!this.ready) {
 			if (visible) { this.deadline.schedule(); } else { this.deadline.cancel(); }

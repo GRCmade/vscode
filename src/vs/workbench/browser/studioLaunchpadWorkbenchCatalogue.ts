@@ -18,10 +18,10 @@ export interface Chat {
 	workdir?: string;
 }
 interface History { key: string; archivedCount?: number; uris: string[]; projectId: string; entryId: string; sessions: Chat[]; unavailable?: boolean }
-export interface Group extends History { kind: EntryKind; historyKey?: string; remote?: true; offline?: boolean }
+export interface Group extends History { kind: EntryKind; historyKey?: string; remote?: true; offline?: boolean; stale?: boolean; denied?: boolean }
 interface Catalogue { groups: History[]; blocked: { uri: string; entryId?: string }[] }
 interface Target { uri: string; projectId?: string; entryId?: string }
-interface RemoteRead { target: Required<Target>; signature?: string; reading?: object; next: number }
+interface RemoteRead { target: Required<Target>; signature?: string; reading?: object; next: number; failures: number }
 const remoteUri = (uri: string) => /^https?:\/\//.test(uri);
 
 function includesTarget(targets: Target[], uri: string, entryId?: string, projectId?: string): boolean {
@@ -163,7 +163,7 @@ export class WorkbenchCatalogue {
 		for (const { uri, projectId, entryId } of targets) {
 			if (!remoteUri(uri) || !entryId || !projectId) { continue; }
 			const key = JSON.stringify(['remote', this.kind, projectId, entryId, uri]);
-			this.remote.set(key, { target: { uri, projectId, entryId }, signature: JSON.stringify(this.groups.find(group => group.key === key)), next: 0 });
+			this.remote.set(key, { target: { uri, projectId, entryId }, signature: JSON.stringify(this.groups.find(group => group.key === key)), next: 0, failures: 0 });
 		}
 		if (this.kind === 'folder') {
 			this.groups = targets.map(({ uri }) => ({ kind: this.kind, key: JSON.stringify([this.kind, uri]), uris: [uri], projectId: '', entryId: '', sessions: [] }));
@@ -184,18 +184,26 @@ export class WorkbenchCatalogue {
 			if (slot.reading || !force && Date.now() < slot.next) { continue; }
 			const { uri, projectId, entryId } = slot.target;
 			const read = slot.reading = {};
-			void commands.executeCommand<Pick<Group, 'sessions' | 'unavailable' | 'offline'>>('studio.internalRemoteWorkbenchTasks', this.kind,
+			void commands.executeCommand<Pick<Group, 'sessions' | 'unavailable' | 'offline'> & { retryable?: boolean }>('studio.internalRemoteWorkbenchTasks', this.kind,
 				{ owner: this.owner, uri, projectId, entryId }).catch(() => undefined).then(result => {
 				if (slot.reading !== read || this.remote.get(key) !== slot) { return; }
 				slot.reading = undefined;
 				const unavailable = !result || !!result.unavailable;
-				slot.next = Date.now() + (unavailable ? 8000 : 2000);
+				slot.failures = unavailable ? Math.min(3, slot.failures + 1) : 0;
+				slot.next = Date.now() + (slot.failures > 1 ? 8000 : 2000);
+				const index = this.groups.findIndex(item => item.key === key);
+				// Reuse only this account's joined entry in memory. Access loss and successful empty
+				// responses must clear the list. A disconnected runtime cannot confirm live activity.
+				const previous = unavailable && result?.retryable ? this.groups[index]?.sessions : undefined;
+				const stale = !!previous?.length;
+				const sessions = stale ? previous.map(chat => chat.status === 'running' || chat.status === 'background' || chat.status === 'waiting'
+					? { ...chat, status: undefined, activeSince: undefined } : chat)
+					: unavailable || this.kind === 'kanban' ? [] : result.sessions;
 				const group: Group = { key, kind: this.kind, projectId, entryId, uris: [uri], remote: true, unavailable,
-					offline: result?.offline, sessions: unavailable || this.kind === 'kanban' ? [] : result.sessions };
+					offline: result?.offline, stale, denied: unavailable && !result?.retryable, sessions };
 				const signature = JSON.stringify(group);
 				if (signature === slot.signature) { complete(false); return; }
 				slot.signature = signature;
-				const index = this.groups.findIndex(item => item.key === key);
 				if (index < 0) { this.groups.push(group); } else { this.groups[index] = group; }
 				complete(true);
 			});

@@ -22,9 +22,10 @@ export class LaunchpadFolderFrame extends Disposable {
 	get ready(): Promise<void> { return this.browser.ready; }
 	get dirty(): boolean { return !!this.tools?.dirty; }
 	get toolsOpen(): boolean { return !!this.tools?.isOpen; }
+	get git() { return this.browser.git?.status; }
 
 	constructor(private readonly instantiation: IInstantiationService, private readonly area: HTMLElement, body: HTMLElement, project: LaunchpadProject, owner: string | null, t: LaunchpadLabel,
-		private readonly createTools: (accessor: ServicesAccessor) => BotChatToolsContext) {
+		private readonly createTools: (accessor: ServicesAccessor) => BotChatToolsContext, gitChanged: () => void) {
 		super();
 		body.prepend(this.surface);
 		// The host reads file: URIs, but the Web file service needs the original vscode-remote: URI.
@@ -45,11 +46,19 @@ export class LaunchpadFolderFrame extends Disposable {
 				readError: t('Cannot read this folder.', '无法读取此文件夹。'),
 				outsideFolder: t('This link does not resolve inside the workspace folder.', '此链接无法解析为工作区文件夹内的路径。'),
 			},
+			openGit: () => void this.openTool('git'),
+			prepareGitDiff: () => this.toggleTools(true),
 			openFile: async (uri, view, original) => {
 				if (this.surface.inert || this._store.isDisposed) { return; }
 				await instantiation.invokeFunction(accessor => this.ensureTools(accessor).open(accessor, { kind: 'file', uri, view, original }));
 			},
 		}));
+		if (this.browser.git) {
+			this._register(this.browser.git.onDidChange(() => {
+				this.tools?.refreshGit();
+				gitChanged();
+			}));
+		}
 		const resize = new mainWindow.ResizeObserver(() => {
 			if (this.surface.clientWidth && !this.surface.inert) { this.browser.layout(); }
 		});
@@ -60,7 +69,7 @@ export class LaunchpadFolderFrame extends Disposable {
 
 	private ensureTools(accessor: ServicesAccessor): BotChatTools {
 		if (!this.tools) {
-			this.tools = this._register(new BotChatTools(this.area, this.createTools(accessor)));
+			this.tools = this._register(new BotChatTools(this.area, { ...this.createTools(accessor), folderGit: this.browser.git }));
 			this.tools.setVisible(!this.surface.inert);
 		}
 		return this.tools;
@@ -93,6 +102,7 @@ export class LaunchpadFolderFrame extends Disposable {
 
 	setVisible(visible: boolean): void {
 		this.surface.inert = !visible;
+		this.browser.git?.setVisible(visible);
 		this.tools?.setVisible(visible);
 		if (visible) { this.browser.layout(); }
 	}

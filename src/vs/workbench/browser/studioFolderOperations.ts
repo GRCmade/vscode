@@ -38,6 +38,8 @@ export function folderActionLabels(t: StudioLabel) {
 		move: t('Move', '移动'), confirmMove: t('Move {0} items to “{1}”?', '将 {0} 项移动到“{1}”？'),
 		selectForCompare: t('Select for Compare', '选择以进行比较'), compare: t('Compare with Selected', '与已选项目进行比较'),
 		compareSelected: t('Compare Selected', '比较选中的项目'),
+		openGit: t('Open Source Control', '打开源代码管理'), openGitChanges: t('Open Changes', '查看更改'),
+		gitCount: t('{0} changed files', '{0} 个文件变更'),
 		newFile: t('New File', '新建文件'), newFolder: t('New Folder', '新建文件夹'), rename: t('Rename', '重命名'),
 		copy: t('Copy', '复制'), cut: t('Cut', '剪切'), paste: t('Paste', '粘贴'), duplicate: t('Duplicate', '制作副本'),
 		delete: t('Delete', '删除'), selectAll: t('Select All', '全选'), undo: t('Undo', '撤销'), redo: t('Redo', '重做'),

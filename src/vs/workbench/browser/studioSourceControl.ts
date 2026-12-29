@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import type { Event } from '../../base/common/event.js';
 import type { IDisposable } from '../../base/common/lifecycle.js';
 import type { URI } from '../../base/common/uri.js';
 import type { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
@@ -17,6 +18,28 @@ export interface StudioSourceControlTarget {
 	readonly draftFolders?: readonly URI[];
 	readonly repository: string;
 	readonly changed: () => void;
+}
+
+export interface FolderGitStatus {
+	readonly branch: string;
+	readonly changed: number;
+	readonly ahead?: number;
+	readonly behind?: number;
+}
+
+export interface StudioFolderGit extends StudioSourceControl {
+	readonly onDidChange: Event<void>;
+	readonly status: FolderGitStatus | undefined;
+	hasChange(resource: URI): boolean;
+	openChange(resource: URI): Promise<void>;
+	refresh(): void;
+	createPane(parent: HTMLElement, t: StudioSourceControlTarget['t']): StudioSourceControl;
+}
+
+type FolderFactory = (folder: URI, services: IInstantiationService) => StudioFolderGit;
+export let createStudioFolderGit: FolderFactory | undefined;
+export function registerStudioFolderGit(factory: FolderFactory): void {
+	createStudioFolderGit = factory;
 }
 
 type Factory = (parent: HTMLElement, target: StudioSourceControlTarget, services: IInstantiationService) => StudioSourceControl;

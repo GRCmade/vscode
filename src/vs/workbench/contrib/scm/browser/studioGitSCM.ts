@@ -6,22 +6,42 @@
 import { OverlayLayoutElement } from '../../../../base/browser/overlayLayoutElement.js';
 import { Orientation } from '../../../../base/browser/ui/sash/sash.js';
 import { mainWindow } from '../../../../base/browser/window.js';
+import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Schemas } from '../../../../base/common/network.js';
-import { observableValue } from '../../../../base/common/observable.js';
+import { autorun, observableValue } from '../../../../base/common/observable.js';
 import { ThemeIcon } from '../../../../base/common/themables.js';
 import { URI } from '../../../../base/common/uri.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
+import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { IWorkspaceTrustManagementService } from '../../../../platform/workspace/common/workspaceTrust.js';
-import { registerStudioSourceControl, type StudioSourceControlTarget } from '../../../browser/studioSourceControl.js';
-import { ISCMRepository, ISCMService, ISCMViewService, ISCMViewVisibleRepositoryChangeEvent, VIEW_PANE_ID } from '../common/scm.js';
+import { registerStudioSourceControl, registerStudioFolderGit, type FolderGitStatus, type StudioFolderGit, type StudioSourceControlTarget } from '../../../browser/studioSourceControl.js';
+import { ISCMRepository, ISCMResource, ISCMService, ISCMViewService, ISCMViewVisibleRepositoryChangeEvent, VIEW_PANE_ID } from '../common/scm.js';
 import { SCMViewPane } from './scmViewPane.js';
+
+function gitFamily(root: ISCMRepository, scm: ISCMService, identity: IUriIdentityService): ISCMRepository[] {
+	// Only follow registered submodule relationships inside the selected
+	// checkout. A sibling worktree can have the same parent provider.
+	const members = new Map([[root.provider.id, root]]);
+	const candidates = Array.from(scm.repositories).filter(({ provider }) => provider.providerId === 'git'
+		&& provider.parentId && provider.rootUri && identity.extUri.isEqualOrParent(provider.rootUri, root.provider.rootUri!)
+		&& ThemeIcon.isThemeIcon(provider.iconPath) && provider.iconPath.id === 'archive');
+	let previousSize: number;
+	do {
+		previousSize = members.size;
+		for (const item of candidates) {
+			if (members.has(item.provider.parentId!)) { members.set(item.provider.id, item); }
+		}
+	} while (previousSize !== members.size);
+	return [...members.values()];
+}
 
 /** Share the provider, input box and action menus with VS Code, but never
  * change which repositories the user's ordinary Source Control view displays. */
@@ -32,20 +52,7 @@ function scopedView(views: ISCMViewService, root: ISCMRepository, scm: ISCMServi
 	const listeners = store.add(new DisposableStore());
 	let repositories: ISCMRepository[] = [];
 	function refresh(): void {
-		// Only follow registered submodule relationships inside the selected
-		// checkout. A sibling worktree can have the same parent provider.
-		const members = new Map([[root.provider.id, root]]);
-		const candidates = Array.from(scm.repositories).filter(({ provider }) => provider.providerId === 'git'
-			&& provider.parentId && provider.rootUri && identity.extUri.isEqualOrParent(provider.rootUri, root.provider.rootUri!)
-			&& ThemeIcon.isThemeIcon(provider.iconPath) && provider.iconPath.id === 'archive');
-		let previousSize: number;
-		do {
-			previousSize = members.size;
-			for (const item of candidates) {
-				if (members.has(item.provider.parentId!)) { members.set(item.provider.id, item); }
-			}
-		} while (previousSize !== members.size);
-		const next = [...members.values()];
+		const next = gitFamily(root, scm, identity);
 		const added = next.filter(item => !repositories.includes(item));
 		const removed = repositories.filter(item => !next.includes(item));
 		if (!added.length && !removed.length) { return; }
@@ -110,7 +117,7 @@ class StudioGitSCM extends Disposable {
 
 	constructor(
 		private readonly parent: HTMLElement,
-		private readonly target: StudioSourceControlTarget,
+		private readonly target: StudioSourceControlTarget | (Omit<StudioSourceControlTarget, 'repository'> & { repository: ISCMRepository }),
 		@IInstantiationService private readonly services: IInstantiationService,
 		@IContextKeyService private readonly keys: IContextKeyService,
 		@ISCMService private readonly scm: ISCMService,
@@ -166,6 +173,11 @@ class StudioGitSCM extends Disposable {
 	private async open(generation: number): Promise<void> {
 		const { folder, repository, draftFolders } = this.target;
 		if (!this.trust.isWorkspaceTrusted()) { this.unavailable(); return; }
+		if (typeof repository !== 'string') {
+			if (Array.from(this.scm.repositories).includes(repository)) { this.mount(repository); }
+			else { this.unavailable(); }
+			return;
+		}
 		// The CLI supplies only a fingerprint. Resolve the folder from the
 		// workbench's saved project/session, never from a webview path.
 		let root = folder?.scheme === Schemas.file ? await this.files.realpath(folder) ?? folder : undefined;
@@ -239,3 +251,166 @@ class StudioGitSCM extends Disposable {
 }
 
 registerStudioSourceControl((parent, target, services) => services.createInstance(StudioGitSCM, parent, target));
+
+/** Folder windows use the Git extension's repository model, even without a Bot
+ * session. A launchpad folder is outside the window's workspace, so request an
+ * explicit open for its own .git directory (or worktree file) on first display. */
+class FolderGit extends Disposable implements StudioFolderGit {
+	private readonly changes = this._register(new Emitter<void>());
+	readonly onDidChange = this.changes.event;
+	private readonly binding = this._register(new DisposableStore());
+	private readonly publish = this._register(new RunOnceScheduler(() => this.update(), 80));
+	private readonly reconcile = this._register(new RunOnceScheduler(() => this.bind(), 80));
+	private readonly resources = new Map<string, ISCMResource>();
+	private root?: URI;
+	private requested = false;
+	private repository?: ISCMRepository;
+	private visible = false;
+	private generation = 0;
+	status: FolderGitStatus | undefined;
+
+	constructor(
+		private readonly folder: URI,
+		@IInstantiationService private readonly services: IInstantiationService,
+		@ISCMService private readonly scm: ISCMService,
+		@IWorkspaceTrustManagementService private readonly trust: IWorkspaceTrustManagementService,
+		@IFileService private readonly files: IFileService,
+		@IUriIdentityService private readonly identity: IUriIdentityService,
+		@ICommandService private readonly commands: ICommandService,
+		@IConfigurationService private readonly configuration: IConfigurationService,
+		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
+	) {
+		super();
+		this._register(Event.any(scm.onDidAddRepository, scm.onDidRemoveRepository)(item => {
+			if (item === this.repository) { this.bind(); }
+			else if (this.visible && item.provider.providerId === 'git') { this.reconcile.schedule(); }
+		}));
+		this._register(trust.onDidChangeTrust(() => this.detect()));
+		this._register(configuration.onDidChangeConfiguration(event => {
+			if (event.affectsConfiguration('git.enabled', { resource: folder })) { this.detect(); }
+		}));
+		this._register(files.onDidFilesChange(event => {
+			if (!this.visible || this.repository) { return; }
+			const dotGit = URI.joinPath(folder, '.git');
+			if (event.rawAdded.some(uri => identity.extUri.isEqual(uri, dotGit))) {
+				this.requested = false;
+				this.detect();
+			}
+		}));
+	}
+
+	setVisible(visible: boolean): void {
+		if (visible === this.visible) { return; }
+		this.visible = visible;
+		if (visible) { this.detect(); }
+		else { this.generation++; this.binding.clear(); this.reconcile.cancel(); this.publish.cancel(); }
+	}
+
+	private enabled(): boolean {
+		return !this._store.isDisposed && this.visible && this.trust.isWorkspaceTrusted()
+			&& this.configuration.getValue<boolean>('git.enabled', { resource: this.folder }) !== false;
+	}
+
+	private detect(): void {
+		const generation = ++this.generation;
+		if (!this.enabled()) { this.requested = false; this.bind(); return; }
+		const current = () => generation === this.generation && this.enabled();
+		void (async () => {
+			const root = await this.files.realpath(this.folder) ?? this.folder;
+			if (!current()) { return; }
+			this.root = root;
+			this.reconcile.cancel();
+			this.bind();
+			// VS Code discovers workspace folders itself. Do not reopen a repository
+			// the user closed, or keep prompting for trust on subsequent tab switches.
+			if (this.repository || this.requested || this.workspace.getWorkspaceFolder(this.folder) || root.scheme !== Schemas.file) { return; }
+			if (!await this.files.exists(URI.joinPath(root, '.git')) || !current() || this.repository || this.requested) { return; }
+			this.requested = true;
+			await this.commands.executeCommand('git.openRepository', root.fsPath);
+		})().catch(() => { /* A missing Git installation must not prevent browsing. */ });
+	}
+
+	private bind(): void {
+		this.binding.clear();
+		const root = this.root;
+		const providers = this.enabled() && root ? Array.from(this.scm.repositories).filter(({ provider }) => provider.providerId === 'git' && provider.rootUri) : [];
+		let repo = providers.find(({ provider }) => this.identity.extUri.isEqual(provider.rootUri, root) || this.identity.extUri.isEqual(provider.rootUri, this.folder));
+		// For a subfolder opened in Steam, respect the Git extension's own
+		// parent-folder policy. Never scan or open ancestors from the launchpad.
+		if (!repo && root && this.workspace.getWorkspaceFolder(this.folder)) {
+			repo = providers.filter(({ provider }) => this.identity.extUri.isEqualOrParent(root, provider.rootUri!))
+				.sort((a, b) => b.provider.rootUri!.path.length - a.provider.rootUri!.path.length)[0];
+		}
+		const replaced = this.repository !== repo;
+		this.repository = repo;
+		if (repo) {
+			this.requested = true;
+			const family = gitFamily(repo, this.scm, this.identity);
+			for (const item of family) {
+				this.binding.add(item.provider.onDidChangeResources(() => this.publish.schedule()));
+				this.binding.add(item.provider.onDidChangeResourceGroups(() => this.publish.schedule()));
+			}
+			this.binding.add(autorun(reader => {
+				repo.provider.statusBarCommands.read(reader);
+				repo.provider.historyProvider.read(reader)?.historyItemRef.read(reader);
+				this.publish.schedule();
+			}));
+		}
+		this.publish.cancel();
+		this.update(replaced);
+	}
+
+	private update(replaced = false): void {
+		const previous = this.status;
+		const root = this.repository;
+		this.resources.clear();
+		if (root) {
+			for (const { provider } of gitFamily(root, this.scm, this.identity)) {
+				for (const group of provider.groups) {
+					for (const item of group.resources) {
+						const key = this.identity.extUri.getComparisonKey(item.sourceUri);
+						// One path may have both staged and unstaged edits. Prefer the
+						// working tree when the user asks for changes from the file list.
+						if (!this.resources.has(key) || group.id === 'workingTree') { this.resources.set(key, item); }
+					}
+				}
+			}
+			const commands = root.provider.statusBarCommands.get() ?? [];
+			const checkout = commands.find(command => command.id === 'git.checkout') ?? commands[0];
+			const ref = root.provider.historyProvider.get()?.historyItemRef.get();
+			const branch = ref?.name || checkout?.title.replace(/^\$\([^)]+\)\s*/, '').trim() || 'Git';
+			const sync = commands.find(command => command.id === 'git.sync' || command.title.startsWith('$(sync)'));
+			this.status = { branch, changed: this.resources.size, ...(sync && {
+				behind: Number(/(\d+)↓/.exec(sync.title)?.[1] ?? 0), ahead: Number(/(\d+)↑/.exec(sync.title)?.[1] ?? 0),
+			}) };
+		} else {
+			this.status = undefined;
+		}
+		if (replaced || JSON.stringify(previous) !== JSON.stringify(this.status)) { this.changes.fire(); }
+	}
+
+	hasChange(resource: URI): boolean {
+		return this.enabled() && this.resources.has(this.identity.extUri.getComparisonKey(resource));
+	}
+
+	async openChange(resource: URI): Promise<void> {
+		// Pass the selected SCM item, just like a resource context menu. This
+		// preserves the exact repository and supports separate untracked groups.
+		const item = this.resources.get(this.identity.extUri.getComparisonKey(resource));
+		if (this.enabled() && item && item.resourceGroup.resources.includes(item)) {
+			await this.commands.executeCommand('git.openChange', item);
+		}
+	}
+
+	refresh(): void {
+		if (!this.enabled()) { return; }
+		if (!this.repository) { this.requested = false; this.detect(); return; }
+		void this.commands.executeCommand('git.refresh', this.repository.provider.rootUri).then(undefined, () => undefined);
+	}
+
+	createPane(parent: HTMLElement, t: StudioSourceControlTarget['t']): StudioGitSCM {
+		return this.services.createInstance(StudioGitSCM, parent, { repository: this.repository!, t, changed: () => this.publish.schedule() });
+	}
+}
+
+registerStudioFolderGit((folder, services) => services.createInstance(FolderGit, folder));

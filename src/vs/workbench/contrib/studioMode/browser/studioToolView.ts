@@ -98,7 +98,8 @@ class StudioToolViewEditor extends EditorPane {
 		feedback.remove();
 		this.feedback = undefined;
 		this.retained = { view, parent, next: view.element.nextSibling, header: view.headerVisible };
-		view.headerVisible = false;
+		// Keep the Git repository actions accessible in the native pane header.
+		view.headerVisible = input.toolId === 'git';
 		this.viewHost.appendChild(view.element);
 		view.setVisible(true);
 		this.layout(this.size);

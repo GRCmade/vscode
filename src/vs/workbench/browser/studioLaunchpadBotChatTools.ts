@@ -27,6 +27,7 @@ import { IEditorGroup, IEditorGroupsService, IEmbeddedEditorPart } from '../serv
 import { registerEditorOpenTarget } from '../services/editor/common/editorOpenTarget.js';
 import { IEditorService, PreferredGroup } from '../services/editor/common/editorService.js';
 import { FolderBrowser } from './studioFolderBrowser.js';
+import type { StudioFolderGit, StudioSourceControl } from './studioSourceControl.js';
 import { LaunchpadGitTool, type GitToolConnection, type GitTurn } from './studioLaunchpadGit.js';
 import { button, element, icon, type LaunchpadLabel } from './studioLaunchpadPicker.js';
 
@@ -53,6 +54,7 @@ export interface BotChatToolsContext {
 	readonly entryId?: string;
 	readonly isPlatform: () => boolean;
 	readonly git?: GitToolConnection;
+	readonly folderGit?: StudioFolderGit;
 	readonly gitDraftFolders?: () => readonly URI[];
 	readonly folderTarget: (tool?: LaunchpadToolId) => BotChatToolsFolder | undefined;
 	readonly owner: () => string | null;
@@ -126,6 +128,7 @@ export class BotChatTools extends Disposable {
 	private folderOverride?: BotChatToolsFolder;
 	private lastDefaultFolderUri?: string;
 	private git?: LaunchpadGitTool;
+	private folderSCM?: { host: HTMLElement; pane: StudioSourceControl };
 	private active?: LaunchpadToolId;
 	private visible = true;
 	private paneOpen = false;
@@ -203,7 +206,7 @@ export class BotChatTools extends Disposable {
 		this._register(toDisposable(() => {
 			observer.disconnect();
 			this.disposeFolderBrowser();
-			this.git?.dispose();
+			this.disposeGit();
 			for (const entry of this.parts.values()) { entry.disposables.dispose(); }
 			this.parts.clear();
 			this.anchor.remove();
@@ -320,7 +323,7 @@ export class BotChatTools extends Disposable {
 	private isToolAvailable(id: LaunchpadToolId, opening = false): boolean {
 		switch (id) {
 			case 'git':
-				return !!this.ctx.git?.current()?.repository;
+				return !!this.ctx.git?.current()?.repository || !!this.ctx.folderGit?.status;
 			case 'editor':
 			case 'settings':
 			case 'browser':
@@ -612,20 +615,34 @@ export class BotChatTools extends Disposable {
 		this.layout();
 	}
 
+	private disposeGit(): void {
+		this.git?.dispose(); this.git = undefined;
+		this.folderSCM?.pane.dispose();
+		this.folderSCM?.host.remove(); this.folderSCM = undefined;
+	}
+
 	openGit(turn?: GitTurn): void {
-		if (!this.visible || !this.ctx.git?.current()?.repository || this._store.isDisposed) { return; }
-		if (this.git && !this.git.matches()) { this.git.dispose(); this.git = undefined; }
-		this.git ??= new LaunchpadGitTool(this.body, this.ctx, this.ctx.git);
+		if (!this.visible || this._store.isDisposed) { return; }
+		if (this.ctx.folderGit?.status) {
+			if (!this.folderSCM) {
+				const host = element('div', 'lp-git-scm');
+				this.body.append(host);
+				this.folderSCM = { host, pane: this.ctx.folderGit.createPane(host, this.ctx.t) };
+			}
+		} else if (this.ctx.git?.current()?.repository) {
+			if (this.git && !this.git.matches()) { this.disposeGit(); }
+			this.git ??= new LaunchpadGitTool(this.body, this.ctx, this.ctx.git);
+			this.git.show(turn);
+		} else { return; }
 		this.paneOpen = true;
 		this.active = 'git';
 		this.tools.add('git');
-		this.git.show(turn);
 		this.renderTabs();
 		this.layout();
 	}
 
 	refreshGit(completed = false): void {
-		if (this.git && !this.git.matches()) { void this.closeTool('git'); }
+		if (this.git && !this.git.matches() || this.folderSCM && !this.ctx.folderGit?.status) { void this.closeTool('git'); }
 		else if (completed) { this.git?.turnCompleted(); }
 		if (!this.active) { this.renderHome(); }
 	}
@@ -875,7 +892,7 @@ export class BotChatTools extends Disposable {
 				(group as { close(): void }).close();
 			}
 		}
-		if (id === 'git') { this.git?.dispose(); this.git = undefined; }
+		if (id === 'git') { this.disposeGit(); }
 		this.tools.delete(id);
 		this.populated.delete(id);
 		if (id === 'editor') { this.emptyEditor = false; }
@@ -942,6 +959,10 @@ export class BotChatTools extends Disposable {
 		this.home.hidden = !showHome;
 		this.stage.hidden = hidden || showHome || active === 'git';
 		this.git?.setVisible(active === 'git');
+		if (this.folderSCM) {
+			this.folderSCM.host.hidden = active !== 'git';
+			this.folderSCM.pane.setVisible(active === 'git');
+		}
 		this.editorSlot.hidden = !showEmpty && !(!!active && hasInput);
 		this.empty.hidden = !showEmpty;
 		if (showEmpty && this.empty.parentElement !== this.editorSlot) {

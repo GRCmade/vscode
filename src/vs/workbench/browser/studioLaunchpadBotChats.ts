@@ -211,6 +211,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private readonly gitBranch = element('span', 'lp-git-branch');
 	private readonly gitChanges = element('span', 'lp-git-count');
 	private readonly gitSync = element('span', 'lp-git-sync');
+	private readonly gitSyncIcon = icon('sync');
 	readonly workingFolder: HTMLButtonElement;
 	private readonly workingFolderName = element('span', 'lp-chat-working-folder-name');
 	readonly folderBot: HTMLButtonElement;
@@ -303,7 +304,9 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.gitPreview = this.tool(t('Preview Git changes', '预览 Git 变更'), 'git-branch', () => {
 			const target = this.selected;
 			const frame = target && this.frames.get(target);
-			if (this.contentVisible && this.home.element.hidden && target?.kind === 'bot' && frame instanceof BotChatFrame && frame.git && frame.git.id === target.id) {
+			if (!this.contentVisible || !this.home.element.hidden) { return; }
+			if (frame instanceof LaunchpadFolderFrame && frame.git) { void frame.openTool('git'); }
+			else if (target?.kind === 'bot' && frame instanceof BotChatFrame && frame.git && frame.git.id === target.id) {
 				if (frame.git.repository) {
 					this.actions.instantiation.invokeFunction(accessor => frame.openGit(accessor, this.area));
 				} else {
@@ -313,7 +316,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			}
 		});
 		this.gitPreview.classList.add('lp-chat-git');
-		this.gitPreview.append(this.gitBranch, icon('diff'), this.gitChanges, icon('sync'), this.gitSync);
+		this.gitPreview.append(this.gitBranch, icon('diff'), this.gitChanges, this.gitSyncIcon, this.gitSync);
 		this.gitPreview.hidden = true;
 		this.workingFolder = this.tool(t('Open working folder', '打开工作文件夹'), 'folder', () => {
 			const folder = this.selectedFolderPath();
@@ -2281,17 +2284,20 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const selected = this.selected;
 		const frame = selected ? this.frames.get(selected) : undefined;
 		const available = (hasSelection ?? (!!selected && this.projects.has(selected.uri))) && this.home.element.hidden && !!frame && !selected?.waitingForInstall;
-		const git = available && frame instanceof BotChatFrame && selected?.kind === 'bot' && frame.git?.id === selected.id ? frame.git : undefined;
+		const botGit = available && frame instanceof BotChatFrame && selected?.kind === 'bot' && frame.git?.id === selected.id ? frame.git : undefined;
+		const git = available && frame instanceof LaunchpadFolderFrame ? frame.git : botGit;
 		this.gitPreview.hidden = !git;
 		if (git) {
-			if (git.repository) { this.gitPreview.removeAttribute('aria-haspopup'); }
+			if (!botGit || botGit.repository) { this.gitPreview.removeAttribute('aria-haspopup'); }
 			else { this.gitPreview.setAttribute('aria-haspopup', 'dialog'); }
 			this.gitBranch.textContent = git.branch;
 			this.gitChanges.textContent = String(git.changed);
-			this.gitSync.textContent = `↓${git.behind} ↑${git.ahead}`;
+			this.gitSync.hidden = this.gitSyncIcon.hidden = git.behind === undefined || git.ahead === undefined;
+			this.gitSync.textContent = this.gitSync.hidden ? '' : `↓${git.behind} ↑${git.ahead}`;
+			const title = botGit ? this.t('Preview Git changes', '预览 Git 变更') : this.t('Open Source Control', '打开源代码管理');
 			this.gitPreview.ariaLabel = this.gitPreview.title = this.t(
-				`Preview Git changes · ${git.branch} · ${git.changed} changed files · ${git.behind} incoming · ${git.ahead} outgoing`,
-				`预览 Git 变更 · ${git.branch} · ${git.changed} 个文件变更 · 待拉取 ${git.behind} · 待推送 ${git.ahead}`);
+				`${title} · ${git.branch} · ${git.changed} changed files` + (this.gitSync.hidden ? '' : ` · ${git.behind} incoming · ${git.ahead} outgoing`),
+				`${title} · ${git.branch} · ${git.changed} 个文件变更` + (this.gitSync.hidden ? '' : ` · 待拉取 ${git.behind} · 待推送 ${git.ahead}`));
 		}
 		const open = available && frame.toolsOpen;
 		const showDock = available && !open;
@@ -2412,7 +2418,9 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const project = this.projects.get(uri)!;
 		if (group.kind === 'folder') {
 			const folder = new LaunchpadFolderFrame(this.actions.instantiation, this.area, this.body, project, this.owner, this.t,
-				this.makeToolsContext(target, 'folder', target.uri, this.t('File preview', '文件预览')));
+				this.makeToolsContext(target, 'folder', target.uri, this.t('File preview', '文件预览')), () => {
+					if (target === this.selected && this.frames.get(target) === folder) { this.updateToolsToggle(); }
+				});
 			this.frames.set(target, folder);
 			folder.setVisible(false);
 			if (target === this.selected) { this.updateToolsToggle(); }

@@ -202,7 +202,7 @@ export class StudioModeContribution extends Disposable {
 		this._register(studioModeState.onDidChangeState(updateInstanceTitle));
 		this._register(MenuRegistry.appendMenuItem(MenuId.EditorTitle, {
 			command: { id: 'studio.internalNewSteamInstance', title: newInstanceTitle, icon: Codicon.add },
-			when: ContextKeyExpr.and(ContextKeyExpr.has('studio.steamMode'), ContextKeyExpr.has('studio.steamTool'), ContextKeyExpr.notEquals('studio.steamTool', 'terminal')),
+			when: ContextKeyExpr.and(ContextKeyExpr.has('studio.steamMode'), ContextKeyExpr.has('studio.steamTool'), ContextKeyExpr.notEquals('studio.steamTool', 'terminal'), ContextKeyExpr.notEquals('studio.steamTool', 'git')),
 			group: 'navigation', order: -10,
 		}));
 		this._register(MenuRegistry.appendMenuItem(MenuId.EditorTitle, {
@@ -372,7 +372,7 @@ export class StudioModeContribution extends Disposable {
 		this.layout.setWindowChromeHidden(true);
 		this.layout.setAuxiliaryBarMaximized(false);
 		this.editorOptions.value = this.groups.mainPart.enforcePartOptions({ showTabs: 'none', editorActionsLocation: 'hidden' });
-		const containers = new Set([toolsContainer, ...studioSteamToolDefinitions.flatMap(tool => 'view' in tool ? [this.descriptors.getViewContainerByViewId(tool.view)] : [])]);
+		const containers = new Set([toolsContainer, ...studioSteamToolDefinitions.flatMap(tool => 'view' in tool && (tool.id !== 'git' || studioModeState.state.kind === 'folder') ? [this.descriptors.getViewContainerByViewId(tool.view)] : [])]);
 		for (const container of containers) {
 			if (container) { this.toolLocations.add(this.descriptors.overrideViewContainerLocation(container, ViewContainerLocation.AuxiliaryBar)); }
 		}

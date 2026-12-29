@@ -132,7 +132,7 @@ export class StudioSteamWorkspace extends Disposable {
 		this._register(this.views.onDidChangeViewVisibility(event => {
 			if (!this.enabled || !event.visible || this.movingTerminals) { return; }
 			const tool = studioSteamToolDefinitions.find(tool => 'view' in tool && tool.view === event.id);
-			if (!tool) { return; }
+			if (!tool || tool.id === 'git' && studioModeState.busy) { return; }
 			if (tool.id === 'terminal') {
 				// Restoring the auxiliary container can briefly show its fallback view.
 				// Only explicit requests after the transition should replace the saved tab.
@@ -388,7 +388,8 @@ export class StudioSteamWorkspace extends Disposable {
 		const tool = studioSteamToolDefinitions.find(tool => tool.id === id);
 		if (!tool || !isStudioSteamToolAvailable(tool.id)) { return; }
 		this.tools.add(tool.id);
-		if (tool.id === 'editor') { await this.commands.executeCommand('workbench.action.files.newUntitledFile'); }
+		if (tool.id === 'git') { await this.openTool('git'); }
+		else if (tool.id === 'editor') { await this.commands.executeCommand('workbench.action.files.newUntitledFile'); }
 		else if (tool.id === 'terminal') { await this.terminals.createTerminal({ location: { viewColumn: this.ensurePart('terminal').activeGroup.id } }); }
 		else if ('command' in tool) { await this.commands.executeCommand(tool.command, undefined, ...(tool.id === 'browser' ? [{ forceNew: true }] : [])); }
 		else { await this.commands.executeCommand('studio.createToolInstance', tool.id); }

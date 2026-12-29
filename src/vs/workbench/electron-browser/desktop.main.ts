@@ -8,6 +8,7 @@ import product from '../../platform/product/common/product.js';
 import { INativeWindowConfiguration, IWindowsConfiguration } from '../../platform/window/common/window.js';
 import { Workbench } from '../browser/workbench.js';
 import { initializeStudioReleaseProject } from '../browser/parts/studioMode.js';
+import { studioRemoteProject } from '../../platform/window/common/studioRemoteProject.js';
 import { downloadedStudioProject, hasStudioDownloadRecord, parseStudioReleaseProject } from '../../platform/window/common/studioReleaseProject.js';
 import { joinPath } from '../../base/common/resources.js';
 import { CommandsRegistry } from '../../platform/commands/common/commands.js';
@@ -159,7 +160,11 @@ export class DesktopMain extends Disposable {
 				}
 			} catch { /* Ordinary folders have no release identity. */ }
 		}
-		initializeStudioReleaseProject(release, !!this.configuration.studioOpenedFromLibrary, this.configuration.studioProjectEntry);
+		const remote = !this.configuration.workspace && !this.configuration.isStudioLaunchpad ? studioRemoteProject(this.configuration.studioRemoteProject) : undefined;
+		const remoteWindow = remote && { ...remote, projectUri: `steamharness-remote:/${remote.id}` };
+		// Use the same locked Steam shell as installed applications, before editor restoration.
+		if (remoteWindow) { release = { projectUri: remoteWindow.projectUri, name: remoteWindow.name, avatarUrl: '' }; }
+		initializeStudioReleaseProject(release, !!this.configuration.studioOpenedFromLibrary, this.configuration.studioProjectEntry, !!remoteWindow);
 
 		// Create Workbench
 		const workbench = new Workbench(mainWindow.document.body, {
@@ -177,6 +182,13 @@ export class DesktopMain extends Disposable {
 		this._register(instantiationService.createInstance(NativeWindow));
 		this._register(instantiationService.createInstance(StudioDesktopBotCredentials));
 		this._register(CommandsRegistry.registerCommand('studio.internalIsLaunchpad', () => !!this.configuration.isStudioLaunchpad));
+		this._register(CommandsRegistry.registerCommand('studio.internalGetRemoteProjectWindow', () => remoteWindow));
+		this._register(CommandsRegistry.registerCommand('studio.internalOpenRemoteProjectWindow', async (accessor, value: unknown) => {
+			const project = studioRemoteProject(value);
+			if (!project) { return false; }
+			await accessor.get(INativeHostService).openWindow({ studioRemoteProject: project });
+			return true;
+		}));
 		this._register(CommandsRegistry.registerCommand('studio.internalRevealStore', accessor => accessor.get(INativeHostService).openStudioLaunchpadStore()));
 		this._register(CommandsRegistry.registerCommand('studio.internalRevealChat', accessor => accessor.get(INativeHostService).openStudioLaunchpadInbox()));
 		if (this.configuration.isStudioLaunchpad) {

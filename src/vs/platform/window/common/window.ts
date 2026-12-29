@@ -20,6 +20,7 @@ import { IPartsSplash } from '../../theme/common/themeService.js';
 import { IUserDataProfile } from '../../userDataProfile/common/userDataProfile.js';
 import { IAnyWorkspaceIdentifier, ISingleFolderWorkspaceIdentifier, IWorkspaceIdentifier } from '../../workspace/common/workspace.js';
 import type { IStudioProjectEntry } from './studioProjectWindow.js';
+import type { IStudioRemoteProject } from './studioRemoteProject.js';
 
 export const WindowMinimumSize = {
 	WIDTH: 400,
@@ -114,7 +115,9 @@ export function isOpenedAuxiliaryWindow(candidate: IOpenedMainWindow | IOpenedAu
 	return typeof (candidate as IOpenedAuxiliaryWindow).parentId === 'number';
 }
 
-export interface IOpenEmptyWindowOptions extends IBaseOpenWindowsOptions { }
+export interface IOpenEmptyWindowOptions extends IBaseOpenWindowsOptions {
+	readonly studioRemoteProject?: IStudioRemoteProject;
+}
 
 /** A multi-root workspace of an editor window. */
 export interface IAgentsWindowWorkspace {
@@ -638,6 +641,7 @@ export interface INativeWindowConfiguration extends IWindowConfiguration, Native
 	studioProjectEntry?: IStudioProjectEntry;
 	studioLaunchpadReduceMotion?: boolean;
 	studioReleaseProject?: import('./studioReleaseProject.js').IStudioReleaseProject;
+	studioRemoteProject?: IStudioRemoteProject;
 	studioReleasePending?: boolean;
 	mainPid: number;
 	handle?: VSBuffer;

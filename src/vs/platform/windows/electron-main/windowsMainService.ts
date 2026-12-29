@@ -67,10 +67,12 @@ import { createStudioTray, IStudioTray } from './studioTray.js';
 import { emptyStudioTrayNotifications, IStudioTrayNotifications, StudioTrayNotificationAction, studioTrayIcons, studioTrayPreviewLimit } from '../common/studioTrayNotifications.js';
 import { readStudioReleaseProject } from '../node/studioReleaseProject.js';
 import { studioEntryForWorkspace, type IStudioProjectEntry } from '../../window/common/studioProjectWindow.js';
+import { studioRemoteProject, type IStudioRemoteProject } from '../../window/common/studioRemoteProject.js';
 
 //#region Helper Interfaces
 
 interface IOpenBrowserWindowOptions {
+	readonly studioRemoteProject?: IStudioRemoteProject;
 	readonly studioOpenedFromLibrary?: boolean;
 	readonly studioNewProjectWindow?: boolean;
 	readonly studioProjectEntry?: IStudioProjectEntry;
@@ -391,7 +393,36 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 		return window;
 	}
 
+	private readonly openingRemoteProjects = new Map<string, Promise<ICodeWindow>>();
+
+	private async openRemoteProject(project: IStudioRemoteProject): Promise<ICodeWindow[]> {
+		const existing = this.getWindows().find(window => {
+			const current = window.config?.studioRemoteProject;
+			return current?.id === project.id && current.owner === project.owner && window.win && !window.win.isDestroyed();
+		});
+		const key = project.owner + '/' + project.id;
+		const opening = this.openingRemoteProjects.get(key);
+		const current = existing ?? (opening && await opening);
+		if (current && current.win && !current.win.isDestroyed()) {
+			current.focus();
+			return [current];
+		}
+		// Remote projects have no local folder, terminal cwd or editor history to restore.
+		const pending = this.openInBrowserWindow({
+			forceNewWindow: true,
+			studioRemoteProject: project,
+			cli: { _: [], 'folder-uri': undefined, 'file-uri': undefined, wait: false },
+		});
+		this.openingRemoteProjects.set(key, pending);
+		try { return [await pending]; }
+		finally { this.openingRemoteProjects.delete(key); }
+	}
+
 	openEmptyWindow(openConfig: IOpenEmptyConfiguration, options?: IOpenEmptyWindowOptions): Promise<ICodeWindow[]> {
+		if (options?.studioRemoteProject !== undefined) {
+			const project = studioRemoteProject(options.studioRemoteProject);
+			return project ? this.openRemoteProject(project) : Promise.resolve([]);
+		}
 		const cli = this.environmentMainService.args;
 		const remoteAuthority = options?.remoteAuthority || undefined;
 		const forceEmpty = true;
@@ -1755,6 +1786,7 @@ export class WindowsMainService extends Disposable implements IWindowsMainServic
 			remoteAuthority: options.remoteAuthority,
 			workspace: options.workspace,
 			isStudioLaunchpad: !!options.studioLaunchpad,
+			studioRemoteProject: options.studioRemoteProject,
 			studioOpenedFromLibrary: options.studioOpenedFromLibrary,
 			studioProjectEntry: options.studioProjectEntry,
 			studioReleaseProject: await readStudioReleaseProject(isSingleFolderWorkspaceIdentifier(options.workspace) ? options.workspace.uri : undefined, getNLSLanguage()),

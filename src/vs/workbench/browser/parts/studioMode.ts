@@ -85,6 +85,7 @@ export interface StudioModeState {
 export function isStudioSteamToolAvailable(id: string | undefined): boolean {
 	if (id === 'info') { return false; } // Retired tool in an older workspace memento.
 	if (id === 'login' && !studioModeState.state.platform) { return false; }
+	if (studioModeState.remoteWindow) { return id === 'settings' || id === 'login' || id === 'browser'; }
 	return !studioModeState.state.releaseOnly || id !== 'editor' && id !== 'assistant';
 }
 
@@ -92,6 +93,7 @@ const stateChange = new Emitter<StudioModeState>();
 const modeChange = new Emitter<void>();
 export const studioModeStorageKeys = { mode: 'studio.workbenchMode', ideLayout: 'studio.ideLayout' } as const;
 export const studioModeState = {
+	remoteWindow: false,
 	openedFromLibrary: false,
 	startupEntry: undefined as IStudioProjectEntry | undefined,
 	releaseProject: undefined as IStudioReleaseProject | undefined,
@@ -116,7 +118,8 @@ export function shouldRecoverStudioIdeVisibility(storage: IStorageService): bool
 }
 
 /** Establish the release shell before layout, title controls, or editor restoration. */
-export function initializeStudioReleaseProject(project: IStudioReleaseProject | undefined, openedFromLibrary = false, startupEntry?: IStudioProjectEntry): void {
+export function initializeStudioReleaseProject(project: IStudioReleaseProject | undefined, openedFromLibrary = false, startupEntry?: IStudioProjectEntry, remoteWindow = false): void {
+	studioModeState.remoteWindow = remoteWindow;
 	studioModeState.openedFromLibrary = openedFromLibrary;
 	studioModeState.startupEntry = startupEntry;
 	if (!project) { return; }
@@ -124,6 +127,8 @@ export function initializeStudioReleaseProject(project: IStudioReleaseProject | 
 	studioModeState.state = { available: false, releaseOnly: true, projectUri: project.projectUri, project,
 		labels: { loading: studioLocaleStrings.loadingProject, showTools: studioLocaleStrings.showTools, hideTools: studioLocaleStrings.hideTools } };
 	studioWindowChrome.projectUri = project.projectUri;
+	// The remote frame also needs a first layout when native title bars have no switcher.
+	if (remoteWindow) { studioWindowChrome.active = true; }
 	studioModeState.setMode(true, true, true);
 }
 
@@ -306,7 +311,7 @@ export class StudioModeSwitcher extends Disposable {
 				const available = Math.max(0, projectWidth - rightInset - 8);
 				const compactWidth = Math.min(preferred, available, folderChrome ? projectWidth : Math.floor(projectWidth * 0.55));
 				dock.style.width = `${menuWidth ? Math.min(menuWidth - 1, available) : compactWidth}px`;
-				const showAccount = !!menuWidth && !(editors?.activeEditor instanceof StudioStartInput);
+				const showAccount = !studioModeState.remoteWindow && !!menuWidth && !(editors?.activeEditor instanceof StudioStartInput);
 				accountDock.hidden = !showAccount;
 				if (showAccount) {
 					accountDock.style.left = '0px';
@@ -341,7 +346,7 @@ export class StudioModeSwitcher extends Disposable {
 		const publishChrome = () => {
 			layoutTools();
 			studioWindowChrome.railHeight = studioModeState.steam && !studioModeState.state.releaseOnly ? 108 : 0;
-			studioWindowChrome.footerHeight = studioModeState.steam ? steamAccountFooterHeight : 0;
+			studioWindowChrome.footerHeight = studioModeState.steam && !studioModeState.remoteWindow ? steamAccountFooterHeight : 0;
 			studioWindowChrome.left = positionMode();
 			studioWindowChrome.active = studioModeState.steam;
 			studioWindowChrome.right = studioWindowChrome.active && toolsDock.parentElement === layout.mainContainer ? toolsDock.offsetWidth : 0;

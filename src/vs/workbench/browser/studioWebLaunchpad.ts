@@ -606,7 +606,7 @@ export class StudioWebLaunchpad extends Disposable {
 				.map(uri => uri.with({ scheme: Schemas.file, authority: '' }).toString());
 			if (!await this.commands.executeCommand<boolean>('studio.internalEditWorkspaceHistory', owner, 'import', local)) { return; }
 		} else { await this.workspaces.addRecentlyOpened(uris.map(folderUri => ({ folderUri }))); }
-		if (current()) { this.view.addProjects(uris.flatMap(uri => this.localUri(uri)?.toString() ?? [])); }
+		if (current()) { this.view.addProjects(uris.flatMap(uri => this.localUri(uri)?.toString() ?? []), true, 'folderImport'); }
 	}
 
 	private async pickAndOpen(kind: 'folder' | 'workspace'): Promise<void> {

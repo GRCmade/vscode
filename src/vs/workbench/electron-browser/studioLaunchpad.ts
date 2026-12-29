@@ -680,7 +680,7 @@ export class StudioLaunchpad extends Disposable {
 			if (this._store.isDisposed || owner !== this.account?.workspaceOwner) { return; }
 			for (const { folderUri } of folders) { this.missing.delete(folderUri.toString()); }
 			this.paint();
-			this.view.addProjects(folders.map(({ folderUri }) => folderUri.toString()));
+			this.view.addProjects(folders.map(({ folderUri }) => folderUri.toString()), true, 'folderImport');
 		} else {
 			const zh = this.language.startsWith('zh');
 			await this.view.message({ type: 'warning', message: zh ? '没有可导入的项目文件夹' : 'No project folders could be imported',

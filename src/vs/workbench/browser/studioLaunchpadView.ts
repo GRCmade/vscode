@@ -233,6 +233,21 @@ export class StudioLaunchpadView extends Disposable {
 				this.addProjects([uri], !!reveal && !this.element.hidden);
 				return true;
 			}));
+			this._register(CommandsRegistry.registerCommand('studio.internalGetSignInFolder', () => {
+				// Account settings cover the workbench while the user signs in.
+				if (this.active === 'workbench' && this.state?.platform && !this.state.account?.hasAccount && !this.state.libraryLoading && !this.state.libraryPreview) {
+					return this.workbench?.signInFolder();
+				}
+				return undefined;
+			}));
+			this._register(CommandsRegistry.registerCommand('studio.internalResumeSignInFolder', (_accessor, owner: string, uri: string) => {
+				const account = this.state?.account;
+				if (account?.signedIn && account.workspaceOwner === owner && account.scopeKey === owner && typeof uri === 'string' && uri.startsWith('file:///')) {
+					// The account menu can arrive before its library. Queue against the new owner only.
+					this.workbench?.addProjects([uri], this.active === 'workbench', 'signIn');
+					if (this.element.hidden) { this.updateLibraryVisibility(); }
+				}
+			}));
 			const { storage } = actions.botChats;
 			this.active = storage.isNew(StorageScope.PROFILE) && !storage.getBoolean(homeSeenKey, StorageScope.PROFILE) ? 'home' : 'workbench';
 		}
@@ -787,10 +802,10 @@ export class StudioLaunchpadView extends Disposable {
 	showSocial(section: 'activity' | 'people' | 'favorites'): void { if (this.profile) { this.select('profile'); this.profile.select(section); } }
 	showImportedProjects(): void { this.library.resetFilters(); this.select('library'); }
 
-	addProjects(uris: readonly string[], reveal = true): void {
+	addProjects(uris: readonly string[], reveal = true, source?: 'folderImport'): void {
 		if (!this.workbench || !uris.length) { return; }
 		if (reveal) { this.library.resetFilters(); this.select('workbench'); }
-		this.workbench.addProjects(uris, reveal);
+		this.workbench.addProjects(uris, reveal, source);
 	}
 
 	private remoteOwner(): string | undefined {

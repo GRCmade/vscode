@@ -304,11 +304,15 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			const target = this.selected;
 			const frame = target && this.frames.get(target);
 			if (this.contentVisible && this.home.element.hidden && target?.kind === 'bot' && frame instanceof BotChatFrame && frame.git && frame.git.id === target.id) {
-				frame.post({ action: 'git-preview', id: target.id });
+				if (frame.git.repository) {
+					this.actions.instantiation.invokeFunction(accessor => frame.openGit(accessor, this.area));
+				} else {
+					// Older project CLIs own the comparison dialog.
+					frame.post({ action: 'git-preview', id: target.id });
+				}
 			}
 		});
 		this.gitPreview.classList.add('lp-chat-git');
-		this.gitPreview.setAttribute('aria-haspopup', 'dialog');
 		this.gitPreview.append(this.gitBranch, icon('diff'), this.gitChanges, icon('sync'), this.gitSync);
 		this.gitPreview.hidden = true;
 		this.workingFolder = this.tool(t('Open working folder', '打开工作文件夹'), 'folder', () => {
@@ -2280,6 +2284,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const git = available && frame instanceof BotChatFrame && selected?.kind === 'bot' && frame.git?.id === selected.id ? frame.git : undefined;
 		this.gitPreview.hidden = !git;
 		if (git) {
+			if (git.repository) { this.gitPreview.removeAttribute('aria-haspopup'); }
+			else { this.gitPreview.setAttribute('aria-haspopup', 'dialog'); }
 			this.gitBranch.textContent = git.branch;
 			this.gitChanges.textContent = String(git.changed);
 			this.gitSync.textContent = `↓${git.behind} ↑${git.ahead}`;
@@ -2371,6 +2377,14 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			entryId,
 			isPlatform: () => this.platform,
 			folderTarget: tool => this.toolsFolderTarget(target, tool === 'assistant'),
+			gitDraftFolders: () => {
+				const session = this.groups.find(group => group.key === target.key)?.sessions.find(chat => chat.id === target.id);
+				// The first send pins the folder. Until then a draft may select
+				// another local folder already registered with this workbench.
+				if (session?.workdir || session?.messageCount || this.projects.get(target.uri)?.managed) { return []; }
+				return Array.from(this.projects.values()).filter(project => project.kind === 'folder' && !project.builtin && !project.managed)
+					.map(project => URI.parse(project.uri)).filter(uri => uri.scheme === Schemas.file);
+			},
 			owner: () => this.owner,
 			instantiation: this.actions.instantiation,
 			contextMenu: this.contextMenu,
@@ -2415,8 +2429,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		}
 		const kind = group.kind;
 		const requestContext = (frame: BotChatFrame) => this.makeToolsContext(target, kind, frame.request, workbenchLabels(kind, this.t).preview, group.entryId);
-		let created!: BotChatFrame;
-		created = new BotChatFrame(kind, this.actions, this.body, this.entryName(project, kind, group.entryId), {
+		const created: BotChatFrame = new BotChatFrame(kind, this.actions, this.body, this.entryName(project, kind, group.entryId), {
 			owner: this.owner, uri, projectId: group.projectId, entryId: group.entryId,
 			conversationId: kind === 'bot' ? target.id : undefined,
 			explicitConversation: kind === 'bot' ? (target.standby || target.explicit === true) : undefined,
@@ -2443,8 +2456,13 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			// Pinning from the rail can update an already warm page without activating it.
 			if ((!target.standby || target.pinPending) && hasHistory(group.kind) && this.visible) { this.reload.schedule(); }
 			target.pinPending = false;
-		}, reason => this.failed(target, reason), !!target.standby, accessor => requestContext(created)(accessor), () => {
-			if (target === this.selected && this.frames.get(target) === created) { this.updateToolsToggle(); }
+		}, reason => this.failed(target, reason), !!target.standby, accessor => requestContext(created)(accessor), turn => {
+			if (target === this.selected && this.frames.get(target) === created) {
+				if (turn && this.contentVisible && this.home.element.hidden && created.git?.id === target.id) {
+					this.actions.instantiation.invokeFunction(accessor => created.openGit(accessor, this.area, turn));
+				}
+				this.updateToolsToggle();
+			}
 		});
 		this.frames.set(target, created);
 		if (target === this.selected) { this.updateToolsToggle(); }

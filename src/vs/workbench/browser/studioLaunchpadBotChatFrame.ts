@@ -15,6 +15,7 @@ import type { IStorageService } from '../../platform/storage/common/storage.js';
 import type { IWebviewElement, IWebviewService } from '../contrib/webview/browser/webview.js';
 import type { IWebviewViewService } from '../contrib/webviewView/browser/webviewViewService.js';
 import { BotChatTools, type EntryNavigation, type BotChatPreview, type BotChatToolsContext, type BotChatToolsFolder, type LaunchpadToolId } from './studioLaunchpadBotChatTools.js';
+import type { GitStatus, GitToolRequest, GitTurn } from './studioLaunchpadGit.js';
 import type { LaunchpadProject } from './studioLaunchpadCards.js';
 
 export interface BotChatActions {
@@ -49,7 +50,9 @@ export class BotChatFrame extends Disposable {
 	private ready = false;
 	private loaded = false;
 	private busy = false;
-	git?: { id: string; branch: string; changed: number; ahead: number; behind: number };
+	git?: GitStatus;
+	private conversationId?: string;
+	private latestGitTurn?: string;
 	private tools?: BotChatTools;
 	private toolsInset = 36;
 	private lastToolsInset?: number;
@@ -58,8 +61,8 @@ export class BotChatFrame extends Disposable {
 	get dirty(): boolean { return this.busy || !!this.tools?.dirty; }
 	get toolsOpen(): boolean { return !!this.tools?.isOpen; }
 
-	constructor(private readonly kind: WorkbenchKind, actions: BotChatActions, body: HTMLElement, title: string, target: BotChatTarget, selected: (id?: string) => void, error: (reason: string) => void, standby = false,
-		private readonly createTools?: (accessor: ServicesAccessor) => BotChatToolsContext, gitChanged?: () => void) {
+	constructor(private readonly kind: WorkbenchKind, private readonly actions: BotChatActions, body: HTMLElement, title: string, target: BotChatTarget, selected: (id?: string) => void, error: (reason: string) => void, standby = false,
+		private readonly createTools?: (accessor: ServicesAccessor) => BotChatToolsContext, gitChanged?: (turn?: GitTurn) => void) {
 		super();
 		const viewType = entryWorkbenches[kind].view;
 		this.surface.className = 'lp-chat-surface';
@@ -76,10 +79,26 @@ export class BotChatFrame extends Disposable {
 		this._register(webview.onMessage(({ message }) => {
 			if (kind === 'bot' && message?.type === 'workflow-bot-git' && typeof message.id === 'string' && isUUID(message.id)) {
 				const git = message.git;
+				const repository = typeof git?.repository === 'string' && /^[a-f0-9]{64}$/.test(git.repository) ? git.repository : undefined;
+				const previous = this.git;
 				this.git = git && typeof git.branch === 'string' && git.branch.length <= 256
 					&& [git.changed, git.ahead, git.behind].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 1e9)
-					? { id: message.id, branch: git.branch, changed: git.changed, ahead: git.ahead, behind: git.behind } : undefined;
+					? { id: message.id, repository, branch: git.branch, changed: git.changed, ahead: git.ahead, behind: git.behind } : undefined;
+				if (previous?.repository !== this.git?.repository || previous?.id !== this.git?.id) {
+					if (this.git?.repository) { this.post({ action: 'git-tool-ready', id: this.git.id }); }
+					this.tools?.refreshGit();
+				}
 				gitChanged?.();
+				return;
+			}
+			if (kind === 'bot' && (message?.type === 'workflow-git-open' || message?.type === 'workflow-git-reply')) {
+				if (!this.git?.repository || this.git.id !== message.id || message.id !== this.conversationId) { return; }
+				if (message.type === 'workflow-git-open' && !this.surface.inert && this.ready && typeof message.messageId === 'string'
+					&& message.messageId.length > 0 && message.messageId.length <= 512 && Number.isSafeInteger(message.index) && message.index >= 0 && message.index < 10000) {
+					gitChanged?.({ messageId: message.messageId, index: message.index });
+				} else if (message.type === 'workflow-git-reply' && typeof message.requestId === 'string' && isUUID(message.requestId)) {
+					this.tools?.gitReply(message.requestId, message.result);
+				}
 				return;
 			}
 			if (message?.type === 'workflow-frame-ready') {
@@ -96,6 +115,14 @@ export class BotChatFrame extends Disposable {
 			} else {
 				if (message?.type !== 'workflow-bot-chat' || typeof message.id !== 'string' || !isUUID(message.id)) { return; }
 				if (!this.ready && target.conversationId && target.explicitConversation !== false && message.id !== target.conversationId) { return; }
+			}
+			if (kind === 'bot') {
+				const switched = this.conversationId !== message.id;
+				const gitTurn = typeof message.gitTurn === 'string' && message.gitTurn.length <= 512 ? message.gitTurn : undefined;
+				const completed = !switched && (this.busy && !message.busy || !!gitTurn && this.latestGitTurn !== gitTurn);
+				this.conversationId = message.id;
+				this.latestGitTurn = gitTurn;
+				if (switched || completed) { this.tools?.refreshGit(completed); }
 			}
 			this.busy = kind !== 'kanban' && message.busy === true;
 			this.deadline.cancel();
@@ -114,7 +141,17 @@ export class BotChatFrame extends Disposable {
 
 	private ensureTools(accessor: ServicesAccessor, area: HTMLElement): BotChatTools | undefined {
 		if (!this.tools && this.createTools) {
-			this.tools = this._register(new BotChatTools(area, this.createTools(accessor)));
+			this.tools = this._register(new BotChatTools(area, {
+				...this.createTools(accessor),
+				git: this.kind === 'bot' ? {
+					services: this.actions,
+					current: () => this.git?.id === this.conversationId ? this.git : undefined,
+					latestTurn: () => this.latestGitTurn,
+					send: request => {
+						if (!this.surface.inert && this.ready && this.conversationId === request.id) { this.post(request); }
+					},
+				} : undefined,
+			}));
 			this.tools.setVisible(!this.surface.inert);
 		}
 		return this.tools;
@@ -130,6 +167,11 @@ export class BotChatFrame extends Disposable {
 		const next = open ?? !this.toolsOpen;
 		if (!next && !this.tools) { return; }
 		this.ensureTools(accessor, area)?.setOpen(next);
+	}
+
+	openGit(accessor: ServicesAccessor, area: HTMLElement, turn?: GitTurn): void {
+		if (!this.ready || this.surface.inert || this._store.isDisposed) { return; }
+		this.ensureTools(accessor, area)?.openGit(turn);
 	}
 
 	openTool(accessor: ServicesAccessor, area: HTMLElement, id: LaunchpadToolId): Promise<void> {
@@ -204,7 +246,7 @@ export class BotChatFrame extends Disposable {
 		});
 	}
 
-	post(botChat: BotChatRequest): void {
+	post(botChat: BotChatRequest | GitToolRequest): void {
 		if (this.kind === 'kanban') { return; }
 		void this.webview.postMessage(this.kind === 'workflow' ? { type: 'workflow-host', workflowRun: botChat } : { type: 'workflow-host', botChat });
 	}

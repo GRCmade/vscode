@@ -27,6 +27,7 @@ import { IEditorGroup, IEditorGroupsService, IEmbeddedEditorPart } from '../serv
 import { registerEditorOpenTarget } from '../services/editor/common/editorOpenTarget.js';
 import { IEditorService, PreferredGroup } from '../services/editor/common/editorService.js';
 import { FolderBrowser } from './studioFolderBrowser.js';
+import { LaunchpadGitTool, type GitToolConnection, type GitTurn } from './studioLaunchpadGit.js';
 import { button, element, icon, type LaunchpadLabel } from './studioLaunchpadPicker.js';
 
 export interface EntryNavigation {
@@ -35,7 +36,7 @@ export interface EntryNavigation {
 export type BotChatPreview = { kind: 'file'; uri: URI; view?: string; line?: number; column?: number; original?: URI }
 	| { kind: 'browser'; url: string } | { kind: 'panel' | 'project' } | { kind: 'workbench'; target: EntryNavigation };
 
-export type LaunchpadToolId = 'editor' | 'settings' | 'login' | 'assistant' | 'trace' | 'terminal' | 'browser' | 'project';
+export type LaunchpadToolId = 'git' | 'editor' | 'settings' | 'login' | 'assistant' | 'trace' | 'terminal' | 'browser' | 'project';
 
 export interface BotChatToolsFolder {
 	readonly uri: URI;
@@ -51,6 +52,8 @@ export interface BotChatToolsContext {
 	readonly projectUri: string;
 	readonly entryId?: string;
 	readonly isPlatform: () => boolean;
+	readonly git?: GitToolConnection;
+	readonly gitDraftFolders?: () => readonly URI[];
 	readonly folderTarget: (tool?: LaunchpadToolId) => BotChatToolsFolder | undefined;
 	readonly owner: () => string | null;
 	readonly instantiation: IInstantiationService;
@@ -70,6 +73,7 @@ interface ToolDefinition {
 
 const toolDefinitions: readonly ToolDefinition[] = [
 	{ id: 'editor', icon: 'code' },
+	{ id: 'git', icon: 'source-control' },
 	{ id: 'settings', icon: 'settings-gear', command: true },
 	{ id: 'login', icon: 'sign-in', command: true },
 	{ id: 'assistant', icon: studioBotIcon },
@@ -121,6 +125,7 @@ export class BotChatTools extends Disposable {
 	private folderBrowser?: { uri: string; instance: FolderBrowser; resize: ResizeObserver };
 	private folderOverride?: BotChatToolsFolder;
 	private lastDefaultFolderUri?: string;
+	private git?: LaunchpadGitTool;
 	private active?: LaunchpadToolId;
 	private visible = true;
 	private paneOpen = false;
@@ -198,6 +203,7 @@ export class BotChatTools extends Disposable {
 		this._register(toDisposable(() => {
 			observer.disconnect();
 			this.disposeFolderBrowser();
+			this.git?.dispose();
 			for (const entry of this.parts.values()) { entry.disposables.dispose(); }
 			this.parts.clear();
 			this.anchor.remove();
@@ -285,6 +291,7 @@ export class BotChatTools extends Disposable {
 		const { t } = this.ctx;
 		switch (id) {
 			case 'editor': return t('Editor', '编辑器');
+			case 'git': return 'Git';
 			case 'settings': return t('Settings', '设置');
 			case 'login': return t('Sign In', '登录');
 			case 'assistant': return t('steamharness assistant', 'steamharness 助手');
@@ -299,6 +306,7 @@ export class BotChatTools extends Disposable {
 		const { t } = this.ctx;
 		switch (id) {
 			case 'editor': return t('Browse and edit current project files', '浏览并编辑当前项目文件');
+			case 'git': return t('Review changes and manage source control', '查看变更并管理源代码');
 			case 'settings': return t('Manage Studio settings', '管理 Studio 设置');
 			case 'login': return t('Sign in to SteamHarness', '登录 SteamHarness');
 			case 'assistant': return t('Work with steamharness assistant', '使用 steamharness 助手协作');
@@ -311,6 +319,8 @@ export class BotChatTools extends Disposable {
 
 	private isToolAvailable(id: LaunchpadToolId, opening = false): boolean {
 		switch (id) {
+			case 'git':
+				return !!this.ctx.git?.current()?.repository;
 			case 'editor':
 			case 'settings':
 			case 'browser':
@@ -602,8 +612,31 @@ export class BotChatTools extends Disposable {
 		this.layout();
 	}
 
+	openGit(turn?: GitTurn): void {
+		if (!this.visible || !this.ctx.git?.current()?.repository || this._store.isDisposed) { return; }
+		if (this.git && !this.git.matches()) { this.git.dispose(); this.git = undefined; }
+		this.git ??= new LaunchpadGitTool(this.body, this.ctx, this.ctx.git);
+		this.paneOpen = true;
+		this.active = 'git';
+		this.tools.add('git');
+		this.git.show(turn);
+		this.renderTabs();
+		this.layout();
+	}
+
+	refreshGit(completed = false): void {
+		if (this.git && !this.git.matches()) { void this.closeTool('git'); }
+		else if (completed) { this.git?.turnCompleted(); }
+		if (!this.active) { this.renderHome(); }
+	}
+
+	gitReply(requestId: string, result: { type?: string; status?: string }): void {
+		this.git?.accept(requestId, result);
+	}
+
 	async openTool(id: LaunchpadToolId, forceNew = false): Promise<void> {
 		if (this._store.isDisposed || !this.isToolAvailable(id, true)) { return; }
+		if (id === 'git') { this.openGit(); return; }
 		if (id === 'settings') {
 			await this.ctx.commands.executeCommand('studio.openSettings');
 			return;
@@ -842,6 +875,7 @@ export class BotChatTools extends Disposable {
 				(group as { close(): void }).close();
 			}
 		}
+		if (id === 'git') { this.git?.dispose(); this.git = undefined; }
 		this.tools.delete(id);
 		this.populated.delete(id);
 		if (id === 'editor') { this.emptyEditor = false; }
@@ -906,7 +940,8 @@ export class BotChatTools extends Disposable {
 		const showFiles = !hidden && active === 'editor' && this.filesOpen && this.canShowFiles();
 		const showEmpty = !hidden && active === 'editor' && !hasInput && !showFiles;
 		this.home.hidden = !showHome;
-		this.stage.hidden = hidden || showHome;
+		this.stage.hidden = hidden || showHome || active === 'git';
+		this.git?.setVisible(active === 'git');
 		this.editorSlot.hidden = !showEmpty && !(!!active && hasInput);
 		this.empty.hidden = !showEmpty;
 		if (showEmpty && this.empty.parentElement !== this.editorSlot) {

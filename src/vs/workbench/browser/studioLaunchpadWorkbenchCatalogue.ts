@@ -18,9 +18,11 @@ export interface Chat {
 	workdir?: string;
 }
 interface History { key: string; archivedCount?: number; uris: string[]; projectId: string; entryId: string; sessions: Chat[]; unavailable?: boolean }
-export interface Group extends History { kind: EntryKind; historyKey?: string }
+export interface Group extends History { kind: EntryKind; historyKey?: string; remote?: true; offline?: boolean }
 interface Catalogue { groups: History[]; blocked: { uri: string; entryId?: string }[] }
 interface Target { uri: string; projectId?: string; entryId?: string }
+interface RemoteRead { target: Required<Target>; signature?: string; reading?: object; next: number }
+const remoteUri = (uri: string) => /^https?:\/\//.test(uri);
 
 function includesTarget(targets: Target[], uri: string, entryId?: string, projectId?: string): boolean {
 	return targets.some(target => target.uri === uri && (!target.entryId || target.entryId === entryId)
@@ -38,7 +40,8 @@ function filterGroups(groups: Group[], targets: Target[]): Group[] {
 }
 
 export function workbenchEntries(project: LaunchpadProject): WorkbenchEntry[] {
-	if (project.remote || project.previewOnly || project.missing) { return []; }
+	if (project.previewOnly || project.missing) { return []; }
+	if (project.remote && (!project.projectId || !project.entries?.length || !remoteUri(project.uri))) { return []; }
 	const supports = (kind: string | undefined): kind is WorkbenchKind => kind === 'bot' ||
 		(!project.managed && project.kind === 'folder' && (kind === 'workflow' || kind === 'kanban'));
 	if (project.entries?.length) {
@@ -64,6 +67,8 @@ export class WorkbenchCatalogue {
 	private signature = '';
 	private reading?: { next?: (changed: boolean) => void };
 	private targets: Target[] = [];
+	private readonly remote = new Map<string, RemoteRead>();
+	private localTargets: Target[] = [];
 	private members: Target[] = [];
 	private targetKey = '';
 	groups: Group[] = [];
@@ -131,6 +136,14 @@ export class WorkbenchCatalogue {
 
 	get hasMembers(): boolean { return this.members.length > 0; }
 
+	get resolvingRemote(): boolean { return [...this.remote.values()].some(slot => !slot.signature); }
+
+	ready(uri: string, entryId?: string): boolean {
+		if (!remoteUri(uri)) { return this.loaded && !this.failed; }
+		return this.groups.some(group => group.remote && group.uris.includes(uri) && group.entryId === entryId
+			&& !(group.unavailable && this.remote.get(group.key)?.reading));
+	}
+
 	update(entries: (Target & { joined: boolean })[]): void {
 		const targets = entries.map(({ uri, projectId, entryId }) => ({ uri, projectId, entryId }));
 		this.members = entries.filter(entry => entry.joined);
@@ -145,23 +158,60 @@ export class WorkbenchCatalogue {
 		// Drop removed copies immediately, even when the remaining provider is offline.
 		this.groups = filterGroups(this.groups, targets);
 		this.blocked = this.blocked.filter(item => includesTarget(targets, item.uri, item.entryId));
-		if (this.kind === 'folder' || !targets.length) {
-			this.groups = targets.map(({ uri }) => ({ kind: this.kind, key: JSON.stringify([this.kind, uri]), uris: [uri], projectId: '', entryId: '', sessions: [] }));
-			this.loaded = true;
+		this.localTargets = targets.filter(target => !remoteUri(target.uri));
+		this.remote.clear();
+		for (const { uri, projectId, entryId } of targets) {
+			if (!remoteUri(uri) || !entryId || !projectId) { continue; }
+			const key = JSON.stringify(['remote', this.kind, projectId, entryId, uri]);
+			this.remote.set(key, { target: { uri, projectId, entryId }, signature: JSON.stringify(this.groups.find(group => group.key === key)), next: 0 });
 		}
+		if (this.kind === 'folder') {
+			this.groups = targets.map(({ uri }) => ({ kind: this.kind, key: JSON.stringify([this.kind, uri]), uris: [uri], projectId: '', entryId: '', sessions: [] }));
+		}
+		this.loaded = this.kind === 'folder' || !this.localTargets.length;
 	}
 
 	get refreshing(): boolean { return !!this.reading; }
 
-	invalidate(): void { this.reading = undefined; }
+	invalidate(): void {
+		this.reading = undefined;
+		for (const slot of this.remote.values()) { slot.reading = undefined; slot.next = 0; }
+	}
 
-	async refresh(commands: ICommandService, complete: (changed: boolean) => void, protectedIds?: string[]): Promise<void> {
+	// Keep slow hosts independent of the local history worker and of each other.
+	private refreshRemote(commands: ICommandService, complete: (changed: boolean) => void, force: boolean): void {
+		for (const [key, slot] of this.remote) {
+			if (slot.reading || !force && Date.now() < slot.next) { continue; }
+			const { uri, projectId, entryId } = slot.target;
+			const read = slot.reading = {};
+			void commands.executeCommand<Pick<Group, 'sessions' | 'unavailable' | 'offline'>>('studio.internalRemoteWorkbenchTasks', this.kind,
+				{ owner: this.owner, uri, projectId, entryId }).catch(() => undefined).then(result => {
+				if (slot.reading !== read || this.remote.get(key) !== slot) { return; }
+				slot.reading = undefined;
+				const unavailable = !result || !!result.unavailable;
+				slot.next = Date.now() + (unavailable ? 8000 : 2000);
+				const group: Group = { key, kind: this.kind, projectId, entryId, uris: [uri], remote: true, unavailable,
+					offline: result?.offline, sessions: unavailable || this.kind === 'kanban' ? [] : result.sessions };
+				const signature = JSON.stringify(group);
+				if (signature === slot.signature) { complete(false); return; }
+				slot.signature = signature;
+				const index = this.groups.findIndex(item => item.key === key);
+				if (index < 0) { this.groups.push(group); } else { this.groups[index] = group; }
+				complete(true);
+			});
+		}
+	}
+
+	async refresh(commands: ICommandService, complete: (changed: boolean) => void, protectedIds?: string[], force = false): Promise<void> {
 		if (this.kind === 'folder' || !this.targets.length) { return; }
+		this.refreshRemote(commands, complete, force);
+		const local = this.localTargets;
+		if (!local.length) { return; }
 		if (this.reading) { this.reading.next = complete; return; }
 		const read: NonNullable<WorkbenchCatalogue['reading']> = {};
 		this.reading = read;
 		try {
-			const result = await commands.executeCommand<Catalogue>(entryWorkbenches[this.kind].list, this.owner, this.targets, protectedIds).catch(() => undefined);
+			const result = await commands.executeCommand<Catalogue>(entryWorkbenches[this.kind].list, this.owner, local, protectedIds).catch(() => undefined);
 			if (this.reading !== read) { return; }
 			this.loaded = true;
 			if (!result) {
@@ -176,10 +226,10 @@ export class WorkbenchCatalogue {
 			if (changed) {
 				this.signature = signature;
 				this.blocked = result.blocked;
-				this.groups = result.groups.map(group => {
+				this.groups = [...this.groups.filter(group => group.remote), ...result.groups.map(group => {
 					const key = JSON.stringify([this.kind, group.key]);
 					return { ...group, kind: this.kind, key, historyKey: group.key, sessions: this.kind === 'kanban' ? [] : group.sessions ?? this.groups.find(g => g.key === key)?.sessions ?? [] };
-				});
+				})];
 			}
 			complete(changed);
 		} finally {

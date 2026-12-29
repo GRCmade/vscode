@@ -404,7 +404,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				// Older snapshots moved the active entry to the front. Restore the library order for those rows.
 				if (this.preview.length && this.preview[0].selected === undefined) {
 					this.preview[0].selected = true;
-					const order = new Map([...state.recent, ...state.builtinProjects ?? []].map((project, i) => [this.actions.localUri(project), i]));
+					const order = new Map([...state.recent, ...state.builtinProjects ?? []].map((project, i) => [this.projectUri(project), i]));
 					for (const item of this.preview) {
 						const index = order.get(item.uri);
 						if (index !== undefined && state.recent[index]?.managed) { item.managed = true; }
@@ -443,7 +443,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		}
 		this.projects.clear();
 		for (const project of [...state.recent, ...state.builtinProjects ?? [], ...state.windows]) {
-			const uri = this.actions.localUri(project);
+			const uri = this.projectUri(project);
 			if (uri && workbenchEntries(project).length && (project.builtin || !this.projects.has(uri))) { this.projects.set(uri, project); }
 		}
 		if (this.imports.size) { this.applyImports(); }
@@ -468,7 +468,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.applyImports();
 		if (reveal && this.contentVisible) {
 			const source = this.pending && this.sources.get(this.pending.kind);
-			if (source?.loaded && !source.failed) { this.reconcile(); }
+			if (this.pending && source?.ready(this.pending.uri, this.pending.entryId)) { this.reconcile(); }
 			else if (this.pending || this.imports.get(uris[0])?.reveal) { this.beginSwitch(); }
 		}
 	}
@@ -541,10 +541,14 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.refreshAll = false;
 		// Start I/O before laying out the sidebar. Metadata-only updates can reuse completed catalogues.
 		for (const source of this.sources.values()) {
-			if (!source.refreshing && (refreshAll || !source.loaded || source.failed)) { this.refresh(source); }
+			if (source.resolvingRemote || !source.refreshing && (refreshAll || !source.loaded || source.failed)) { this.refresh(source); }
 		}
 		this.reconcile();
 	}, 0));
+
+	private projectUri(project: LaunchpadProject): string | undefined {
+		return project.remote ? project.uri : this.actions.localUri(project);
+	}
 
 	private updateTargets(source: WorkbenchCatalogue): void {
 		// An explicit preview needs a runtime, not a membership. Keep it only while requested or mounted.
@@ -561,7 +565,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	}
 
 	isJoined(project: LaunchpadProject, entry: WorkbenchEntry): boolean {
-		const uri = this.actions.localUri(project);
+		const uri = this.projectUri(project);
 		return !!uri && !!this.sources.get(entry.type)?.isJoined(uri, project, entry.entryId);
 	}
 
@@ -594,7 +598,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	}
 
 	openPreview(project: LaunchpadProject, entry: WorkbenchEntry, navigation?: EntryNavigation, complete?: (result?: EntryOpenResult) => void): void {
-		const uri = this.actions.localUri(project);
+		const uri = this.projectUri(project);
 		const current = uri && this.projects.get(uri);
 		if (!this.visible || !uri || !current || current.projectId !== project.projectId ||
 			!workbenchEntries(current).some(item => item.type === entry.type && item.entryId === entry.entryId)) { complete?.(); return; }
@@ -604,12 +608,12 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.cancelPending();
 		this.pending = { kind: entry.type, uri, entryId: entry.entryId, preview: current, navigation, complete };
 		this.updateTargets(source);
-		if (source.loaded && !source.failed && !navigation) { this.reconcile(); }
+		if (source.ready(uri, entry.entryId) && !navigation) { this.reconcile(); }
 		else { this.beginSwitch(); this.refresh(source); }
 	}
 
 	joinAndReveal(project: LaunchpadProject, entry: WorkbenchEntry, newTask = false): void {
-		const uri = this.actions.localUri(project);
+		const uri = this.projectUri(project);
 		const current = uri && this.projects.get(uri);
 		const { type: kind, entryId } = entry;
 		if (!this.visible || !uri || !current || current.projectId !== project.projectId ||
@@ -624,7 +628,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			this.updateTargets(source);
 			this.membershipChanged();
 		}
-		if (source.loaded && !source.failed) { this.reconcile(); }
+		if (source.ready(uri, entryId)) { this.reconcile(); }
 		else {
 			if (!this.load.isScheduled()) { this.refresh(source); }
 			this.beginSwitch();
@@ -633,11 +637,11 @@ export class LaunchpadEntryWorkbench extends Disposable {
 
 	refreshActivity(): void {
 		for (const source of this.sources.values()) {
-			if (hasHistory(source.kind)) { this.refresh(source); }
+			if (hasHistory(source.kind) || source.groups.some(group => group.remote && group.unavailable)) { this.refresh(source); }
 		}
 	}
 
-	private refresh(source: WorkbenchCatalogue): void {
+	private refresh(source: WorkbenchCatalogue, force = false): void {
 		if (!this.visible || this._store.isDisposed) { return; }
 		const navigation = this.navigation;
 		const requested = this.pending?.navigation;
@@ -650,7 +654,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			if (!source.failed) { this.trimFrames(navigation); }
 			if (changed) { this.commandCenter.update(); }
 			if (changed || this.pending?.kind === source.kind || (this.selected?.waitingForInstall && this.selected.kind === source.kind)) { this.reconcile(source, requested); }
-		}, protectedIds);
+		}, protectedIds, force);
 	}
 
 	private get selectionKey(): string { return 'studio.launchpad.selection:' + JSON.stringify(this.owner); }
@@ -670,10 +674,10 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	}
 
 	private saveSnapshot(): void {
-		if (this.scope && !this.suspended && !this.incomplete && this.loaded && ![...this.sources.values()].some(s => s.failed)) {
+		if (this.scope && !this.suspended && !this.incomplete && this.loaded && ![...this.sources.values()].some(s => s.failed || s.resolvingRemote)) {
 			const copies = this.copies();
 			const variants = this.copyVariants(copies);
-			writeWorkbenchSnapshot(this.actions.storage, this.scope, copies.map(copy => ({
+			writeWorkbenchSnapshot(this.actions.storage, this.scope, copies.filter(copy => !copy.remote).map(copy => ({
 				...copy, location: this.rowLocation(copy, variants.get(copy.uri)),
 				position: this.order.position(copy.pinnedAt ? 'pinned' : 'projects', copy.orderKey),
 			})), (group, chat) => this.order.position('pinned-chats', pinnedKey(group, chat)), this.selected);
@@ -904,7 +908,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			if (source.failed && target.navigation) {
 				this.pending = undefined; target.complete?.(); this.empty(); return;
 			}
-			if (source.loaded && !source.failed) {
+			if (source.ready(target.uri, target.entryId)) {
 				this.pending = undefined;
 				const group = source.groups.find(g => g.uris.includes(target.uri) && (!target.entryId || g.entryId === target.entryId));
 				if (group && !group.unavailable) {
@@ -928,12 +932,13 @@ export class LaunchpadEntryWorkbench extends Disposable {
 					this.selectEntry(group, target.uri, target.newTask); return;
 				}
 				target.complete?.();
+				if (group?.remote) { this.remoteRetry(group, target.uri, target.newTask); return; }
 				if (target.kind !== 'folder') { this.notifications.warn(workbenchLabels(target.kind, this.t).check); }
 			}
 		} else if (!this.selected && (this.home.element.hidden || this.intent) && this.contentVisible && ![...this.imports.values()].some(request => request.reveal)) {
 			if (this.restore()) { return; }
 			if (this.restoring && !this.fallback.isScheduled()) { this.fallback.schedule(); }
-			if (!this.loaded || this.incomplete && this.restoring && (this.intent || this.actions.storage.get(this.selectionKey, StorageScope.PROFILE))) {
+			if (!this.loaded || (this.incomplete || [...this.sources.values()].some(source => source.resolvingRemote)) && this.restoring && (this.intent || this.actions.storage.get(this.selectionKey, StorageScope.PROFILE))) {
 				this.render(); this.empty(); return;
 			}
 			this.restoring = false;
@@ -967,7 +972,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		if (this.pending) {
 			const { kind, uri, entryId } = this.pending;
 			const source = this.sources.get(kind)!;
-			if (kind !== 'folder' && source.failed) {
+			if (kind !== 'folder' && source.failed && !this.projects.get(uri)?.remote) {
 				this.showRetry(workbenchLabels(kind, this.t).failed, () => {
 					this.showProjectTransition(uri, kind, entryId);
 					this.refresh(source);
@@ -1039,11 +1044,12 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		for (const project of projects) {
 			const { type, entryId } = project.entry;
 			const source = this.sources.get(type)!;
-			const uri = this.actions.localUri(project)!;
+			const uri = this.projectUri(project)!;
 			const blocked = source.blocked.some(item => item.uri === uri && (!item.entryId || item.entryId === entryId));
 			const location = variants.get(project.uri)?.location;
-			const detail = [typeLabel(type, this.t), project.builtin ? this.t('Built-in', '内置项目') : project.distribution && edition(project, this.t),
-				displayVersion(project.version), location || (!project.builtin && project.path)].filter(Boolean).join(' · ');
+			const group = project.remote ? source.groups.find(item => item.uris.includes(uri) && item.entryId === entryId) : undefined;
+			const detail = [typeLabel(type, this.t), project.remote ? this.remoteLabel(group) : project.builtin ? this.t('Built-in', '内置项目') : project.distribution && edition(project, this.t),
+				displayVersion(project.version), location || (!project.builtin && !project.remote && project.path)].filter(Boolean).join(' · ');
 			const pinnedAt = source.pinnedAt(uri, project, entryId);
 			const section = pinnedAt ? 'pinned' : 'projects';
 			const orderKey = source.orderKey(uri, project, entryId);
@@ -1107,7 +1113,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 						placeholder: workflow ? t('Choose a workflow', '选择工作流') : t('Choose a Bot', '选择 Bot'),
 						empty: workflow ? t('No available workflows', '暂无可用的工作流') : t('No available Bots', '暂无可用的 Bot'),
 						options: () => entries.map(copy => ({ id: this.entryKey(copy.group, copy.hostUri), label: copy.name, description: copy.path,
-							glyph: workflow ? this.entryGlyph(kind) : studioBotIcon, avatarUrl: copy.avatarUrl, run: () => start(copy) })),
+							glyph: copy.remote ? 'remote' : workflow ? this.entryGlyph(kind) : studioBotIcon, avatarUrl: copy.remote ? undefined : copy.avatarUrl, run: () => start(copy) })),
 					});
 				} });
 			}
@@ -1124,7 +1130,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			if (query && !detail && ![label, copy.name, chat.id, copy.group.entryId].some(value => value.toLocaleLowerCase().includes(needle))) { continue; }
 			const results = workflow ? runs : chats;
 			if (!query && results.length >= 5) { continue; }
-			results.push({ id: JSON.stringify([copy.group.key, chat.id, copy.hostUri]), label, glyph: workflow ? 'history' : 'comment',
+			results.push({ id: JSON.stringify([copy.group.key, chat.id, copy.hostUri]), label, glyph: copy.remote ? 'remote' : workflow ? 'history' : 'comment',
 				section: workflow ? t('Workflow runs', '工作流运行记录') : t('Chats', '对话'), description: copy.name, detail, alwaysShow: true,
 				run: () => {
 					const group = current(copy), record = group?.sessions.find(s => s.id === chat.id);
@@ -1137,7 +1143,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			const entry = copy.entries?.[0];
 			const description = [entry && !copy.name.includes(entry.name) ? entry.name : undefined, copy.path].filter(Boolean).join(' · ');
 			options.push({ id: this.entryKey(copy.group, copy.hostUri), section: t('Workbench projects', '工作台项目'),
-				label: copy.name, description, glyph: this.entryGlyph(copy.group.kind), avatarUrl: projectAvatarSource(copy.avatarUrl, copy.projectType),
+				label: copy.name, description, glyph: copy.remote ? 'remote' : this.entryGlyph(copy.group.kind), avatarUrl: copy.remote ? undefined : projectAvatarSource(copy.avatarUrl, copy.projectType),
 				alwaysShow: !!query && [copy.group.entryId, copy.group.kind, typeLabel(copy.group.kind, t), copy.projectId, copy.version, edition(copy, t)].some(value => value?.toLocaleLowerCase().includes(needle)),
 				run: () => { const group = current(copy); if (group) { this.selectEntry(group, copy.hostUri); } },
 			});
@@ -1164,8 +1170,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			placeholder: t('Add a project or folder by name or path', '按名称或路径添加项目或文件夹'), empty: t('No projects to add', '暂无可加入的项目'),
 			options: () => this.projectEntries(false).map(project => ({
 				id: JSON.stringify([project.entry.type, project.uri, project.projectId, project.entry.entryId]), label: project.name,
-				description: [typeLabel(project.entry.type, t), project.builtin ? t('Built-in', '内置项目') : project.distribution && edition(project, t), displayVersion(project.version), project.path].filter(Boolean).join(' · '),
-				glyph: this.entryGlyph(project.entry.type), avatarUrl: projectAvatarSource(project.avatarUrl, project.entry.type),
+				description: [typeLabel(project.entry.type, t), project.remote ? this.remoteLabel() : project.builtin ? t('Built-in', '内置项目') : project.distribution && edition(project, t), displayVersion(project.version), project.path].filter(Boolean).join(' · '),
+				glyph: project.remote ? 'remote' : this.entryGlyph(project.entry.type), avatarUrl: project.remote ? undefined : projectAvatarSource(project.avatarUrl, project.entry.type),
 				run: () => { if (this.sources === membership && !this.isJoined(project, project.entry)) { this.joinAndReveal(project, project.entry, newTask); } },
 			})),
 		});
@@ -1182,7 +1188,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			let first = true;
 			for (const project of projects) {
 				const location = variants.get(project.uri)?.location;
-				const detail = [typeLabel(project.projectType, t), project.builtin ? t('Built-in', '内置项目') : project.managed ? project.path : project.distribution && edition(project, t), displayVersion(project.version), location].filter(Boolean).join(' · ');
+				const detail = [typeLabel(project.projectType, t), project.remote ? this.remoteLabel() : project.builtin ? t('Built-in', '内置项目') : project.managed ? project.path : project.distribution && edition(project, t), displayVersion(project.version), location].filter(Boolean).join(' · ');
 				if (first) { list.append(element('small', 'lp-chat-option-heading', label)); }
 				first = false;
 				const row = button('', '', () => {
@@ -1191,7 +1197,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				}, 'lp-index-row');
 				const caption = element('span', 'lp-chat-option-caption');
 				caption.append(element('span', 'lp-ellipsis', project.name), element('small', 'lp-ellipsis', detail));
-				row.append(projectMark(project), caption, joining ? element('span', 'lp-chat-join', t('Add', '加入')) : icon('chevron-right'));
+				row.append(project.remote ? icon('remote') : projectMark(project), caption, joining ? element('span', 'lp-chat-join', t('Add', '加入')) : icon('chevron-right'));
 				row.title = [project.name, detail, project.path].filter(Boolean).join('\n');
 				list.append(row);
 			}
@@ -1312,7 +1318,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	}
 
 	async remove(expected: LaunchpadProject, kind: EntryKind, entryId?: string): Promise<void> {
-		const uri = this.actions.localUri(expected);
+		const uri = this.projectUri(expected);
 		const source = this.sources.get(kind);
 		if (!source || !uri) { return; }
 		const currentProject = () => this.projects.get(uri);
@@ -1326,7 +1332,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const name = this.entryName(project, kind, entryId);
 		const confirmRemove = await this.picker.message({
 			message: this.t(`Remove “${name}” from Workbench?`, `将「${name}」从工作台移除？`),
-			detail: this.t('This removes only the Workbench entry, not the files on disk.', '仅从工作台移除，不会删除本机文件。'),
+			detail: project.remote ? this.t('The remote project and its tasks will stay in the library.', '远程项目及其任务仍会保留在项目仓库中。') : this.t('This removes only the Workbench entry, not the files on disk.', '仅从工作台移除，不会删除本机文件。'),
 			buttons: [this.t('Remove', '移除'), this.t('Cancel', '取消')],
 			cancelId: 1, defaultId: 1,
 		});
@@ -1390,11 +1396,26 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.refresh(source);
 	}
 
-	private updateCurrentName(name = '', preview = false): void {
-		if (this.currentLabel.textContent !== name) { this.currentLabel.textContent = this.currentName.title = name; }
+	private remoteLabel(group?: Group): string {
+		return group?.offline ? this.t('Remote host offline', '远程主机离线') : group?.unavailable
+			? this.t('Remote project unavailable', '远程项目不可用') : this.t('Remote execution', '远程执行');
+	}
+
+	private remoteMark(group?: Group): HTMLElement {
+		const mark = icon(group?.unavailable ? 'remote-explorer' : 'remote');
+		mark.classList.add('lp-workbench-remote');
+		mark.title = mark.ariaLabel = this.remoteLabel(group);
+		return mark;
+	}
+
+	private updateCurrentName(name = '', preview = false, group?: Group): void {
+		this.currentName.querySelector('.lp-workbench-remote')?.remove();
+		if (group?.remote) { this.currentName.prepend(this.remoteMark(group)); }
+		if (this.currentLabel.textContent !== name) { this.currentLabel.textContent = name; }
+		this.currentName.title = group?.remote ? [name, this.remoteLabel(group)].join(' · ') : name;
 		this.currentName.hidden = !name;
 		this.currentName.disabled = preview;
-		this.currentName.ariaLabel = preview ? name : `${name} · ${this.t('Project actions', '项目操作')}`;
+		this.currentName.ariaLabel = preview ? this.currentName.title : `${this.currentName.title} · ${this.t('Project actions', '项目操作')}`;
 	}
 
 	private selectedFolderPath(): string | undefined {
@@ -1407,7 +1428,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	}
 
 	private chatFolderPath(project: LaunchpadProject, chat?: Chat): string | undefined {
-		if (!this.actions.localUri(project)) { return; }
+		if (project.remote || !this.actions.localUri(project)) { return; }
 		return project.managed ? (project.path || chat?.workdir) : chat?.workdir;
 	}
 
@@ -1480,11 +1501,11 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				toAction({ id: 'studio.workbench.togglePin', label, class: 'codicon codicon-' + (pinned ? 'pinned' : 'pin'), run: toggle }),
 				toAction({ id: 'studio.workbench.details', label: this.t('Project details', '项目详情'), class: 'codicon codicon-settings-gear', run: details }),
 				new Separator(),
-				toAction({ id: 'studio.workbench.reveal', label: this.reveal ? this.t('Show in file manager', '在文件管理器中显示') : this.t('Copy path', '复制路径'),
-					class: 'codicon codicon-folder-opened', run: () => { if (current()) { (this.reveal ?? this.copyPath)(project); } } }),
+				toAction({ id: 'studio.workbench.reveal', label: project.remote ? this.t('Copy project link', '复制项目链接') : this.reveal ? this.t('Show in file manager', '在文件管理器中显示') : this.t('Copy path', '复制路径'),
+					class: project.remote ? 'codicon codicon-link' : 'codicon codicon-folder-opened', run: () => { if (current()) { (project.remote ? this.copyPath : this.reveal ?? this.copyPath)(project); } } }),
 			];
 			// Home rows survive history refreshes. Resolve the live entry when the menu opens.
-			const group = hasHistory(kind) && source.groups.find(g => g.uris.includes(uri) && (!entryId || g.entryId === entryId));
+			const group = !project.remote && hasHistory(kind) && source.groups.find(g => g.uris.includes(uri) && (!entryId || g.entryId === entryId));
 			if (group) {
 				actions.push(new Separator(), toAction({ id: 'studio.workbench.archive', class: 'codicon codicon-archive',
 					label: kind === 'workflow' ? this.t('Archive runs', '存档运行记录') : this.t('Archive chats', '存档对话'),
@@ -1679,6 +1700,13 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			row.dataset.selected = 'true';
 			if (!copy.group.sessions.some(chat => chat.id === this.selected?.id)) { row.setAttribute('aria-current', 'page'); }
 		}
+		if (copy.remote) {
+			const detail = this.remoteLabel(copy.group);
+			const caption = row.querySelector('.lp-index-caption');
+			caption?.append(this.remoteMark(copy.group));
+			if (copy.group.unavailable) { caption?.append(element('small', 'lp-ellipsis', copy.group.offline ? this.t('Offline', '离线') : this.t('Unavailable', '不可用'))); }
+			row.ariaDescription = [row.ariaDescription, detail].filter(Boolean).join(' · ');
+		}
 		this.status(row, copy);
 		this.order.bind(row, copy.pinnedAt ? 'pinned' : 'projects', copy.orderKey);
 		let history: HTMLElement | undefined;
@@ -1697,7 +1725,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const workflow = copy.group.kind === 'workflow';
 		const history = element('div', 'lp-chat-history'); history.setAttribute('role', 'group'); history.ariaLabel = workflow ? this.t('Runs', '运行记录') : this.t('Conversations', '对话');
 		const records = copy.group.sessions.filter(chat => !chat.pinnedAt);
-		if (copy.group.unavailable) { history.append(button(this.t('Retry', '重试'), 'refresh', () => this.refresh(this.sources.get(copy.group.kind)!))); }
+		if (copy.group.unavailable) { history.append(button(this.t('Retry', '重试'), 'refresh', () => this.refresh(this.sources.get(copy.group.kind)!, true))); }
 		else if (!records.length) { history.append(element('small', 'lp-chat-none', workflow ? this.t('No runs yet', '暂无运行记录') : this.t('No conversations yet', '暂无对话'))); }
 		history.append(...this.historyRows(historyKey(copy.group, copy.hostUri), records, chat => this.row(copy, chat)));
 		return history;
@@ -1790,6 +1818,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const current = active && this.projects.get(active.uri);
 		const target = active && this.groups.find(group => group.key === active.key && group.uris.includes(active.uri));
 		this.workspace.hidden = !target;
+		this.workspace.title = this.workspace.ariaLabel = current?.remote ? t('Open remote project', '打开远程项目') : t('Open workspace', '打开工作区');
 		this.updateToolsToggle(!!target);
 		const folder = this.selectedFolderPath();
 		this.workingFolder.hidden = !folder;
@@ -1800,7 +1829,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		}
 		if (this.selected) { this.frames.get(this.selected)?.refreshTools(); }
 		this.updateFolderBot();
-		this.updateCurrentName(current && target ? this.entryName(current, target.kind, target.entryId) : undefined, !selection);
+		this.updateCurrentName(current && target ? this.entryName(current, target.kind, target.entryId) : undefined, !selection, target);
 		this.element.dataset.kind = target?.kind ?? '';
 		const section = (key: string, title: string, entries: HTMLElement[]) => {
 			if (entries.length) { nodes.append(LaunchpadLibrary.section(key, title, entries, this.expansion, false, 'lp-workbench-')); }
@@ -1910,19 +1939,19 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		open.setAttribute('aria-current', String(selected)); open.title = shortcut ? `${title} · ${copy.name}` : title;
 		open.setAttribute('aria-haspopup', 'menu');
 		const readOnly = chat.im ? t('IM · Read-only', 'IM · 只读') : undefined;
-		const projectLabel = readOnly ? `${copy.name} · ${readOnly}` : copy.name;
+		const projectLabel = [copy.name, copy.remote && this.remoteLabel(), readOnly].filter(Boolean).join(' · ');
 		const folderPath = workflow ? undefined : this.chatFolderPath(copy, chat);
 		const text = element('span', 'lp-chat-text');
 		text.append(element('span', '', title));
 		if (shortcut) {
-			const mark = projectMark(copy);
+			const mark = copy.remote ? this.remoteMark() : projectMark(copy);
 			mark.classList.add('lp-chat-project-mark');
 			open.append(mark);
 			if (!recent) { text.append(element('small', '', projectLabel)); }
 		}
 		open.append(text);
 		if (readOnly && !shortcut) { open.append(element('small', '', readOnly)); }
-		const details = recent ? [projectLabel, historyResult(chat.status, t)].filter(Boolean).join(' · ') : copy.name;
+		const details = recent ? [projectLabel, historyResult(chat.status, t)].filter(Boolean).join(' · ') : copy.remote ? projectLabel : copy.name;
 		if (!recent) {
 			renderHistoryResult(open, chat.status, t);
 		}
@@ -1944,7 +1973,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		}
 		this.tips.bind(folderPath ? row : open, card => {
 			card.append(tipLine(workflow ? 'history' : 'comment-discussion', title, () => { this.tips.hide(); open.click(); }),
-				tipLine(folderPath ? 'project' : 'folder', details, () => { this.tips.hide(); this.library(copy.uri); }));
+				tipLine(copy.remote ? 'remote' : folderPath ? 'project' : 'folder', details, () => { this.tips.hide(); this.library(copy.uri); }));
 			if (folderPath) { card.append(tipLine('folder', folderPath, () => { this.tips.hide(); this.openFolderInTools(folderPath); })); }
 			const isActive = active(chat);
 			const startedAt = validTimestamp(chat.createdAt) ? chat.createdAt : undefined;
@@ -2002,12 +2031,14 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				return this.open(current, copy.hostUri, target, id, shortcut, true);
 			} });
 			const download = action('export', workflow ? t('Export run', '导出运行记录') : t('Export conversation', '导出对话'));
-			const items = chat.im ? [download] : [action('rename', t('Rename', '重命名')),
-				action('pin', chat.pinnedAt ? t('Unpin', '取消置顶') : t('Pin to top', '置顶')), download,
-				new Separator(), toAction({
+			const items: IAction[] = chat.im ? [download] : [action('rename', t('Rename', '重命名')),
+				action('pin', chat.pinnedAt ? t('Unpin', '取消置顶') : t('Pin to top', '置顶')), download];
+			if (!chat.im && !copy.remote) {
+				items.push(new Separator(), toAction({
 					id: workflow ? 'studio.workflowRun.archive' : 'studio.botChat.archive', label: archiveLabel, class: 'codicon codicon-archive',
 					enabled: this.archivable(chat), run: () => { if (this.sources === membership && visit === this.navigation) { return this.archive(copy, chat); } return undefined; }
-				})];
+				}));
+			}
 			this.contextMenu.showContextMenu({ getAnchor: () => point ?? origin, getMenuClassName: () => 'studio-workbench-menu', getActions: () => items, autoSelectItem: !point });
 		};
 		bindHistoryMenu(row, event => {
@@ -2016,12 +2047,14 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		});
 		if (controls) {
 			const pin = this.tool(chat.pinnedAt ? t('Unpin', '取消置顶') : t('Pin to top', '置顶'), chat.pinnedAt ? 'pinned' : 'pin', () => invoke('pin'));
+			controls.append(pin);
+			if (copy.remote) { return row; }
 			const archive = this.tool(archiveLabel, 'archive', () => void this.archive(copy, chat));
 			archive.disabled = !this.archivable(chat);
 			if (archive.disabled) {
 				archive.title = workflow ? t('Only finished runs can be archived.', '只能存档已结束的运行记录。') : t('Finish pending work and clear drafts before archiving.', '请先完成待处理任务并清空草稿。');
 			}
-			controls.append(pin, archive);
+			controls.append(archive);
 		}
 		return row;
 	}
@@ -2087,7 +2120,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const candidates = this.copies().filter(copy => {
 			const { group, hostUri } = copy;
 			const key = JSON.stringify([group.key, hostUri]);
-			return !storeInstallation(hostUri) && !(group.kind === 'bot' && group.archivedCount && !group.sessions.length) && !this.failedStandby.has(key) && !group.unavailable && !this.sources.get(group.kind)?.failed && !this.cached(group, hostUri)
+			return !copy.remote && !storeInstallation(hostUri) && !(group.kind === 'bot' && group.archivedCount && !group.sessions.length) && !this.failedStandby.has(key) && !group.unavailable && !this.sources.get(group.kind)?.failed && !this.cached(group, hostUri)
 				&& (hint ? group.key === hint.key && hostUri === hint.uri : !this.attempted.has(key));
 		});
 		const priority = (copy: EntryCopy) => Math.max(copy.pinnedAt ?? 0, copy.lastOpened ?? 0, latestChat([copy.group], copy.hostUri)?.chat.updatedAt ?? 0);
@@ -2139,9 +2172,24 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		});
 	}
 
+	private remoteRetry(group: Group, uri: string, newTask = false): void {
+		this.showProjectArea(); this.leaveProject(); this.render();
+		this.showRetry(this.remoteLabel(group), () => {
+			const current = this.groups.find(item => item.key === group.key);
+			if (current) { this.selectEntry(current, uri, newTask); }
+		});
+	}
+
 	private selectEntry(group: Group, uri: string, newTask = false): void {
 		this.cancelPending();
-		if (group.unavailable) { this.refresh(this.sources.get(group.kind)!); return; }
+		if (group.unavailable) {
+			if (group.remote) {
+				this.pending = { kind: group.kind, uri, entryId: group.entryId, newTask };
+				this.beginSwitch();
+			}
+			this.refresh(this.sources.get(group.kind)!, true);
+			return;
+		}
 		if (newTask && hasHistory(group.kind)) { void this.open(group, uri, undefined, 'new'); return; }
 		const previous = this.cached(group, uri);
 		const chat = previous ? undefined : latestChat([group], uri)?.chat;
@@ -2261,7 +2309,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private updateToolsToggle(hasSelection?: boolean): void {
 		const selected = this.selected;
 		const frame = selected ? this.frames.get(selected) : undefined;
-		const available = (hasSelection ?? (!!selected && this.projects.has(selected.uri))) && this.home.element.hidden && !!frame && !selected?.waitingForInstall;
+		const project = selected && this.projects.get(selected.uri);
+		const available = !project?.remote && (hasSelection ?? !!project) && this.home.element.hidden && !!frame && !selected?.waitingForInstall;
 		const open = available && frame.toolsOpen;
 		const showDock = available && !open;
 		this.toolsDock.hidden = !showDock;
@@ -2415,7 +2464,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			// Pinning from the rail can update an already warm page without activating it.
 			if ((!target.standby || target.pinPending) && hasHistory(group.kind) && this.visible) { this.reload.schedule(); }
 			target.pinPending = false;
-		}, reason => this.failed(target, reason), !!target.standby, accessor => requestContext(created)(accessor));
+		}, reason => this.failed(target, reason), !!target.standby, project.remote ? undefined : accessor => requestContext(created)(accessor));
 		this.frames.set(target, created);
 		if (target === this.selected) { this.updateToolsToggle(); }
 	}
@@ -2430,7 +2479,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		}
 		if (target !== this.selected || target.kind === 'folder' || this._store.isDisposed) { return; }
 		const t = this.t;
-		const message = reason !== 'upgrade' || target.kind === 'kanban' ? workbenchLabels(target.kind, t).failed : target.kind === 'workflow'
+		const message = this.projects.get(target.uri)?.remote ? t('Could not connect to the remote project.', '无法连接到远程项目。')
+			: reason !== 'upgrade' || target.kind === 'kanban' ? workbenchLabels(target.kind, t).failed : target.kind === 'workflow'
 			? t('Update this project’s CLI to open workflows in the workbench.', '请更新项目的 CLI 以在工作台打开工作流。')
 			: t('Update this project’s CLI to chat in the launchpad.', '请更新项目的 CLI 以在启动台中对话。');
 		this.showRetry(message, () => {

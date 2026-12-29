@@ -229,6 +229,12 @@ export class WorkbenchHome extends Disposable {
 			const caption = element('span', 'lp-chat-option-caption');
 			const name = element('span', 'lp-workbench-project-name');
 			name.append(element('span', 'lp-ellipsis', project.name));
+			if (project.remote) {
+				const remote = icon('remote');
+				remote.classList.add('lp-workbench-remote');
+				remote.title = remote.ariaLabel = t('Remote execution', '远程执行');
+				name.append(remote);
+			}
 			if (item.pinnedAt) {
 				const pin = icon('pinned');
 				pin.title = t('Pinned', '已固定');

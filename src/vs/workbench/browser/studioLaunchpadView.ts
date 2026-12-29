@@ -559,7 +559,7 @@ export class StudioLaunchpadView extends Disposable {
 
 	private async openNotification(row: StudioNotice, destination: NoticeDestination): Promise<boolean> {
 		const target = row.target;
-		if (!target) {
+		if (!target || (row.origin === 'online' && row.task === 'done')) {
 			if (this.active !== 'notifications') { this.showNotifications(); }
 			this.center?.expand(row.id);
 			return false;
@@ -568,15 +568,11 @@ export class StudioLaunchpadView extends Disposable {
 		if (target.type === 'im-group' && target.id) { void this.openChat({ conversation: 'group_' + target.id, title: row.detail }); return false; }
 		if (target.type === 'friend') { this.showSocial('people'); return false; }
 		if (target.type === 'join' && target.ref) { void this.openChat({ conversation: 'group_' + target.ref, title: row.detail }); return false; }
-		if (row.origin === 'online' && row.kind === 'ai.welcome-pack' && target.type === 'account') {
-			void this.commands.executeCommand('studio.openSettings', { section: 'account', target: 'user' });
-			return false;
-		}
 		if (row.origin === 'online') {
 			const web = destination === 'web' || destination === 'native';
 			const scope = this.actions.center?.scope;
 			try {
-				const request = web ? { kind: 'settings', id: row.id } : { kind: 'studio', destination };
+				const request = web ? { kind: 'settings', id: row.id } : { kind: 'studio', id: row.id, destination };
 				if (await this.actions.center?.request(request)) { return web; }
 			} catch { /* The session can expire between a preview and its activation. */ }
 			if (scope === this.actions.center?.scope) { this.notifications.warn(this.t('Could not open this notification.', '无法打开这条通知。')); }

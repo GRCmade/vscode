@@ -820,7 +820,25 @@
 }
 .monaco-workbench .studio-release-project[hidden] { display: none; }
 .monaco-workbench .studio-release-project-logo { width: var(--vscode-spacing-size200); height: var(--vscode-spacing-size200); object-fit: contain; flex: 0 0 auto; }
+.monaco-workbench .studio-release-project-details { display: flex; flex-direction: column; min-width: 0; }
 .monaco-workbench .studio-release-project-name { min-width: 0; font-size: var(--vscode-fontSize-body1); line-height: var(--vscode-spacing-size200); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; -webkit-user-select: text; }
+
+.monaco-workbench .studio-release-caption:has(.studio-remote-execution:not([hidden])) {
+	height: var(--vscode-spacing-size400);
+}
+.monaco-workbench .studio-remote-execution:not([hidden]) {
+	display: flex;
+	align-items: center;
+	gap: var(--vscode-spacing-size40);
+	color: var(--vscode-textLink-foreground, var(--vscode-foreground));
+	font-size: var(--vscode-fontSize-label1);
+	line-height: var(--vscode-spacing-size160);
+	white-space: nowrap;
+	user-select: text;
+	-webkit-user-select: text;
+}
+.monaco-workbench .studio-remote-execution > .codicon { flex: none; font-size: var(--vscode-codiconFontSize-compact); }
+.monaco-workbench .studio-remote-execution > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 
 .monaco-workbench .studio-mode-switcher.studio-release-caption .studio-mode-toggle { display: none; }
 

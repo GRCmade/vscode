@@ -211,7 +211,10 @@ export class StudioModeSwitcher extends Disposable {
 		};
 		const identity = append(element, $('span.studio-release-project', { hidden: true }));
 		const logo = append(identity, $('img.studio-release-project-logo', { alt: '' })) as HTMLImageElement;
-		const projectName = append(identity, $('span.studio-release-project-name'));
+		const details = append(identity, $('span.studio-release-project-details'));
+		const projectName = append(details, $('span.studio-release-project-name'));
+		const remote = append(details, $('span.studio-remote-execution', { hidden: true },
+			studioIcon('remote'), $('span', undefined, studioLocaleStrings.remoteExecution)));
 		const modeHover = hover(mode);
 		const toggle = append(right, $('button.studio-steam-toggle-tools', { type: 'button', 'aria-controls': Parts.AUXILIARYBAR_PART })) as HTMLButtonElement;
 		const toggleIcon = append(toggle, $('span.codicon', { 'aria-hidden': 'true' }));
@@ -393,7 +396,8 @@ export class StudioModeSwitcher extends Disposable {
 			identity.hidden = !state.releaseOnly;
 			element.classList.toggle('studio-release-caption', !!state.releaseOnly);
 			projectName.textContent = state.project?.name ?? '';
-			identity.title = state.project?.name ?? '';
+			remote.hidden = !studioModeState.remoteWindow;
+			identity.title = remote.hidden ? projectName.textContent : `${projectName.textContent} · ${studioLocaleStrings.remoteExecution}`;
 			logo.hidden = !state.project?.avatarUrl;
 			if (state.project?.avatarUrl) { if (logo.getAttribute('src') !== state.project.avatarUrl) logo.src = state.project.avatarUrl; }
 			else { logo.removeAttribute('src'); }
@@ -405,7 +409,7 @@ export class StudioModeSwitcher extends Disposable {
 			const dockParent = title ?? layout.mainContainer;
 			if (toolsDock.parentElement !== dockParent) { dockParent.append(toolsDock); }
 			toolsDock.classList.toggle('tools-hidden', !toolsVisible);
-			element.setAttribute('aria-label', state.releaseOnly ? state.project?.name ?? '' : state.labels.mode ?? 'Workspace Mode');
+			element.setAttribute('aria-label', state.releaseOnly ? identity.title : state.labels.mode ?? 'Workspace Mode');
 			element.setAttribute('aria-busy', String(busy));
 			element.classList.toggle('steam', active);
 			const selectedSteam = busy ? targetSteam : active;

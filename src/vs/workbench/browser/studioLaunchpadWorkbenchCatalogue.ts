@@ -19,7 +19,7 @@ export interface Chat {
 	workdir?: string;
 }
 interface History { key: string; archivedCount?: number; uris: string[]; projectId: string; entryId: string; sessions: Chat[]; unavailable?: boolean }
-export interface Group extends History { kind: EntryKind; historyKey?: string; remote?: true; offline?: boolean; stale?: boolean; denied?: boolean }
+export interface Group extends History { kind: EntryKind; historyKey?: string; remote?: true; offline?: boolean; stale?: boolean; denied?: boolean; kanbanRunning?: boolean }
 interface Catalogue { groups: History[]; blocked: { uri: string; entryId?: string }[] }
 interface Target { uri: string; projectId?: string; entryId?: string }
 interface RemoteRead { target: Required<Target>; signature?: string; reading?: object; next: number; failures: number }
@@ -215,7 +215,7 @@ export class WorkbenchCatalogue {
 		if (this.kind === 'folder' || !this.targets.length) { return; }
 		this.refreshRemote(commands, complete, reason === 'retry');
 		const local = this.localTargets;
-		if (!local.length || this.kind === 'kanban' && reason === 'activity') { return; }
+		if (!local.length) { return; }
 		if (this.reading) { this.reading.next = complete; return; }
 		const read: NonNullable<WorkbenchCatalogue['reading']> = {};
 		this.reading = read;

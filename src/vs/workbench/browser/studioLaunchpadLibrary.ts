@@ -72,6 +72,7 @@ export interface LibraryActions {
 	openLabel?(p: LaunchpadProject): string;
 	cover(p: LaunchpadProject): Promise<string | undefined>;
 	readActivity?(projects: ActivityProject[]): Promise<string[] | undefined>;
+	hasOpenBoard?(project: LaunchpadProject): boolean;
 	detailActions?(p: LaunchpadProject, source: DetailActionSource): Promise<LibraryDetailAction[] | undefined>;
 	runDetailAction?(p: LaunchpadProject, id: string): Promise<void>;
 }
@@ -587,7 +588,7 @@ export class LaunchpadLibrary extends Disposable {
 		for (const [row, { projects, status }] of this.statusRows) {
 			const dots: { state: string; label: string }[] = [];
 			if (projects.some(p => !p.missing && this.activeProjects.has(p.uri))) { dots.push({ state: 'running', label: t('Task running', '任务正在运行') }); }
-			else if (projects.some(p => p.windowId !== undefined)) { dots.push({ state: 'open', label: t('Open', '已打开') }); }
+			else if (projects.some(p => p.windowId !== undefined || this.actions.hasOpenBoard?.(p))) { dots.push({ state: 'open', label: t('Open', '已打开') }); }
 			if (projects.some(p => !p.missing && this.linkedProjects.has(p.uri))) { dots.push({ state: 'linked', label: t('Bot linked to chat', 'Bot 已加入对话') }); }
 			const description = dots.map(dot => dot.label).join(' · ');
 			if (row.getAttribute('aria-description') === (description || null)) { continue; }

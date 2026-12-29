@@ -339,6 +339,7 @@ export class StudioLaunchpadView extends Disposable {
 			listView: actions.botChats?.storage.getBoolean('studio.launchpad.libraryListView', StorageScope.PROFILE),
 			setListView: list => actions.botChats?.storage.store('studio.launchpad.libraryListView', list, StorageScope.PROFILE, StorageTarget.MACHINE),
 			inWorkbench: project => workbenchEntries(project).some(entry => this.workbench?.isJoined(project, entry)),
+			hasOpenBoard: project => this.workbench?.hasOpenBoard(project) ?? false,
 			workbenchActions: (project, target) => {
 				const workbench = this.workbench;
 				if (!workbench || !(project.remote || actions.botChats?.localUri(project))) { return []; }

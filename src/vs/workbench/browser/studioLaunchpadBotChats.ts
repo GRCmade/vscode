@@ -591,6 +591,14 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		return !!uri && !!this.sources.get(entry.type)?.isJoined(uri, project, entry.entryId);
 	}
 
+	hasOpenBoard(project: LaunchpadProject): boolean {
+		const uri = this.projectUri(project);
+		for (const [target, frame] of this.frames) {
+			if (target.kind === 'kanban' && target.uri === uri && !target.standby && frame.connected) { return true; }
+		}
+		return false;
+	}
+
 	actionLabel(project: LaunchpadProject, entry: WorkbenchEntry): string {
 		if (!this.isJoined(project, entry)) { return this.addLabel; }
 		return entry.type === 'folder' ? this.t('Browse folder', '浏览文件夹') : workbenchLabels(entry.type, this.t).open;
@@ -659,7 +667,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 
 	refreshActivity(): void {
 		for (const source of this.sources.values()) {
-			if (hasHistory(source.kind) || source.groups.some(group => group.remote)) { this.refresh(source, 'activity'); }
+			if (source.kind !== 'folder') { this.refresh(source, 'activity'); }
 		}
 	}
 
@@ -1374,7 +1382,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			!!group?.sessions.some(s => active(s) && (!s.executingUri || s.executingUri === uri))
 			|| targets.some(item => {
 				const frame = this.frames.get(item);
-				return frame instanceof BotChatFrame && frame.running;
+				return frame instanceof BotChatFrame && (frame.running || frame.canStopBoard);
 			});
 
 		let live = findLive();
@@ -1537,8 +1545,27 @@ export class LaunchpadEntryWorkbench extends Disposable {
 					class: project.remote ? 'codicon codicon-link' : 'codicon codicon-folder-opened', run: () => { if (current()) { (project.remote ? this.copyPath : this.reveal ?? this.copyPath)(project); } } }),
 			];
 			// Home rows survive history refreshes. Resolve the live entry when the menu opens.
-			const group = !project.remote && hasHistory(kind) && source.groups.find(g => g.uris.includes(uri) && (!entryId || g.entryId === entryId));
-			if (group) {
+			const group = source.groups.find(g => g.uris.includes(uri) && (!entryId || g.entryId === entryId));
+			if (group && kind === 'kanban') {
+				const target = this.cached(group, uri);
+				const frame = target && !target.standby && this.frames.get(target);
+				if (target && frame instanceof BotChatFrame && frame.connected) {
+					if (frame.canStopBoard) {
+						actions.push(new Separator(), toAction({ id: 'studio.kanban.stop', class: 'codicon codicon-debug-stop',
+							label: this.t('Stop Kanban', '停止看板'), run: () => {
+								if (current() && this.frames.get(target) === frame) { frame.stopBoard(); }
+							} }));
+					} else if (!frame.dirty) {
+						actions.push(new Separator(), toAction({ id: 'studio.kanban.close', class: 'codicon codicon-close',
+							label: this.t('Close Kanban', '关闭看板'), run: () => {
+								if (!current() || this.frames.get(target) !== frame || frame.dirty) { return; }
+								this.frames.deleteAndDispose(target);
+								if (this.selected === target) { this.showHome(); } else { this.render(); }
+							} }));
+					}
+				}
+			}
+			if (group && !project.remote && hasHistory(kind)) {
 				actions.push(new Separator(), toAction({ id: 'studio.workbench.archive', class: 'codicon codicon-archive',
 					label: kind === 'workflow' ? this.t('Archive runs', '存档运行记录') : this.t('Archive chats', '存档对话'),
 					enabled: !group.unavailable && group.sessions.some(chat => this.archivable(chat) && !chat.pinnedAt),
@@ -1668,9 +1695,12 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			const mark = element('span', `lp-index-dot lp-index-dot-${state}`); mark.title = label; statuses.append(mark);
 		};
 		const live = copy.group.sessions.filter(chat => active(chat) && (!chat.executingUri || chat.executingUri === copy.hostUri));
+		const board = copy.group.kind === 'kanban' && this.cached(copy.group, copy.hostUri);
+		const page = board && !board.standby && this.frames.get(board);
 		if (live.some(chat => chat.status === 'waiting')) { dot('waiting', this.t('Waiting for input', '待处理')); }
-		if (live.some(chat => chat.status === 'running' || chat.status === 'background')) { dot('running', this.t('Task running', '任务正在运行')); }
-		else if (copy.windowId !== undefined) { dot('open', this.t('Open', '已打开')); }
+		if (copy.group.kanbanRunning || page instanceof BotChatFrame && page.running) { dot('running', this.t('Kanban running', '看板正在运行')); }
+		else if (live.some(chat => chat.status === 'running' || chat.status === 'background')) { dot('running', this.t('Task running', '任务正在运行')); }
+		else if (copy.windowId !== undefined || page && page.connected) { dot('open', this.t('Open', '已打开')); }
 		if (copy.group.kind === 'bot' && this.linked.has(copy.uri)) { dot('linked', this.t('Bot linked to chat', 'Bot 已加入对话')); }
 		if (statuses.childElementCount) {
 			row.ariaDescription = [row.ariaDescription, ...Array.from(statuses.children, e => e.getAttribute('title'))].filter(Boolean).join(' · ');
@@ -2164,6 +2194,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		if (!hint && (this.failedStandby.size >= 2 || standby.length >= maxStandby || idle.length >= maxIdleFrames)) { return; }
 		const candidates = this.copies().filter(copy => {
 			const { group, hostUri } = copy;
+			// A project may still use a CLI which mounts its board on first paint.
+			if (group.kind === 'kanban') { return false; }
 			const key = JSON.stringify([group.key, hostUri]);
 			return !copy.remote && !storeInstallation(hostUri) && !(group.kind === 'bot' && group.archivedCount && !group.sessions.length) && !this.failedStandby.has(key) && !group.unavailable && !this.sources.get(group.kind)?.failed && !this.cached(group, hostUri)
 				&& (hint ? group.key === hint.key && hostUri === hint.uri : !this.attempted.has(key));
@@ -2197,7 +2229,9 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			if (!group.sessions.some(chat => active(chat) && (!chat.executingUri || chat.executingUri === target.uri))) { idle.push(target); }
 		}
 		idle.sort((a, b) => b.visit - a.visit);
-		for (const target of idle.slice(maxIdleFrames)) { this.frames.deleteAndDispose(target); }
+		const retired = idle.slice(maxIdleFrames);
+		for (const target of retired) { this.frames.deleteAndDispose(target); }
+		if (retired.some(target => target.kind === 'kanban' && !target.standby)) { this.render(true); }
 	}
 
 	private park(target: Selection): void {
@@ -2508,6 +2542,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			const pending = target.pending; target.pending = undefined;
 			if (pending) { this.dispatchHistory(target, pending); }
 			if (created.selecting) { return; }
+			if (kind === 'kanban' && !target.standby) { this.render(true); }
 			// A fresh Workflow is already on the form and may emit no second selection receipt.
 			if (!pending || group.kind === 'workflow' && pending.action === 'new' && !id) {
 				if (changed || !target.saved) { this.remember(target, group); }
@@ -2543,6 +2578,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			return;
 		}
 		this.frames.deleteAndDispose(target);
+		if (target.kind === 'kanban' && !target.standby && !this._store.isDisposed) { this.render(true); }
 		if (target === this.selected) { this.updateToolsToggle(); }
 		if (target.waitingForInstall || storeInstallation(target.uri)) { return; }
 		if (target.standby && this.visible && !this._store.isDisposed) {

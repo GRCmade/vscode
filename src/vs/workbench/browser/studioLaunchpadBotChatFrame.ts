@@ -56,12 +56,14 @@ export class BotChatFrame extends Disposable {
 	private ready = false;
 	private loaded = false;
 	private busy = false;
+	private boardPhase?: 'open' | 'starting' | 'running' | 'failed';
 	private tools?: BotChatTools;
 	private toolsInset = 36;
 	private lastToolsInset?: number;
 	get connected(): boolean { return this.ready; }
 	get running(): boolean { return this.busy; }
-	get dirty(): boolean { return this.busy || this.unsaved || !!this.tools?.dirty; }
+	get dirty(): boolean { return this.busy || this.boardPhase === 'starting' || this.unsaved || !!this.tools?.dirty; }
+	get canStopBoard(): boolean { return this.boardPhase === 'starting' || this.boardPhase === 'running'; }
 	get selecting(): boolean { return !!this.selectionRequest; }
 	get toolsOpen(): boolean { return !!this.tools?.isOpen; }
 
@@ -89,7 +91,14 @@ export class BotChatFrame extends Disposable {
 				this.syncToolsInset(true);
 			}
 			if (kind === 'kanban') {
-				// Kanban is a project page, not a history client. The host frame reports its own load.
+				// Older CLIs only acknowledge the outer frame. Only a board receipt can mark it running.
+				if (message?.type === 'workflow-kanban') {
+					if (!['open', 'starting', 'running', 'failed'].includes(message.phase) || message.phase === this.boardPhase) { return; }
+					this.boardPhase = message.phase;
+					this.busy = this.boardPhase === 'running';
+					if (this.ready) { selected(); }
+					return;
+				}
 				if (message?.type !== 'workflow-frame-ready' || this.ready) { return; }
 			} else if (kind === 'workflow') {
 				// A fresh Workflow opens its parameter form without creating a run.
@@ -114,7 +123,7 @@ export class BotChatFrame extends Disposable {
 				this.renderedId = message.id;
 				this.unsaved = message.unsaved === true;
 			}
-			this.busy = kind !== 'kanban' && message.busy === true;
+			if (kind !== 'kanban') { this.busy = message.busy === true; }
 			this.deadline.cancel();
 			this.ready = true;
 			if (this.flushRequest && this.flushRequest.id === message.flushed) { this.flushRequest.done(true); }
@@ -222,6 +231,12 @@ export class BotChatFrame extends Disposable {
 			});
 			if (this.loaded) { send(); }
 		});
+	}
+
+	stopBoard(): void {
+		if (this.canStopBoard && !this._store.isDisposed) {
+			void this.webview.postMessage({ type: 'workflow-host', stopKanban: true });
+		}
 	}
 
 	post(botChat: BotChatRequest): void {

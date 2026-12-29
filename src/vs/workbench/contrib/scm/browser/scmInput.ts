@@ -18,6 +18,7 @@ import { IAction, ActionRunner, Action } from '../../../../base/common/actions.j
 import { ActionBar } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { IConfigurationService, ConfigurationTarget } from '../../../../platform/configuration/common/configuration.js';
 import { ThrottledDelayer } from '../../../../base/common/async.js';
+import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { localize } from '../../../../nls.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { CodeEditorWidget, ICodeEditorWidgetOptions } from '../../../../editor/browser/widget/codeEditor/codeEditorWidget.js';
@@ -424,10 +425,11 @@ export class SCMInputWidget {
 			const offset = position && textModel.getOffsetAt(position);
 			const value = textModel.getValue();
 
-			this.setValidation(await input.validateInput(value, offset || 0));
+			const validation = await input.validateInput(value, offset || 0);
+			if (this.input === input) { this.setValidation(validation); }
 		};
 
-		const triggerValidation = () => validationDelayer.trigger(validate);
+		const triggerValidation = () => validationDelayer.trigger(validate).catch(onUnexpectedError);
 		this.repositoryDisposables.add(validationDelayer);
 		this.repositoryDisposables.add(this.inputEditor.onDidChangeCursorPosition(triggerValidation));
 

@@ -18,6 +18,7 @@ import { IModelService } from '../../editor/common/services/model.js';
 import { IMenuService, MenuId } from '../../platform/actions/common/actions.js';
 import { IClipboardService } from '../../platform/clipboard/common/clipboardService.js';
 import { ICommandService } from '../../platform/commands/common/commands.js';
+import { IConfigurationService } from '../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../platform/contextkey/common/contextkey.js';
 import { IContextMenuService } from '../../platform/contextview/browser/contextView.js';
 import { getPathForFile } from '../../platform/dnd/browser/dnd.js';
@@ -32,6 +33,8 @@ import { IThemeService } from '../../platform/theme/common/themeService.js';
 import { loadingStatus, StudioLoading } from './studioLoading.js';
 import { button, element, icon, type StudioLabel } from './studioUiElements.js';
 import { folderActionLabels, type FolderEdit, FolderOperations, IStudioFolderTransfer } from './studioFolderOperations.js';
+import { IDecorationsService } from '../services/decorations/common/decorations.js';
+import { createStudioFolderGit, type StudioFolderGit } from './studioSourceControl.js';
 import { StaticResourceContextKey } from '../common/contextkeys.js';
 import { OpenWithEditorPicker } from '../services/editor/browser/openWithEditorPicker.js';
 import { IEditorService, SIDE_GROUP } from '../services/editor/common/editorService.js';
@@ -41,6 +44,8 @@ interface FolderBrowserOptions {
 	labels: Record<string, string>;
 	translate?: StudioLabel;
 	stateKey?: string;
+	openGit?(): void;
+	prepareGitDiff?(): void;
 	openFile?(uri: URI, view?: string, original?: URI): Promise<unknown>;
 }
 const initialPosition = (path = ''): FolderPosition => ({ path, scroll: 0, filter: '' });
@@ -68,6 +73,7 @@ export class FolderBrowser extends Disposable {
 	}, 160));
 	private readonly saveLater = this._register(new RunOnceScheduler(() => this.save(), 180));
 	readonly ready: Promise<void>;
+	readonly git?: StudioFolderGit;
 	private readonly paint = this._register(new RunOnceScheduler(() => this.render(), 0));
 	private readonly date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 	private readonly back: FolderPosition[] = [];
@@ -82,6 +88,10 @@ export class FolderBrowser extends Disposable {
 	private error = '';
 	private perRow = 1;
 	private readonly rows = new Map<FolderItem, HTMLElement>();
+	private readonly rowDecorations = new Map<FolderItem, DisposableStore>();
+	private readonly repaintDecorations = this._register(new RunOnceScheduler(() => {
+		for (const [item, row] of this.rows) { this.decorate(item, row); }
+	}, 80));
 	private readonly selected = new Set<string>();
 	private anchor?: string;
 	private editing = false;
@@ -113,6 +123,8 @@ export class FolderBrowser extends Disposable {
 		@ILabelService private readonly paths: ILabelService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@IDecorationsService private readonly decorations: IDecorationsService,
+		@IConfigurationService private readonly configuration: IConfigurationService,
 	) {
 		super();
 		this.labels = { ...options.labels, ...folderActionLabels(options.translate ?? ((en, zh) => language.startsWith('zh') ? zh : en)) };
@@ -122,6 +134,30 @@ export class FolderBrowser extends Disposable {
 			sort: saved && columns.includes(saved.sort) ? saved.sort : 'name', descending: !!saved?.descending };
 		const title = element('header');
 		title.append(icon('folder-opened'), this.caption);
+		if (createStudioFolderGit && (options.openGit || !options.openFile)) {
+			this.git = this._register(createStudioFolderGit(root.uri, this.instantiation));
+			// Launchpad owns the title bar and the visibility of parked folder views.
+			if (!options.openFile) {
+				const branch = element('span', 'sf-git-branch');
+				const count = element('span');
+				const sync = element('span');
+				const git = button('', 'git-branch', () => this.openGit(), 'sf-git');
+				git.append(branch, icon('diff'), count, sync);
+				git.hidden = true;
+				title.append(git);
+				this._register(this.git.onDidChange(() => {
+					const state = this.git?.status;
+					git.hidden = !state;
+					if (!state) { return; }
+					branch.textContent = state.branch;
+					count.textContent = String(state.changed);
+					sync.hidden = state.behind === undefined;
+					sync.textContent = sync.hidden ? '' : `↓${state.behind} ↑${state.ahead}`;
+					git.ariaLabel = git.title = [this.labels.openGit, state.branch, this.labels.gitCount.replace('{0}', String(state.changed)), sync.textContent].filter(Boolean).join(' · ');
+				}));
+				this.git.setVisible(true);
+			}
+		}
 		const toolbar = element('div', 'sf-toolbar');
 		const control = (id: string, glyph: string, action: () => void) => {
 			const node = button('', glyph, action, `sf-${id}`);
@@ -138,7 +174,7 @@ export class FolderBrowser extends Disposable {
 		const menuButton = control('folderOptions', 'ellipsis', () => this.optionsMenu());
 		menuButton.setAttribute('aria-haspopup', 'menu');
 		toolbar.append(control('back', 'chevron-left', () => this.history('back')), control('forward', 'chevron-right', () => this.history('forward')),
-			control('up', 'arrow-up', () => this.up()), this.crumbs, control('refresh', 'refresh', () => this.refresh.schedule(0)),
+			control('up', 'arrow-up', () => this.up()), this.crumbs, control('refresh', 'refresh', () => this.refreshFolder()),
 			search, control('showDotFiles', 'eye', () => this.toggleDotFiles()),
 			control('sort', 'sort-precedence', () => this.menu.showContextMenu({ getAnchor: () => this.controls.get('sort')!, getActions: () => this.sortActions() })), views, menuButton);
 		for (const id of columns) {
@@ -156,7 +192,15 @@ export class FolderBrowser extends Disposable {
 		body.append(this.viewport, this.transition.element);
 		this.surface.append(toolbar, this.header, body, this.status);
 		parent.append(this.surface);
-		this._register(toDisposable(() => { ++this.revision; this.save(); this.surface.remove(); }));
+		this._register(toDisposable(() => { ++this.revision; this.save(); this.clearRows(); this.surface.remove(); }));
+		this._register(this.decorations.onDidChangeDecorations(event => {
+			for (const item of this.rows.keys()) {
+				if (event.affectsResource(item.resource)) { this.repaintDecorations.schedule(); break; }
+			}
+		}));
+		this._register(this.configuration.onDidChangeConfiguration(event => {
+			if (event.affectsConfiguration('explorer.decorations')) { this.repaintDecorations.schedule(); }
+		}));
 		this._register(storage.onWillSaveState(() => this.save()));
 		this._register(theme.onDidFileIconThemeChange(() => { this.clearRows(); this.render(); }));
 		this._register(addDisposableListener(this.filter, 'input', () => { this.position.filter = this.filter.value; this.update(0); }));
@@ -196,6 +240,17 @@ export class FolderBrowser extends Disposable {
 	layout(): void {
 		this.crumbs.scrollLeft = this.crumbs.scrollWidth;
 		this.render();
+	}
+
+	private refreshFolder(): void {
+		this.refresh.schedule(0);
+		this.git?.refresh();
+	}
+
+	private openGit(): void {
+		if (!this.git?.status || this._store.isDisposed || this.surface.closest('[inert]')) { return; }
+		if (this.options.openGit) { this.options.openGit(); }
+		else { void this.commands.executeCommand('studio.internalOpenSteamTool', 'git').then(undefined, error => this.notifications.error(error)); }
 	}
 
 	private save(): void {
@@ -462,7 +517,7 @@ export class FolderBrowser extends Disposable {
 		if (!item) {
 			const undo = [...(this.operations?.canUndo ? [edit('undo')] : []), ...(this.operations?.canRedo ? [edit('redo')] : [])];
 			return [...create, new Separator(), edit('paste'), ...undo, new Separator(),
-				action('selectAll', () => this.selectAll(), !!this.visible.length), action('refresh', () => this.refresh.schedule(0)), new Separator(), ...paths];
+				action('selectAll', () => this.selectAll(), !!this.visible.length), action('refresh', () => this.refreshFolder()), new Separator(), ...paths];
 		}
 		const opening: IAction[] = [];
 		if (items.length === 1 || items.every(entry => !entry.directory)) {
@@ -470,6 +525,16 @@ export class FolderBrowser extends Disposable {
 			if (!item.directory) {
 				opening.push(action('openToSide', async () => { for (const entry of items) { await this.open(entry, 'side'); } }));
 				if (items.length === 1) {
+					if (this.git?.hasChange(item.resource)) {
+						opening.push(action('openGitChanges', async () => {
+							try {
+								if (!await insideFolder(this.files, this.root.uri, item.resource)) { throw new Error(this.labels.outsideFolder); }
+								if (this._store.isDisposed || this.surface.closest('[inert]') || position !== this.position || !this.git?.hasChange(item.resource)) { return; }
+								this.options.prepareGitDiff?.();
+								await this.git.openChange(item.resource);
+							} catch (error) { this.notifications.error(error); }
+						}));
+					}
 					opening.push(action('openWith', () => this.open(item, 'with')));
 					if (local) { opening.push(action('openExternal', () => this.open(item, 'external'))); }
 					if (this.compareSource && !extUri.isEqual(item.resource, this.compareSource)) {
@@ -537,7 +602,9 @@ export class FolderBrowser extends Disposable {
 	}
 
 	private itemMenu(item?: FolderItem, event?: MouseEvent): void {
-		const actions = [...this.fileActions(item), ...this.explorerActions(item)];
+		const own = this.fileActions(item);
+		const compare = own.some(action => action.id === 'studio.folder.openGitChanges');
+		const actions = [...own, ...this.explorerActions(item).filter(action => !compare || action.id !== 'git.openChange')];
 		const keybindings = this.instantiation.invokeFunction(accessor => accessor.get(IKeybindingService));
 		const mod = isMacintosh ? 'cmd' : 'ctrl';
 		const keys: Record<string, string> = {
@@ -564,6 +631,7 @@ export class FolderBrowser extends Disposable {
 	private optionsMenu(): void {
 		this.menu.showContextMenu({ getAnchor: () => this.controls.get('folderOptions')!, getActions: () => [
 			...this.fileActions(), new Separator(),
+			...(this.git?.status ? [toAction({ id: 'studio.folder.openGit', label: this.labels.openGit, run: () => this.openGit() }), new Separator()] : []),
 			toAction({ id: 'studio.folder.list', label: this.labels.list, checked: !this.preferences.grid, run: () => this.switchView(false) }),
 			toAction({ id: 'studio.folder.grid', label: this.labels.grid, checked: this.preferences.grid, run: () => this.switchView(true) }),
 			new Separator(),
@@ -654,7 +722,7 @@ export class FolderBrowser extends Disposable {
 		else if (plain && key === 'F2' && this.selected.size === 1) { void this.edit('rename'); }
 		else if (plain && key === 'Delete' || isMacintosh && primaryOnly && key === 'Backspace') { if (!event.repeat) { void this.edit('delete'); } }
 		else if (plain && key === 'Escape') { this.cancelPaste(); this.operations?.cancelCut(); this.select(undefined); }
-		else if (plain && key === 'F5') { this.refresh.schedule(0); }
+		else if (plain && key === 'F5') { this.refreshFolder(); }
 		else if (altOnly && key === 'ArrowLeft' || isMacintosh && primaryOnly && key === '[') { this.history('back'); }
 		else if (altOnly && key === 'ArrowRight' || isMacintosh && primaryOnly && key === ']') { this.history('forward'); }
 		else if ((altOnly || isMacintosh && primaryOnly) && key === 'ArrowUp' || plain && key === 'Backspace') { this.up(); }
@@ -701,7 +769,46 @@ export class FolderBrowser extends Disposable {
 		this.status.classList.toggle('sf-error', !!this.error);
 	}
 
-	private clearRows(): void { this.rows.clear(); this.canvas.replaceChildren(); }
+	private clearRows(): void {
+		for (const entry of this.rowDecorations.values()) { entry.dispose(); }
+		this.rowDecorations.clear();
+		this.rows.clear();
+		this.canvas.replaceChildren();
+	}
+
+	/** Use the same file decoration providers, colors and directory bubbles as Explorer. */
+	private decorate(item: FolderItem, row: HTMLElement): void {
+		const colors = this.configuration.getValue<boolean>('explorer.decorations.colors') !== false;
+		const badges = this.configuration.getValue<boolean>('explorer.decorations.badges') !== false;
+		const decoration = colors || badges ? this.decorations.getDecoration(item.resource, item.directory) : undefined;
+		this.rowDecorations.get(item)?.dispose();
+		this.rowDecorations.delete(item);
+		if (!decoration) { return; }
+
+		const store = new DisposableStore();
+		this.rowDecorations.set(item, store);
+		store.add(decoration);
+		const name = row.children[0];
+		const label = name.children[1];
+		if (colors) { label.classList.add(decoration.labelClassName); }
+		label.classList.toggle('sf-strike', decoration.strikethrough);
+		const badge = badges ? element('span', 'sf-decoration') : undefined;
+		if (badge) {
+			badge.classList.add(decoration.badgeClassName, decoration.iconClassName);
+			badge.setAttribute('aria-hidden', 'true');
+			name.append(badge);
+		}
+		if (decoration.tooltip) {
+			row.title = item.name + ' • ' + decoration.tooltip;
+			row.setAttribute('aria-description', decoration.tooltip);
+		}
+		store.add(toDisposable(() => {
+			badge?.remove();
+			label.classList.remove(decoration.labelClassName, 'sf-strike');
+			row.title = item.name;
+			row.removeAttribute('aria-description');
+		}));
+	}
 
 	// Both layouts virtualize by row. Keep the same DOM nodes across mouse clicks and metadata updates.
 	private render(scroll?: number): void {
@@ -712,7 +819,11 @@ export class FolderBrowser extends Disposable {
 		const end = (Math.ceil((this.viewport.scrollTop + this.viewport.clientHeight) / this.rowHeight) + 2) * this.perRow;
 		const window = new Set(this.visible.slice(start, end));
 		for (const [item, row] of this.rows) {
-			if (!window.has(item)) { row.remove(); this.rows.delete(item); }
+			if (!window.has(item)) {
+				this.rowDecorations.get(item)?.dispose();
+				this.rowDecorations.delete(item);
+				row.remove(); this.rows.delete(item);
+			}
 		}
 		this.viewport.removeAttribute('aria-activedescendant');
 		let index = start;
@@ -749,6 +860,7 @@ export class FolderBrowser extends Disposable {
 		name.append(glyph, label);
 		row.append(name, element('span', 'sf-modified'), element('span', 'sf-type', item.type), element('span', 'sf-size'));
 		this.canvas.append(row); this.rows.set(item, row); this.metadata(item);
+		this.decorate(item, row);
 		return row;
 	}
 

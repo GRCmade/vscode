@@ -1600,6 +1600,7 @@ export class SCMRevealQueue extends Disposable {
 
 export class SCMViewPane extends ViewPane {
 
+	private readonly embedded: boolean;
 	private readonly _onDidLayout: Emitter<void>;
 	private layoutCache: ISCMLayout;
 
@@ -1694,7 +1695,7 @@ export class SCMViewPane extends ViewPane {
 	private readonly structuralDiff: SCMStructuralDiffModel;
 
 	constructor(
-		options: IViewPaneOptions,
+		options: IViewPaneOptions & { readonly embedded?: boolean },
 		@ICommandService private readonly commandService: ICommandService,
 		@IEditorService private readonly editorService: IEditorService,
 		@IMenuService private readonly menuService: IMenuService,
@@ -1714,6 +1715,7 @@ export class SCMViewPane extends ViewPane {
 	) {
 		super({ ...options, titleMenuId: MenuId.SCMTitle }, keybindingService, contextMenuService, configurationService, contextKeyService, viewDescriptorService, instantiationService, openerService, themeService, hoverService);
 
+		this.embedded = options.embedded === true;
 		this.structuralDiff = this.disposables.add(instantiationService.createInstance(SCMStructuralDiffModel));
 
 		// View mode and sort key
@@ -1752,7 +1754,7 @@ export class SCMViewPane extends ViewPane {
 			this.viewMode = this.getViewMode();
 			this.viewSortKey = this.getViewSortKey();
 
-			this.storeTreeViewState();
+			if (!this.embedded) { this.storeTreeViewState(); }
 		}, this, this.disposables);
 
 		Event.any(this.scmService.onDidAddRepository, this.scmService.onDidRemoveRepository)(() => this._onDidChangeViewWelcomeState.fire(), this, this.disposables);
@@ -1799,7 +1801,7 @@ export class SCMViewPane extends ViewPane {
 		Event.filter(this.configurationService.onDidChangeConfiguration, e => e.affectsConfiguration('scm.providerCountBadge'), this.disposables)(updateProviderCountVisibility, this, this.disposables);
 		updateProviderCountVisibility();
 
-		const viewState = this.loadTreeViewState();
+		const viewState = this.embedded ? undefined : this.loadTreeViewState();
 		this.createTree(this.treeContainer, viewState);
 
 		this.onDidChangeBodyVisibility(async visible => {
@@ -1847,7 +1849,10 @@ export class SCMViewPane extends ViewPane {
 			}
 		}, this, this.disposables);
 
-		this.disposables.add(this.instantiationService.createInstance(RepositoryVisibilityActionController));
+		// A scoped tool must not register the global repository picker again.
+		if (!this.embedded) {
+			this.disposables.add(this.instantiationService.createInstance(RepositoryVisibilityActionController));
+		}
 
 		this.themeService.onDidFileIconThemeChange(this.updateIndentStyles, this, this.disposables);
 		this.disposables.add(runOnChange(this.structuralDiff.hasProvider, () => this.updateIndentStyles(this.themeService.getFileIconTheme())));

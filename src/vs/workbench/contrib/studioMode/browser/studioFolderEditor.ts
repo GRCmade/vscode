@@ -5,7 +5,7 @@
 
 import { Dimension, triggerUpload } from '../../../../base/browser/dom.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
-import { MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { URI } from '../../../../base/common/uri.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IEditorOptions } from '../../../../platform/editor/common/editor.js';
@@ -69,6 +69,7 @@ export class StudioFolderInput extends EditorInput {
 class StudioFolderEditor extends EditorPane {
 	static readonly ID = 'studio.folderEditor';
 	private readonly browser = this._register(new MutableDisposable<FolderBrowser>());
+	private readonly git = this._register(new DisposableStore());
 	private host!: HTMLElement;
 
 	constructor(group: IEditorGroup,
@@ -85,10 +86,17 @@ class StudioFolderEditor extends EditorPane {
 		const folders = this.workspace.getWorkspace().folders;
 		if (!token.isCancellationRequested && this.input === input && folders.length === 1 && !this.browser.value) {
 			this.browser.value = this.instantiation.createInstance(FolderBrowser, this.host, folders[0], { labels: studioModeState.state.labels });
+			const git = this.browser.value.git;
+			if (git) {
+				const update = () => studioModeState.setFolderGit(!!git.status);
+				this.git.add(git.onDidChange(update));
+				this.git.add(toDisposable(() => studioModeState.setFolderGit(false)));
+				update();
+			}
 		}
 	}
 	layout(size: Dimension): void { this.host.style.height = `${size.height}px`; this.browser.value?.layout(); }
-	override clearInput(): void { this.browser.clear(); super.clearInput(); }
+	override clearInput(): void { this.git.clear(); this.browser.clear(); super.clearInput(); }
 	override focus(): void { this.browser.value?.focus(); }
 }
 

@@ -46,6 +46,7 @@ export function noticeDestinations(item: StudioNotice): readonly [NoticeDestinat
 		case 'im-group':
 			return ['native'];
 		case 'account':
+			if (item.kind === 'ai.welcome-pack') { return ['account']; }
 			return item.kind === 'security.admin' || item.kind === 'permissions.project' ? ['web'] : ['account', 'web'];
 		case 'plans':
 			return item.kind === 'plan.expired' ? ['web', 'plans'] : ['plans', 'web'];
@@ -202,6 +203,12 @@ export class StudioNotificationInbox extends Disposable {
 		const chatsChanged = !!previous && (previous.chatUnread !== summary.chatUnread || previous.heads.chat !== summary.heads.chat ||
 			!equals(previous.previews.filter(item => item.origin === 'chat'), summary.previews.filter(item => item.origin === 'chat')));
 		if (chatsChanged) { ++this.chatRevision; }
+		// A page may have warmed before IM finished restoring the first account snapshot.
+		if (!previous) {
+			for (const [key, { query, value }] of [...this.pages]) {
+				if (withChat(query) && value.heads.chat !== summary.heads.chat) { this.pages.delete(key); }
+			}
+		}
 		this.advance(summary.heads, chatsChanged);
 		// Coalesce bursts and avoid a speculative read per poll.
 		const first = pageKey(firstPage);
@@ -257,9 +264,11 @@ export class StudioNotificationInbox extends Disposable {
 		// A push can overtake a slow list. Retry once if the page missed a newer snapshot.
 		for (let attempt = 0; attempt < 2; attempt++) {
 			const revision = this.chatRevision;
+			const awaitingSummary = !this.snapshot;
 			const value = await this.request<NotificationPage>({ kind: 'page', query });
 			if (loads !== this.loads || !Array.isArray(value.items) || !value.heads) { break; }
-			if (this.outdated(value, query) || (withChat(query) && revision !== this.chatRevision)) { continue; }
+			const missedInitialChats = awaitingSummary && this.snapshot && value.heads.chat !== this.snapshot.heads.chat;
+			if (this.outdated(value, query) || (withChat(query) && (revision !== this.chatRevision || missedInitialChats))) { continue; }
 			this.advance(value.heads);
 			if (!value.offline) { this.pages.set(key, { value, query, fetched: Date.now() }); }
 			return value;

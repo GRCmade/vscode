@@ -2169,7 +2169,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		}
 		const chat = group?.sessions.find(item => item.id === request.id);
 		if (!chat || chat.executingUri && chat.executingUri !== target.uri) { return; }
-		if (request.action === 'open' && chat.id === target.id) { return; }
+		if (request.action === 'open' && chat.id === target.id && group?.kind !== 'bot') { return; }
 		if (chat.im && request.action !== 'open' && request.action !== 'export') { return; }
 		if (request.action === 'pin' && !!chat.pinnedAt === request.pinned) { return; }
 		const frame = this.frames.get(target);
@@ -2235,14 +2235,25 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		if (frame?.connected) {
 			frame.setVisible(true);
 			this.placeholder.hidden = true;
-			if (!action && (!chat || chat.id === target.id)) {
+			const selecting = frame instanceof BotChatFrame && frame.selecting;
+			if (!action && (!chat || chat.id === target.id) && !selecting) {
 				if (!explicit && group.kind === 'bot' && frame instanceof BotChatFrame) { frame.post({ action: 'avoid-occupied' }); }
 				this.remember(target, group);
 				return;
 			}
+			if (group.kind === 'bot') {
+				// The retained page owns all its drafts. Only parking, archiving and
+				// closing need a durable flush. Navigation waits for rendering alone.
+				if (chat || action) { this.dispatchHistory(target, request); }
+				if (frame instanceof BotChatFrame && frame.selecting) {
+					if (chat && !action) { target.id = chat.id; this.revealSelection(); }
+					this.showProjectTransition(uri, group.kind, group.entryId);
+				}
+				return;
+			}
 			const saved = await frame.flush();
 			if (visit !== this.navigation || this.frames.get(target) !== frame) { return; }
-			if (!saved) { this.notifications.warn(this.t('The draft is not saved yet. Try again.', '草稿尚未保存，请稍后重试。')); return; }
+			if (!saved) { this.notifications.warn(this.t('Workflow parameters are still pending. Try switching runs again shortly.', '工作流参数仍在处理中，请稍后再切换运行记录。')); return; }
 			this.dispatchHistory(target, request);
 			return;
 		}
@@ -2402,6 +2413,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			target.id = id;
 			const pending = target.pending; target.pending = undefined;
 			if (pending) { this.dispatchHistory(target, pending); }
+			if (created.selecting) { return; }
 			// A fresh Workflow is already on the form and may emit no second selection receipt.
 			if (!pending || group.kind === 'workflow' && pending.action === 'new' && !id) {
 				if (changed || !target.saved) { this.remember(target, group); }
@@ -2424,6 +2436,18 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	}
 
 	private failed(target: Selection, reason: string): void {
+		if (reason === 'selection') {
+			// A failed selection must leave the draft-owning document alive.
+			const frame = this.frames.get(target);
+			if (this.selected === target && !this._store.isDisposed && frame instanceof BotChatFrame) {
+				this.showRetry(this.t('The conversation did not open.', '对话未能打开。'), () => {
+					if (this.selected !== target || this.frames.get(target) !== frame || !frame.selecting) { return; }
+					this.showProjectTransition(target.uri, target.kind, this.groups.find(g => g.key === target.key)?.entryId);
+					frame.retrySelection();
+				});
+			}
+			return;
+		}
 		this.frames.deleteAndDispose(target);
 		if (target === this.selected) { this.updateToolsToggle(); }
 		if (target.waitingForInstall || storeInstallation(target.uri)) { return; }

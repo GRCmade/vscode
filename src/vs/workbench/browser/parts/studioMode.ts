@@ -40,6 +40,7 @@ CommandsRegistry.registerCommand('studio.internalIsReleaseWindow', () => !!studi
 
 export const studioSteamToolDefinitions = [
 	{ id: 'editor', icon: 'code', editor: true },
+	{ id: 'git', icon: 'source-control', view: 'workbench.scm' },
 	{ id: 'settings', icon: 'settings-gear', command: 'studio.openSettings' },
 	{ id: 'login', icon: 'sign-in', command: 'studio.openLogin' },
 	{ id: 'assistant', icon: studioBotIcon, view: 'studio.developerAssistant' },
@@ -84,6 +85,7 @@ export interface StudioModeState {
 
 export function isStudioSteamToolAvailable(id: string | undefined): boolean {
 	if (id === 'info') { return false; } // Retired tool in an older workspace memento.
+	if (id === 'git') { return !studioModeState.remoteWindow && studioModeState.state.kind === 'folder' && !studioModeState.state.releaseOnly && studioModeState.folderGit; }
 	if (id === 'login' && !studioModeState.state.platform) { return false; }
 	if (studioModeState.remoteWindow) { return id === 'settings' || id === 'login' || id === 'browser'; }
 	if (studioModeState.state.releaseOnly && id === 'assistant') { return studioModeState.state.project?.builtinAssistant === true; }
@@ -95,6 +97,13 @@ const modeChange = new Emitter<void>();
 export const studioModeStorageKeys = { mode: 'studio.workbenchMode', ideLayout: 'studio.ideLayout' } as const;
 export const studioModeState = {
 	remoteWindow: false,
+	folderGit: false,
+	setFolderGit(available: boolean): void {
+		if (this.folderGit !== available) {
+			this.folderGit = available;
+			stateChange.fire(this.state);
+		}
+	},
 	openedFromLibrary: false,
 	startupEntry: undefined as IStudioProjectEntry | undefined,
 	releaseProject: undefined as IStudioReleaseProject | undefined,

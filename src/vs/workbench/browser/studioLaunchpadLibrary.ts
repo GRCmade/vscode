@@ -72,7 +72,7 @@ export interface LibraryActions {
 	openLabel?(p: LaunchpadProject): string;
 	cover(p: LaunchpadProject): Promise<string | undefined>;
 	readActivity?(projects: ActivityProject[]): Promise<string[] | undefined>;
-	hasOpenBoard?(project: LaunchpadProject): boolean;
+	workbenchBoards?(): ReadonlyMap<string, 'open' | 'running'> | undefined;
 	detailActions?(p: LaunchpadProject, source: DetailActionSource): Promise<LibraryDetailAction[] | undefined>;
 	runDetailAction?(p: LaunchpadProject, id: string): Promise<void>;
 }
@@ -149,6 +149,7 @@ export class LaunchpadLibrary extends Disposable {
 	private homeScroll = 0;
 	private linkedProjects = new Set<string>();
 	private activeProjects = new Set<string>();
+	private boards: ReadonlyMap<string, 'open' | 'running'> = new Map();
 	private readingActivity = false;
 	private visible = false;
 	private usage?: { key: string; view: StudioProjectUsage };
@@ -334,6 +335,7 @@ export class LaunchpadLibrary extends Disposable {
 			this.updateDetailActions = undefined;
 			this.pendingSelection = undefined;
 			this.activeProjects.clear();
+			this.boards = new Map();
 		}
 		this.actionScope = actionScope;
 		this.workspaceOwner = workspaceOwner;
@@ -552,7 +554,22 @@ export class LaunchpadLibrary extends Disposable {
 		return list;
 	}
 
+	private refreshBoards(): void {
+		// Remote boards have no local activity file. Keep page state separate
+		// from the running snapshot so stopping one tab never clears another.
+		const next = this.actions.workbenchBoards?.();
+		if (!next || next.size === this.boards.size && [...next].every(([uri, state]) => this.boards.get(uri) === state)) { return; }
+		this.boards = next;
+		if (this.filters.has('running')) { this.render(true); }
+		else { this.updateIndexStatuses(); }
+	}
+
+	private running(project: LaunchpadProject): boolean {
+		return !project.missing && (this.activeProjects.has(project.uri) || this.boards.get(project.uri) === 'running');
+	}
+
 	async refreshActivity(): Promise<void> {
+		if (!this.preview && this.loading.hidden) { this.refreshBoards(); }
 		if (this.preview || !this.actions.readActivity || this.readingActivity || !this.projects.size) { return; }
 		const projects = this.projects;
 		const scope = this.actionScope;
@@ -587,8 +604,8 @@ export class LaunchpadLibrary extends Disposable {
 		const t = this.t;
 		for (const [row, { projects, status }] of this.statusRows) {
 			const dots: { state: string; label: string }[] = [];
-			if (projects.some(p => !p.missing && this.activeProjects.has(p.uri))) { dots.push({ state: 'running', label: t('Task running', '任务正在运行') }); }
-			else if (projects.some(p => p.windowId !== undefined || this.actions.hasOpenBoard?.(p))) { dots.push({ state: 'open', label: t('Open', '已打开') }); }
+			if (projects.some(p => this.running(p))) { dots.push({ state: 'running', label: t('Task running', '任务正在运行') }); }
+			else if (projects.some(p => p.windowId !== undefined || !p.missing && this.boards.has(p.uri))) { dots.push({ state: 'open', label: t('Open', '已打开') }); }
 			if (projects.some(p => !p.missing && this.linkedProjects.has(p.uri))) { dots.push({ state: 'linked', label: t('Bot linked to chat', 'Bot 已加入对话') }); }
 			const description = dots.map(dot => dot.label).join(' · ');
 			if (row.getAttribute('aria-description') === (description || null)) { continue; }
@@ -965,7 +982,7 @@ export class LaunchpadLibrary extends Disposable {
 
 	private matchesProject(p: LaunchpadProject, query: string): boolean {
 		if (!this.filters.matches(p)) { return false; }
-		if (this.filters.has('running') && (p.missing || !this.activeProjects.has(p.uri))) { return false; }
+		if (this.filters.has('running') && !this.running(p)) { return false; }
 		if (this.filters.has('product') && (p.missing || !this.linkedProjects.has(p.uri))) { return false; }
 		if (!query) { return true; }
 		const t = this.t, variant = this.variants.get(p.uri);
@@ -1246,6 +1263,7 @@ export class LaunchpadLibrary extends Disposable {
 			this.refreshStoreUpdates();
 		}
 		if (visible && !this.visible) {
+			if (!this.preview && this.loading.hidden) { this.refreshBoards(); }
 			// Membership can change in another tab while this detail view stays mounted.
 			for (const updateLabel of this.updateWorkbenchLabels) { updateLabel(); }
 			this.runtimeDependencies?.view.refresh();

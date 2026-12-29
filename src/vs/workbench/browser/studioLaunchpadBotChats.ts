@@ -591,12 +591,17 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		return !!uri && !!this.sources.get(entry.type)?.isJoined(uri, project, entry.entryId);
 	}
 
-	hasOpenBoard(project: LaunchpadProject): boolean {
-		const uri = this.projectUri(project);
+	/** Only user-opened pages count. A running sibling entry wins over an idle one. */
+	boardStates(): ReadonlyMap<string, 'open' | 'running'> {
+		const states = new Map<string, 'open' | 'running'>();
 		for (const [target, frame] of this.frames) {
-			if (target.kind === 'kanban' && target.uri === uri && !target.standby && frame.connected) { return true; }
+			if (target.kind !== 'kanban' || target.standby || !(frame instanceof BotChatFrame) || !frame.connected) { continue; }
+			const group = this.sources.get('kanban')?.groups.find(item => item.key === target.key);
+			if (!group || group.unavailable) { continue; }
+			const uri = this.projects.get(target.uri)?.uri;
+			if (uri && states.get(uri) !== 'running') { states.set(uri, frame.running ? 'running' : 'open'); }
 		}
-		return false;
+		return states;
 	}
 
 	actionLabel(project: LaunchpadProject, entry: WorkbenchEntry): string {
@@ -1698,7 +1703,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const board = copy.group.kind === 'kanban' && this.cached(copy.group, copy.hostUri);
 		const page = board && !board.standby && this.frames.get(board);
 		if (live.some(chat => chat.status === 'waiting')) { dot('waiting', this.t('Waiting for input', '待处理')); }
-		if (copy.group.kanbanRunning || page instanceof BotChatFrame && page.running) { dot('running', this.t('Kanban running', '看板正在运行')); }
+		if (!copy.group.unavailable && (copy.group.kanbanRunning || page instanceof BotChatFrame && page.running)) { dot('running', this.t('Kanban running', '看板正在运行')); }
 		else if (live.some(chat => chat.status === 'running' || chat.status === 'background')) { dot('running', this.t('Task running', '任务正在运行')); }
 		else if (copy.windowId !== undefined || page && page.connected) { dot('open', this.t('Open', '已打开')); }
 		if (copy.group.kind === 'bot' && this.linked.has(copy.uri)) { dot('linked', this.t('Bot linked to chat', 'Bot 已加入对话')); }

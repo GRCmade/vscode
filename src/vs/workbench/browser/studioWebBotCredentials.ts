@@ -10,7 +10,7 @@ import { Schemas } from '../../base/common/network.js';
 import { URI } from '../../base/common/uri.js';
 import { CommandsRegistry, ICommandService } from '../../platform/commands/common/commands.js';
 import { ISecretStorageService } from '../../platform/secrets/common/secrets.js';
-import { IWorkspaceTrustEnablementService, IWorkspaceTrustManagementService } from '../../platform/workspace/common/workspaceTrust.js';
+import { IWorkspaceTrustEnablementService, IWorkspaceTrustManagementService, IWorkspaceTrustRequestService } from '../../platform/workspace/common/workspaceTrust.js';
 import { getNLSLanguage } from '../../nls.js';
 import type { WebBotCredentialAccess, WebBotCredentialCapture, WebBotCredentialReceipt } from '../common/studioBotCredentialShape.js';
 import { IWorkbenchLayoutService } from '../services/layout/browser/layoutService.js';
@@ -48,11 +48,14 @@ export class StudioWebBotCredentials extends Disposable {
 			return trust.isWorkspaceTrusted() && this.secrets.type === 'persisted' && typeof this.secrets.keys === 'function' && !!navigator.locks;
 		}));
 		this._register(CommandsRegistry.registerCommand('studio.internalWebBotCredentialLeaseKey', () => this.leaseKey ??= this.claimLeaseKey()));
-		this._register(CommandsRegistry.registerCommand('studio.internalIsWebBotFolderTrusted', async (_accessor, resource: string) => {
+		this._register(CommandsRegistry.registerCommand('studio.internalIsWebBotFolderTrusted', async (accessor, resource: string, interactive?: boolean) => {
 			const uri = URI.parse(resource);
 			if (uri.scheme !== Schemas.file || uri.authority || uri.query || uri.fragment) { return false; }
+			const request = interactive === true ? accessor.get(IWorkspaceTrustRequestService) : undefined;
+			const folder = uri.with({ scheme: Schemas.vscodeRemote, authority });
 			await trust.workspaceTrustInitialized;
-			return !enablement.isWorkspaceTrustEnabled() || (await trust.getUriTrustInfo(uri.with({ scheme: Schemas.vscodeRemote, authority }))).trusted;
+			return !enablement.isWorkspaceTrustEnabled() || (await trust.getUriTrustInfo(folder)).trusted ||
+				await request?.requestResourcesTrust({ uri: folder }) === true;
 		}));
 		this._register(CommandsRegistry.registerCommand('studio.internalShowWebBotCredentials', (_accessor, id: string, name: string, outlet?: string) => this.show(id, name, undefined, outlet)));
 		this._register(CommandsRegistry.registerCommand('studio.internalRunWebBotCredential', (_accessor, id: string) => this.run(id)));

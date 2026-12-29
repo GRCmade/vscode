@@ -74,7 +74,7 @@ export interface StudioModeState {
 	kind?: 'folder' | 'project';
 	releaseIssue?: { message: string; action?: string; installing?: boolean };
 	platform?: boolean;
-	project?: { name: string; avatarUrl: string };
+	project?: { name: string; avatarUrl: string; builtinAssistant?: boolean };
 	releaseOnly?: boolean;
 	available: boolean;
 	projectUri?: string;
@@ -85,7 +85,8 @@ export interface StudioModeState {
 export function isStudioSteamToolAvailable(id: string | undefined): boolean {
 	if (id === 'info') { return false; } // Retired tool in an older workspace memento.
 	if (id === 'login' && !studioModeState.state.platform) { return false; }
-	return !studioModeState.state.releaseOnly || id !== 'editor' && id !== 'assistant';
+	if (studioModeState.state.releaseOnly && id === 'assistant') { return studioModeState.state.project?.builtinAssistant === true; }
+	return !studioModeState.state.releaseOnly || id !== 'editor';
 }
 
 const stateChange = new Emitter<StudioModeState>();

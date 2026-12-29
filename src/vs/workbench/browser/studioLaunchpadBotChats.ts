@@ -2310,10 +2310,13 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.updateToolsToggle();
 	}
 
-	private toolsFolderTarget(target: Selection): BotChatToolsFolder | undefined {
+	private toolsFolderTarget(target: Selection, assistant = false): BotChatToolsFolder | undefined {
 		const project = this.projects.get(target.uri);
 		if (!project) { return undefined; }
-		if (target.kind === 'bot') {
+		// A source project owns its tool workspace even when an older chat used another directory.
+		const folder = project.kind === 'folder' && !project.builtin && !project.managed;
+		const useSource = assistant && folder && (!project.distribution || project.distribution === 'source');
+		if (target.kind === 'bot' && !useSource) {
 			const group = this.groups.find(g => g.key === target.key);
 			const chat = group?.sessions.find(item => item.id === target.id);
 			const folderPath = this.chatFolderPath(project, chat);
@@ -2322,7 +2325,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				return { uri, name: basename(uri) || folderPath, fsPath: folderPath };
 			}
 		}
-		if (project.kind === 'folder' && !project.builtin) {
+		if (useSource || !assistant && folder) {
 			const uri = URI.parse(project.uri);
 			return { uri, name: project.name, fsPath: uri.scheme === 'file' ? uri.fsPath : project.path };
 		}
@@ -2342,7 +2345,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			projectUri: target.uri,
 			entryId,
 			isPlatform: () => this.platform,
-			folderTarget: () => this.toolsFolderTarget(target),
+			folderTarget: tool => this.toolsFolderTarget(target, tool === 'assistant'),
 			owner: () => this.owner,
 			instantiation: this.actions.instantiation,
 			contextMenu: this.contextMenu,

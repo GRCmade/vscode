@@ -51,7 +51,7 @@ export interface BotChatToolsContext {
 	readonly projectUri: string;
 	readonly entryId?: string;
 	readonly isPlatform: () => boolean;
-	readonly folderTarget: () => BotChatToolsFolder | undefined;
+	readonly folderTarget: (tool?: LaunchpadToolId) => BotChatToolsFolder | undefined;
 	readonly owner: () => string | null;
 	readonly instantiation: IInstantiationService;
 	readonly contextMenu: IContextMenuService;
@@ -277,8 +277,8 @@ export class BotChatTools extends Disposable {
 		this.layout();
 	}
 
-	private activeFolder(): BotChatToolsFolder | undefined {
-		return this.folderOverride ?? this.ctx.folderTarget();
+	private activeFolder(tool?: LaunchpadToolId): BotChatToolsFolder | undefined {
+		return this.folderOverride ?? this.ctx.folderTarget(tool);
 	}
 
 	private toolTitle(id: LaunchpadToolId): string {
@@ -318,7 +318,7 @@ export class BotChatTools extends Disposable {
 			case 'login':
 				return this.ctx.isPlatform();
 			case 'assistant':
-				return !!CommandsRegistry.getCommand('studio.createToolInstance') && !!this.activeFolder()?.fsPath;
+				return !!CommandsRegistry.getCommand('studio.createToolInstance');
 			case 'trace':
 				// Plain boards have no history. Only offer the tool after an embedded entry opened it.
 				return (this.ctx.kind === 'bot' || this.ctx.kind === 'workflow' || this.ctx.kind === 'kanban' && (opening || this.tools.has('trace')))
@@ -701,12 +701,10 @@ export class BotChatTools extends Disposable {
 			return;
 		}
 		if (id === 'assistant') {
-			const folder = this.activeFolder();
-			if (!folder?.fsPath) { return; }
 			const entry = this.ensurePart('assistant');
 			await entry.part.whenReady;
-			if (this._store.isDisposed) { return; }
-			if (!forceNew && entry.part.activeGroup.editors.length) {
+			if (this._store.isDisposed || !this.visible) { return; }
+			if (!forceNew && (entry.part.activeGroup.editors.length || this.openingTool === 'assistant')) {
 				this.paneOpen = true;
 				this.tools.add('assistant');
 				this.active = 'assistant';
@@ -721,10 +719,11 @@ export class BotChatTools extends Disposable {
 			this.layout();
 			this.openingTool = 'assistant';
 			try {
+				const folder = this.activeFolder('assistant');
 				await this.ctx.commands.executeCommand('studio.createToolInstance', 'assistant', {
 					viewColumn: editorGroupToColumn(this.ctx.groups, entry.part.activeGroup) + 1,
-					folderPath: folder.fsPath,
-					folderName: folder.name,
+					workbench: true,
+					...(folder?.fsPath && { folderPath: folder.fsPath, folderName: folder.name }),
 				});
 			} finally {
 				if (this.openingTool === 'assistant') { this.openingTool = undefined; }

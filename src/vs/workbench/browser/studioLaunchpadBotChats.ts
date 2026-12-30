@@ -307,10 +307,10 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			const frame = target && this.frames.get(target);
 			if (!this.contentVisible || !this.home.element.hidden) { return; }
 			if (frame instanceof LaunchpadFolderFrame && frame.git) { void frame.openTool('git'); }
-			else if (target?.kind === 'bot' && frame instanceof BotChatFrame && frame.git && frame.git.id === target.id) {
-				if (frame.git.repository) {
+			else if (target?.kind === 'bot' && frame instanceof BotChatFrame) {
+				if (frame.folderGit?.status || frame.git?.id === target.id && frame.git?.repository) {
 					this.actions.instantiation.invokeFunction(accessor => frame.openGit(accessor, this.area));
-				} else {
+				} else if (frame.git && frame.git.id === target.id) {
 					// Older project CLIs own the comparison dialog.
 					frame.post({ action: 'git-preview', id: target.id });
 				}
@@ -2423,13 +2423,26 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.mount(target, group);
 	}
 
+	private registeredChatFolder(target: Selection): URI | undefined {
+		const chat = this.groups.find(group => group.key === target.key && group.uris.includes(target.uri))?.sessions.find(item => item.id === target.id);
+		if (!chat?.workdir || chat.im || chat.gitWorktree) { return; }
+		const uri = URI.file(chat.workdir);
+		const project = this.projects.get(uri.toString());
+		if (!project || project.remote || project.builtin || project.managed || project.kind !== 'folder') { return; }
+		const registered = URI.parse(project.uri);
+		return registered.scheme === Schemas.file && registered.toString() === uri.toString() ? registered : undefined;
+	}
+
 	private updateToolsToggle(hasSelection?: boolean): void {
 		const selected = this.selected;
 		const frame = selected ? this.frames.get(selected) : undefined;
 		const project = selected && this.projects.get(selected.uri);
 		const available = !project?.remote && (hasSelection ?? !!project) && this.home.element.hidden && !!frame && !selected?.waitingForInstall;
 		const botGit = available && frame instanceof BotChatFrame && selected?.kind === 'bot' && frame.git?.id === selected.id ? frame.git : undefined;
-		const git = available && frame instanceof LaunchpadFolderFrame ? frame.git : botGit;
+		if (frame instanceof BotChatFrame && selected?.kind === 'bot') {
+			frame.syncFolderGit(selected.id, available && !botGit ? this.registeredChatFolder(selected) : undefined);
+		}
+		const git = available && frame instanceof LaunchpadFolderFrame ? frame.git : botGit ?? (available && frame instanceof BotChatFrame ? frame.folderGit?.status : undefined);
 		this.gitPreview.hidden = !git;
 		if (git) {
 			if (!botGit || botGit.repository) { this.gitPreview.removeAttribute('aria-haspopup'); }

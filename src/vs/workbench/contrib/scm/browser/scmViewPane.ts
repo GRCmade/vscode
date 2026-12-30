@@ -1601,6 +1601,8 @@ export class SCMRevealQueue extends Disposable {
 export class SCMViewPane extends ViewPane {
 
 	private readonly embedded: boolean;
+	private embeddedSuspended = false;
+	private pendingEmbeddedRefresh = false;
 	private readonly _onDidLayout: Emitter<void>;
 	private layoutCache: ISCMLayout;
 
@@ -2350,7 +2352,22 @@ export class SCMViewPane extends ViewPane {
 		}).catch(onUnexpectedError);
 	}
 
+	setEmbeddedSuspended(suspended: boolean): void {
+		if (!this.embedded || this.embeddedSuspended === suspended) {
+			return;
+		}
+		this.embeddedSuspended = suspended;
+		if (!suspended && this.pendingEmbeddedRefresh) {
+			this.pendingEmbeddedRefresh = false;
+			this.updateChildren();
+		}
+	}
+
 	private updateChildren(element?: ISCMRepository) {
+		if (this.embedded && this.embeddedSuspended) {
+			this.pendingEmbeddedRefresh = true;
+			return;
+		}
 		this.updateChildrenThrottler.queue(
 			() => this.treeOperationSequencer.queue(
 				async () => {

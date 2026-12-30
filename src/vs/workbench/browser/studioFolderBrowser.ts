@@ -85,6 +85,9 @@ export class FolderBrowser extends Disposable {
 	private revision = 0;
 	private navigating = false;
 	private watched: URI | undefined;
+	private active = true;
+	private staleWhileHidden = false;
+	private decorationsStaleWhileHidden = false;
 	private error = '';
 	private perRow = 1;
 	private readonly rows = new Map<FolderItem, HTMLElement>();
@@ -194,12 +197,16 @@ export class FolderBrowser extends Disposable {
 		parent.append(this.surface);
 		this._register(toDisposable(() => { ++this.revision; this.save(); this.clearRows(); this.surface.remove(); }));
 		this._register(this.decorations.onDidChangeDecorations(event => {
+			if (!this.active) { this.decorationsStaleWhileHidden = true; return; }
 			for (const item of this.rows.keys()) {
 				if (event.affectsResource(item.resource)) { this.repaintDecorations.schedule(); break; }
 			}
 		}));
 		this._register(this.configuration.onDidChangeConfiguration(event => {
-			if (event.affectsConfiguration('explorer.decorations')) { this.repaintDecorations.schedule(); }
+			if (event.affectsConfiguration('explorer.decorations')) {
+				if (!this.active) { this.decorationsStaleWhileHidden = true; }
+				else { this.repaintDecorations.schedule(); }
+			}
 		}));
 		this._register(storage.onWillSaveState(() => this.save()));
 		this._register(theme.onDidFileIconThemeChange(() => { this.clearRows(); this.render(); }));
@@ -236,6 +243,27 @@ export class FolderBrowser extends Disposable {
 	}
 
 	focus(): void { this.viewport.focus({ preventScroll: true }); }
+
+	setVisible(visible: boolean): void {
+		if (this.active === visible) { return; }
+		this.active = visible;
+		if (!visible) {
+			this.refresh.cancel();
+			this.repaintDecorations.cancel();
+			this.watcher.clear();
+			this.watched = undefined;
+			return;
+		}
+		this.watch(this.directory, false);
+		if (this.staleWhileHidden) {
+			this.staleWhileHidden = false;
+			this.refresh.schedule(0);
+		}
+		if (this.decorationsStaleWhileHidden) {
+			this.decorationsStaleWhileHidden = false;
+			this.repaintDecorations.schedule(0);
+		}
+	}
 
 	layout(): void {
 		this.crumbs.scrollLeft = this.crumbs.scrollWidth;
@@ -352,19 +380,26 @@ export class FolderBrowser extends Disposable {
 		}
 	}
 
-	private watch(directory: URI): void {
+	private watch(directory: URI, scheduleFollowUp = true): void {
+		if (!this.active) {
+			this.staleWhileHidden = true;
+			return;
+		}
 		if (extUri.isEqual(this.watched, directory)) { return; }
 		this.watched = directory;
 		this.watcher.clear();
 		const watcher = this.watcher.add(this.files.createWatcher(directory, { recursive: false, excludes: [] }));
-		const changed = () => this.refresh.schedule();
+		const changed = () => {
+			if (!this.active) { this.staleWhileHidden = true; return; }
+			this.refresh.schedule();
+		};
 		this.watcher.add(watcher.onDidChange(changed));
 		this.watcher.add(this.files.onDidFilesChange(change => {
 			const child = (uri: URI) => extUri.isEqual(extUri.dirname(uri), directory);
 			if (change.contains(directory) || change.rawAdded.some(child) || change.rawUpdated.some(child) || change.rawDeleted.some(child)) { changed(); }
 		}));
 		// A provider may install the non-recursive watch asynchronously, after the first listing.
-		this.refresh.schedule(350);
+		if (scheduleFollowUp) { this.refresh.schedule(350); }
 	}
 
 	private async open(item: FolderItem, mode: 'open' | 'external' | 'side' | 'with' = 'open', original?: URI): Promise<void> {

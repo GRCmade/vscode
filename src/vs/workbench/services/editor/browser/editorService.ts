@@ -108,11 +108,10 @@ export class EditorService extends Disposable implements EditorServiceImpl {
 		this._register(this.editorGroupsContainer.onDidAddGroup(group => this.registerGroupListeners(group as IEditorGroupView)));
 		this._register(this.editorsObserver.onDidMostRecentlyActiveEditorsChange(() => this._onDidMostRecentlyActiveEditorsChange.fire()));
 
-		// Out of workspace file watchers
-		this._register(this.onDidVisibleEditorsChange(() => this.handleVisibleEditorsChange()));
-
-		// File operation events are global; scoped services would process each operation again.
+		// File operation events and out-of-workspace watchers are global; scoped services would duplicate them.
 		if (!this.isScoped) {
+			this._register(this.onDidVisibleEditorsChange(() => this.handleVisibleEditorsChange()));
+
 			// Note: there is some duplication with the two file event handlers- Since we cannot always rely on the disk events
 			// carrying all necessary data in all environments, we also use the file operation events to make sure operations are handled.
 			// In any case there is no guarantee if the local event is fired first or the disk one. Thus, code must handle the case

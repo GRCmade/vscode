@@ -1299,6 +1299,18 @@ export class CommandCenter {
 		}
 	}
 
+	@command('git._studioReleaseRepository', { repository: false })
+	async studioReleaseRepository(path?: string): Promise<void> {
+		if (!path) {
+			return;
+		}
+		const repository = this.model.getRepository(Uri.file(path));
+		if (!repository || workspace.getWorkspaceFolder(Uri.file(repository.root))) {
+			return;
+		}
+		this.model.disposeRepository(repository);
+	}
+
 	@command('git.close', { repository: true })
 	async close(repository: Repository, ...args: SourceControl[]): Promise<void> {
 		const otherRepositories = args

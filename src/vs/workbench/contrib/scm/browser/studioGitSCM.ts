@@ -3,17 +3,16 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { OverlayLayoutElement } from '../../../../base/browser/overlayLayoutElement.js';
 import { Orientation } from '../../../../base/browser/ui/sash/sash.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
-import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { autorun, observableValue } from '../../../../base/common/observable.js';
 import { ThemeIcon } from '../../../../base/common/themables.js';
 import { URI } from '../../../../base/common/uri.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
@@ -107,11 +106,71 @@ async function matchesDirectory(directory: URI, repository: string): Promise<boo
 	return false;
 }
 
+const LAUNCHPAD_GIT_RELEASE_DELAY_MS = 5000;
+
+interface RepositoryLeaseEntry {
+	readonly root: URI;
+	count: number;
+	managed: boolean;
+	timer?: RunOnceScheduler;
+}
+
+/** Reference-counts repositories opened by Launchpad outside the window's workspace
+ * so switching projects releases idle repositories and their file watchers. */
+class LaunchpadGitLeaseManager {
+	private readonly leases = new Map<string, RepositoryLeaseEntry>();
+	private readonly releasedByLease = new Set<string>();
+
+	acquire(key: string, root: URI, managed: boolean, commands: ICommandService): IDisposable {
+		this.releasedByLease.delete(key);
+		let entry = this.leases.get(key);
+		if (!entry) {
+			entry = { root, count: 0, managed };
+			this.leases.set(key, entry);
+		} else {
+			if (managed) { entry.managed = true; }
+			entry.timer?.dispose();
+			entry.timer = undefined;
+		}
+		entry.count++;
+		let released = false;
+		return toDisposable(() => {
+			if (released) { return; }
+			released = true;
+			const current = this.leases.get(key);
+			if (!current || --current.count > 0) { return; }
+			if (!current.managed) {
+				this.leases.delete(key);
+				return;
+			}
+			current.timer?.dispose();
+			current.timer = new RunOnceScheduler(() => {
+				const latest = this.leases.get(key);
+				if (!latest || latest.count > 0) { return; }
+				this.leases.delete(key);
+				latest.timer?.dispose();
+				if (CommandsRegistry.getCommand('git._studioReleaseRepository')) {
+					this.releasedByLease.add(key);
+					void commands.executeCommand('git._studioReleaseRepository', latest.root.fsPath).then(undefined, () => undefined);
+				}
+			}, LAUNCHPAD_GIT_RELEASE_DELAY_MS);
+			current.timer.schedule();
+		});
+	}
+
+	wasReleased(key: string): boolean {
+		return this.releasedByLease.has(key);
+	}
+}
+
+const launchpadGitLeases = new LaunchpadGitLeaseManager();
+
 class StudioGitSCM extends Disposable {
 	private readonly body = this._register(new DisposableStore());
 	private readonly status = document.createElement('div');
 	private pane?: SCMViewPane;
 	private host?: HTMLElement;
+	private lastSize?: { width: number; height: number };
 	private visible = false;
 	private generation = 0;
 
@@ -126,6 +185,7 @@ class StudioGitSCM extends Disposable {
 		@IFileService private readonly files: IFileService,
 		@IUriIdentityService private readonly identity: IUriIdentityService,
 		@ICommandService private readonly commands: ICommandService,
+		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
 	) {
 		super();
 		this.status.className = 'lp-git-loading';
@@ -139,7 +199,7 @@ class StudioGitSCM extends Disposable {
 		if (this._store.isDisposed) { return; }
 		this.generation++;
 		this.body.clear();
-		this.host = this.pane = undefined;
+		this.host = this.pane = this.lastSize = undefined;
 		this.status.hidden = false;
 		this.status.textContent = this.target.t('Source Control could not open this repository. Check Git and folder trust, or use the working tree preview.', '无法打开此仓库。请检查 Git 和文件夹信任设置，也可以切回工作区预览变更。');
 		const retry = document.createElement('button');
@@ -153,7 +213,7 @@ class StudioGitSCM extends Disposable {
 		if (visible === this.visible) { return; }
 		this.visible = visible;
 		if (this.host) { this.host.hidden = !visible; }
-		this.pane?.setVisible(visible);
+		this.pane?.setEmbeddedSuspended(!visible);
 		if (!visible) { this.generation++; return; }
 		if (this.pane) { this.layout(); }
 		else { this.load(); }
@@ -161,6 +221,7 @@ class StudioGitSCM extends Disposable {
 
 	private load(): void {
 		this.body.clear();
+		this.host = this.pane = this.lastSize = undefined;
 		const generation = ++this.generation;
 		this.status.textContent = this.target.t('Opening Source Control…', '正在打开源代码管理…');
 		void this.open(generation).catch(() => { if (this.current(generation)) { this.unavailable(); } });
@@ -200,10 +261,15 @@ class StudioGitSCM extends Disposable {
 			&& this.identity.extUri.isEqual(item.provider.rootUri, root);
 		const find = () => Array.from(this.scm.repositories).find(matches);
 		if (!this.current(generation)) { return; }
+		let openedByLaunchpad = false;
 		if (!find()) {
+			openedByLaunchpad = !this.workspace.getWorkspaceFolder(root);
 			await this.commands.executeCommand('git.openRepository', root.fsPath);
 		}
 		if (!this.current(generation)) { return; }
+		if (!this.workspace.getWorkspaceFolder(root)) {
+			this.body.add(launchpadGitLeases.acquire(this.identity.extUri.getComparisonKey(root), root, openedByLaunchpad, this.commands));
+		}
 		const found = find();
 		if (found) { this.mount(found); return; }
 		// Extension-host provider registration may finish after the command.
@@ -216,11 +282,10 @@ class StudioGitSCM extends Disposable {
 	}
 
 	private mount(repository: ISCMRepository): void {
-		const overlay = this.body.add(new OverlayLayoutElement());
-		const host = this.host = overlay.content;
-		host.className = 'part sidebar lp-native-scm';
-		(this.parent.closest('.monaco-workbench') ?? this.parent).append(overlay.root);
-		overlay.setAnchorElement(this.parent);
+		const host = this.host = document.createElement('div');
+		host.className = 'part sidebar lp-native-scm lp-native-surface';
+		this.parent.append(host);
+		this.body.add(toDisposable(() => host.remove()));
 		const container = document.createElement('div');
 		container.className = 'monaco-pane-view scm-viewlet';
 		host.append(container);
@@ -240,13 +305,18 @@ class StudioGitSCM extends Disposable {
 		observer.observe(this.parent);
 		this.body.add(toDisposable(() => observer.disconnect()));
 		this.body.add(this.scm.onDidRemoveRepository(item => { if (item === repository) { this.unavailable(); } }));
+		this.lastSize = undefined;
 		this.layout();
 	}
 
 	private layout(): void {
 		if (!this.visible || !this.pane || !this.parent.clientWidth || !this.parent.clientHeight) { return; }
-		this.pane.orthogonalSize = this.parent.clientWidth;
-		this.pane.layout(this.parent.clientHeight);
+		const width = this.parent.clientWidth;
+		const height = this.parent.clientHeight;
+		if (this.lastSize?.width === width && this.lastSize.height === height) { return; }
+		this.lastSize = { width, height };
+		this.pane.orthogonalSize = width;
+		this.pane.layout(height);
 	}
 }
 
@@ -259,6 +329,7 @@ class FolderGit extends Disposable implements StudioFolderGit {
 	private readonly changes = this._register(new Emitter<void>());
 	readonly onDidChange = this.changes.event;
 	private readonly binding = this._register(new DisposableStore());
+	private readonly lease = this._register(new DisposableStore());
 	private readonly publish = this._register(new RunOnceScheduler(() => this.update(), 80));
 	private readonly reconcile = this._register(new RunOnceScheduler(() => this.bind(), 80));
 	private readonly resources = new Map<string, ISCMResource>();
@@ -303,7 +374,7 @@ class FolderGit extends Disposable implements StudioFolderGit {
 		if (visible === this.visible) { return; }
 		this.visible = visible;
 		if (visible) { this.detect(); }
-		else { this.generation++; this.binding.clear(); this.reconcile.cancel(); this.publish.cancel(); }
+		else { this.generation++; this.binding.clear(); this.lease.clear(); this.reconcile.cancel(); this.publish.cancel(); }
 	}
 
 	private enabled(): boolean {
@@ -313,19 +384,31 @@ class FolderGit extends Disposable implements StudioFolderGit {
 
 	private detect(): void {
 		const generation = ++this.generation;
-		if (!this.enabled()) { this.requested = false; this.bind(); return; }
+		if (!this.enabled()) { this.requested = false; this.lease.clear(); this.bind(); return; }
 		const current = () => generation === this.generation && this.enabled();
 		void (async () => {
 			const root = await this.files.realpath(this.folder) ?? this.folder;
 			if (!current()) { return; }
 			this.root = root;
+			const key = this.identity.extUri.getComparisonKey(root);
+			if (launchpadGitLeases.wasReleased(key)) { this.requested = false; }
 			this.reconcile.cancel();
 			this.bind();
+			const outsideWorkspace = !this.workspace.getWorkspaceFolder(this.folder) && root.scheme === Schemas.file;
+			if (this.repository) {
+				if (outsideWorkspace) {
+					this.lease.clear();
+					this.lease.add(launchpadGitLeases.acquire(key, root, false, this.commands));
+				}
+				return;
+			}
 			// VS Code discovers workspace folders itself. Do not reopen a repository
 			// the user closed, or keep prompting for trust on subsequent tab switches.
-			if (this.repository || this.requested || this.workspace.getWorkspaceFolder(this.folder) || root.scheme !== Schemas.file) { return; }
+			if (this.requested || !outsideWorkspace) { return; }
 			if (!await this.files.exists(URI.joinPath(root, '.git')) || !current() || this.repository || this.requested) { return; }
 			this.requested = true;
+			this.lease.clear();
+			this.lease.add(launchpadGitLeases.acquire(key, root, true, this.commands));
 			await this.commands.executeCommand('git.openRepository', root.fsPath);
 		})().catch(() => { /* A missing Git installation must not prevent browsing. */ });
 	}

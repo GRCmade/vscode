@@ -18,7 +18,7 @@
 .monaco-workbench.studio-launchpad-window .part.titlebar { background-color: var(--lp-chrome) !important; }
 .monaco-workbench.studio-launchpad-window .part.titlebar .titlebar-container > :is(.titlebar-left,.titlebar-center,.titlebar-right) > :not(.window-controls-container) { display: none !important; }
 .studio-launchpad { position: absolute; inset: 0; z-index: 24; display: grid; grid-template-rows: var(--studio-launchpad-bar) minmax(0,1fr); pointer-events: none; color: var(--lp-text); font: 13px/1.45 var(--vscode-font-family,system-ui); user-select: text; -webkit-user-select: text; }
-.studio-launchpad *, .studio-launchpad { box-sizing: border-box; }
+.studio-launchpad :where(:not(.lp-native-surface, .lp-native-surface *)), .studio-launchpad { box-sizing: border-box; }
 .studio-launchpad { --lp-sidebar-width: var(--lp-width,296px); grid-template-columns: var(--lp-sidebar-width) minmax(0,1fr); }
 .studio-launchpad.lp-collapsed { --lp-sidebar-width: 0px; }
 .studio-launchpad-window:not(.hc-black,.hc-light) {
@@ -33,17 +33,18 @@
 .studio-launchpad-window:not(.hc-black,.hc-light) .studio-launchpad .lp-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--lp-strong) 85%, var(--lp-bg)); }
 .studio-launchpad-window .studio-launchpad :is(.lp-primary,.lp-outline) { border-radius: 9px; min-height: 32px; padding-inline: 12px; }
 .studio-launchpad [hidden],.studio-launchpad[hidden] { display: none !important; }
-.studio-launchpad :is(h1,h2,p) { margin: 0; }
-.studio-launchpad h1 { font-size: 24px; font-weight: 600; line-height: 1.22; color: var(--lp-strong); }
-.studio-launchpad h2 { font-size: 17px; font-weight: 600; line-height: 1.35; }
-.studio-launchpad small { color: var(--lp-muted); }
-.studio-launchpad button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; user-select: text; padding: 4px 7px; border-radius: 4px; }
-.studio-launchpad button:disabled { opacity: .55; cursor: default; }
-.studio-launchpad button:hover:not(:disabled) { background: var(--lp-hover); }
-.studio-launchpad :is(button,label) > .codicon { color: var(--lp-icon); }
+.monaco-workbench .studio-launchpad .lp-native-surface { box-sizing: content-box; font-size: 13px; line-height: 1.4em; color: var(--vscode-foreground); user-select: none; -webkit-user-select: none; }
+.studio-launchpad :is(h1,h2,p):where(:not(.lp-native-surface *)) { margin: 0; }
+.studio-launchpad h1:where(:not(.lp-native-surface *)) { font-size: 24px; font-weight: 600; line-height: 1.22; color: var(--lp-strong); }
+.studio-launchpad h2:where(:not(.lp-native-surface *)) { font-size: 17px; font-weight: 600; line-height: 1.35; }
+.studio-launchpad small:where(:not(.lp-native-surface *)) { color: var(--lp-muted); }
+.studio-launchpad button:where(:not(.lp-native-surface *)) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; user-select: text; padding: 4px 7px; border-radius: 4px; }
+.studio-launchpad button:where(:not(.lp-native-surface *)):disabled { opacity: .55; cursor: default; }
+.studio-launchpad button:where(:not(.lp-native-surface *)):hover:not(:disabled) { background: var(--lp-hover); }
+.studio-launchpad :is(button,label):where(:not(.lp-native-surface *)) > .codicon { color: var(--lp-icon); }
 .studio-launchpad .lp-primary .codicon { color: var(--lp-button-fg); }
-.monaco-workbench .studio-launchpad[tabindex]:focus,.monaco-workbench .studio-launchpad :focus:not(:focus-visible),.monaco-workbench .studio-launchpad.lp-pointer :is(button,input,[tabindex]):focus { outline: none; }
-.monaco-workbench .studio-launchpad :is(button,input,[tabindex]):not(:where(input:read-write,textarea,[contenteditable])):focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
+.monaco-workbench .studio-launchpad[tabindex]:focus,.monaco-workbench .studio-launchpad :focus:not(:focus-visible):where(:not(.lp-native-surface *)),.monaco-workbench .studio-launchpad.lp-pointer :is(button,input,[tabindex]):where(:not(.lp-native-surface *)):focus { outline: none; }
+.monaco-workbench .studio-launchpad :is(button,input,[tabindex]):where(:not(.lp-native-surface *)):not(:where(input:read-write,textarea,[contenteditable])):focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
 .lp-utilities,.lp-filters,.lp-feature-controls,.lp-pager { display: flex; align-items: center; gap: 8px; }
 .lp-titlebar {
 	grid-area: 1 / 1 / 2 / -1; display: grid; align-items: stretch; min-width: 0;

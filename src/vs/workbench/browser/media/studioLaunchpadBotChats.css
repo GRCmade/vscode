@@ -227,7 +227,17 @@
 .lp-tools-files-pane > .studio-folder { flex: 1; min-height: 0; }
 .studio-launchpad .lp-tools-files-pane .sf-toolbar { padding: 6px 8px; }
 .studio-launchpad .lp-tools-files-pane .sf-crumbs button { display: block; justify-content: flex-start; text-align: start; min-width: 0; }
-.monaco-workbench.studio-launchpad-window .part.editor.lp-chat-editors { visibility: visible; }
+.monaco-workbench.studio-launchpad-window .part.editor.lp-chat-editors {
+	visibility: visible;
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	overflow: hidden;
+	margin: 0 !important;
+	border: 0 !important;
+	border-radius: 0 !important;
+}
 .monaco-workbench .part.lp-chat-editors[hidden] { display: none !important; }
 @container lp-chat-area (width < 720px) {
 	.lp-chat-area:has(> .lp-chat-tools:not([hidden])) > .lp-chat-body { margin-bottom: 45cqh; }
@@ -270,9 +280,24 @@
 .lp-git-review, .lp-git-scm { display: flex; position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .lp-git-review > iframe, .lp-git-review > .webview { flex: 1; width: 100%; height: 100%; border: 0; }
 .lp-git-loading { display: flex; flex-direction: column; align-items: center; gap: 12px; margin: auto; padding: 24px; text-align: center; color: var(--lp-muted); }
-.monaco-workbench.studio-launchpad-window .part.sidebar.lp-native-scm { visibility: visible; z-index: 24; }
+.monaco-workbench.studio-launchpad-window .part.sidebar.lp-native-scm {
+	visibility: visible;
+	position: relative;
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	width: 100%;
+	height: 100%;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+	margin: 0 !important;
+	border: 0 !important;
+	border-radius: 0 !important;
+}
 .monaco-workbench .part.lp-native-scm { background: var(--vscode-sideBar-background); color: var(--vscode-sideBar-foreground, var(--vscode-foreground)); }
 .monaco-workbench .part.lp-native-scm[hidden] { display: none !important; }
+.lp-native-scm > .monaco-pane-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .lp-native-scm .monaco-pane-view > .pane > .pane-header { padding-inline: 8px; }
 .lp-native-scm .monaco-pane-view > .pane > .pane-body { flex: 1; min-height: 0; }
 .lp-native-scm .monaco-scrollable-element:not(:hover) > .scrollbar { opacity: 0; }

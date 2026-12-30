@@ -7,7 +7,8 @@ import { mainWindow } from '../../base/browser/window.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
 import { CancellationTokenSource } from '../../base/common/cancellation.js';
 import { Emitter } from '../../base/common/event.js';
-import { Disposable, toDisposable } from '../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, toDisposable } from '../../base/common/lifecycle.js';
+import type { URI } from '../../base/common/uri.js';
 import { generateUuid, isUUID } from '../../base/common/uuid.js';
 import type { IContextKeyService } from '../../platform/contextkey/common/contextkey.js';
 import type { IInstantiationService, ServicesAccessor } from '../../platform/instantiation/common/instantiation.js';
@@ -15,6 +16,7 @@ import type { IStorageService } from '../../platform/storage/common/storage.js';
 import type { IWebviewElement, IWebviewService } from '../contrib/webview/browser/webview.js';
 import type { IWebviewViewService } from '../contrib/webviewView/browser/webviewViewService.js';
 import { BotChatTools, type EntryNavigation, type BotChatPreview, type BotChatToolsContext, type BotChatToolsFolder, type LaunchpadToolId } from './studioLaunchpadBotChatTools.js';
+import { createStudioFolderGit, type StudioFolderGit } from './studioSourceControl.js';
 import type { GitStatus, GitToolRequest, GitTurn } from './studioLaunchpadGit.js';
 import type { LaunchpadProject } from './studioLaunchpadCards.js';
 
@@ -59,6 +61,10 @@ export class BotChatFrame extends Disposable {
 	private busy = false;
 	private boardPhase?: 'open' | 'starting' | 'running' | 'failed';
 	git?: GitStatus;
+	private gitReportId?: string;
+	private readonly folderBinding = this._register(new DisposableStore());
+	private folderSource?: { id: string; uri: string; git: StudioFolderGit };
+	get folderGit() { return this.folderSource?.git; }
 	private conversationId?: string;
 	private latestGitTurn?: string;
 	private tools?: BotChatTools;
@@ -72,7 +78,7 @@ export class BotChatFrame extends Disposable {
 	get toolsOpen(): boolean { return !!this.tools?.isOpen; }
 
 	constructor(private readonly kind: WorkbenchKind, private readonly actions: BotChatActions, body: HTMLElement, title: string, target: BotChatTarget, selected: (id?: string) => void, error: (reason: string) => void, standby = false,
-		private readonly createTools?: (accessor: ServicesAccessor) => BotChatToolsContext, gitChanged?: (turn?: GitTurn) => void) {
+		private readonly createTools?: (accessor: ServicesAccessor) => BotChatToolsContext, private readonly gitChanged?: (turn?: GitTurn) => void) {
 		super();
 		const viewType = entryWorkbenches[kind].view;
 		this.surface.className = 'lp-chat-surface';
@@ -90,6 +96,8 @@ export class BotChatFrame extends Disposable {
 		this._register(webview.onFatalError(() => fail('failed')));
 		this._register(webview.onMessage(({ message }) => {
 			if (kind === 'bot' && this.createTools && message?.type === 'workflow-bot-git' && typeof message.id === 'string' && isUUID(message.id)) {
+				// Even an empty report means the CLI owns detection for this chat.
+				this.gitReportId = message.id;
 				const git = message.git;
 				const repository = typeof git?.repository === 'string' && /^[a-f0-9]{64}$/.test(git.repository) ? git.repository : undefined;
 				const previous = this.git;
@@ -175,10 +183,32 @@ export class BotChatFrame extends Disposable {
 		}, () => fail('failed'));
 	}
 
+	// Older CLIs do not report Git status. Only bind to a folder resolved by
+	// the workbench, and only after the frame confirms the selected conversation.
+	syncFolderGit(id?: string, folder?: URI): void {
+		const useFolder = this.createTools && id && folder && id === this.conversationId && !this.selecting && this.gitReportId !== id;
+		if (useFolder && this.folderSource?.id === id && this.folderSource.uri === folder.toString()) { return; }
+		if (this.folderSource) {
+			this.folderSource = undefined;
+			this.tools?.refreshGit();
+			this.folderBinding.clear();
+		}
+		if (!useFolder || !createStudioFolderGit) { return; }
+		const git = this.folderBinding.add(createStudioFolderGit(folder, this.actions.instantiation));
+		this.folderSource = { id, uri: folder.toString(), git };
+		this.folderBinding.add(git.onDidChange(() => {
+			this.tools?.refreshGit();
+			this.gitChanged?.();
+		}));
+		git.setVisible(this.visible);
+	}
+
 	private ensureTools(accessor: ServicesAccessor, area: HTMLElement): BotChatTools | undefined {
 		if (!this.tools && this.createTools) {
+			const currentFolderGit = () => this.folderGit;
 			this.tools = this._register(new BotChatTools(area, {
 				...this.createTools(accessor),
+				get folderGit() { return currentFolderGit(); },
 				git: this.kind === 'bot' ? {
 					services: this.actions,
 					current: () => this.git?.id === this.conversationId ? this.git : undefined,
@@ -252,6 +282,7 @@ export class BotChatFrame extends Disposable {
 		if (this.selecting) {
 			if (visible) { this.selectionDeadline.schedule(); } else { this.selectionDeadline.cancel(); }
 		}
+		this.folderGit?.setVisible(visible);
 		this.tools?.setVisible(visible);
 		this.visibility.fire(visible);
 		if (this.kind === 'bot' && this.createTools && this.loaded) { this.post({ action: visible ? 'git-visible' : 'git-hidden' }); }
@@ -297,6 +328,7 @@ export class BotChatFrame extends Disposable {
 		if (this.kind === 'bot' && (botChat.action === 'open' || botChat.action === 'new')) {
 			this.lastSelectionRequest = generateUuid();
 			botChat = { ...botChat, requestId: this.lastSelectionRequest };
+			this.syncFolderGit();
 			this.selectionRequest = botChat;
 			this.surface.inert = true;
 			if (this.visible) { this.selectionDeadline.schedule(); }

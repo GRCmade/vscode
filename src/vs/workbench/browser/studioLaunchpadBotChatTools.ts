@@ -4,7 +4,6 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { StandardMouseEvent } from '../../base/browser/mouseEvent.js';
-import { OverlayLayoutElement } from '../../base/browser/overlayLayoutElement.js';
 import { Orientation, Sash } from '../../base/browser/ui/sash/sash.js';
 import { mainWindow } from '../../base/browser/window.js';
 import { toAction } from '../../base/common/actions.js';
@@ -19,7 +18,7 @@ import type { IContextMenuService } from '../../platform/contextview/browser/con
 import { IFileDialogService } from '../../platform/dialogs/common/dialogs.js';
 import type { IInstantiationService, ServicesAccessor } from '../../platform/instantiation/common/instantiation.js';
 import type { INotificationService } from '../../platform/notification/common/notification.js';
-import { EditorResourceAccessor, IUntypedEditorInput, SideBySideEditor } from '../common/editor.js';
+import { EditorResourceAccessor, GroupModelChangeKind, IUntypedEditorInput, SideBySideEditor } from '../common/editor.js';
 import { EditorInput } from '../common/editor/editorInput.js';
 import { studioBotIcon } from '../common/studioProjectIcons.js';
 import { editorGroupToColumn } from '../services/editor/common/editorGroupColumn.js';
@@ -87,10 +86,19 @@ const toolDefinitions: readonly ToolDefinition[] = [
 
 interface ToolPart {
 	readonly part: IEmbeddedEditorPart;
-	readonly overlay: OverlayLayoutElement;
 	readonly host: HTMLElement;
 	readonly disposables: DisposableStore;
+	visible: boolean;
+	lastSize?: { width: number; height: number };
 }
+
+const relevantModelChanges = new Set<GroupModelChangeKind>([
+	GroupModelChangeKind.EDITOR_OPEN,
+	GroupModelChangeKind.EDITOR_CLOSE,
+	GroupModelChangeKind.EDITOR_ACTIVE,
+	GroupModelChangeKind.EDITOR_DIRTY,
+	GroupModelChangeKind.EDITOR_LABEL,
+]);
 
 function tryGetService<T>(accessor: ServicesAccessor, id: Parameters<ServicesAccessor['get']>[0]): T | undefined {
 	try { return accessor.get(id) as T | undefined; }
@@ -123,8 +131,7 @@ export class BotChatTools extends Disposable {
 	private readonly tabListeners = this._register(new DisposableStore());
 	private readonly homeListeners = this._register(new DisposableStore());
 	private readonly sync = this._register(new RunOnceScheduler(() => this.syncParts(), 0));
-	private readonly workbenchHost: HTMLElement;
-	private folderBrowser?: { uri: string; instance: FolderBrowser; resize: ResizeObserver };
+	private folderBrowser?: { uri: string; instance: FolderBrowser; resize: ResizeObserver; visible: boolean };
 	private folderOverride?: BotChatToolsFolder;
 	private lastDefaultFolderUri?: string;
 	private git?: LaunchpadGitTool;
@@ -136,12 +143,14 @@ export class BotChatTools extends Disposable {
 	private filesOpen = false;
 	private filesRequested?: boolean;
 	private openingTool?: LaunchpadToolId;
+	private openingPart?: LaunchpadToolId;
 	private lastReportedOpen = false;
+	private lastTabsKey = '';
+	private lastHomeKey = '';
 
 	constructor(parent: HTMLElement, private readonly ctx: BotChatToolsContext) {
 		super();
 		const { t } = ctx;
-		this.workbenchHost = parent.closest('.monaco-workbench') as HTMLElement ?? parent;
 		this.anchor.hidden = true;
 		this.anchor.setAttribute('role', 'region');
 		this.anchor.setAttribute('aria-label', t('Tool Workspace', '工具工作区'));
@@ -195,19 +204,45 @@ export class BotChatTools extends Disposable {
 
 		const sash = this._register(new Sash(this.anchor, { getVerticalSashLeft: () => -3 }, { orientation: Orientation.VERTICAL, size: 6 }));
 		let width = 0;
+		let pendingWidth: number | undefined;
+		let sashFrame: number | undefined;
+		const applyWidth = () => {
+			sashFrame = undefined;
+			if (pendingWidth !== undefined) {
+				this.anchor.style.setProperty('--preview-width', `${pendingWidth}px`);
+				pendingWidth = undefined;
+			}
+		};
+		const cancelSashFrame = () => {
+			if (sashFrame !== undefined) {
+				mainWindow.cancelAnimationFrame(sashFrame);
+				sashFrame = undefined;
+			}
+		};
 		this._register(sash.onDidStart(() => width = this.anchor.clientWidth));
-		this._register(sash.onDidChange(({ startX, currentX }) => this.anchor.style.setProperty('--preview-width', `${width + startX - currentX}px`)));
-		this._register(sash.onDidReset(() => this.anchor.style.removeProperty('--preview-width')));
+		this._register(sash.onDidChange(({ startX, currentX }) => {
+			pendingWidth = width + startX - currentX;
+			if (sashFrame === undefined) { sashFrame = mainWindow.requestAnimationFrame(applyWidth); }
+		}));
+		this._register(sash.onDidEnd(() => {
+			cancelSashFrame();
+			applyWidth();
+		}));
+		this._register(sash.onDidReset(() => {
+			cancelSashFrame();
+			pendingWidth = undefined;
+			this.anchor.style.removeProperty('--preview-width');
+		}));
 		sash.layout();
 
 		const observer = new mainWindow.ResizeObserver(() => this.resize());
-		observer.observe(this.anchor);
 		observer.observe(this.editorSlot);
 		this._register(toDisposable(() => {
+			cancelSashFrame();
 			observer.disconnect();
 			this.disposeFolderBrowser();
 			this.disposeGit();
-			for (const entry of this.parts.values()) { entry.disposables.dispose(); }
+			for (const entry of this.parts.values()) { entry.disposables.dispose(); entry.host.remove(); }
 			this.parts.clear();
 			this.anchor.remove();
 		}));
@@ -255,12 +290,13 @@ export class BotChatTools extends Disposable {
 
 	refreshContext(): void {
 		const nextDefault = this.ctx.folderTarget()?.uri.toString();
-		if (nextDefault !== this.lastDefaultFolderUri) {
+		const folderChanged = nextDefault !== this.lastDefaultFolderUri;
+		if (folderChanged) {
 			this.lastDefaultFolderUri = nextDefault;
 			this.folderOverride = undefined;
 		}
-		this.renderHome();
-		if (this.paneOpen && this.visible) {
+		const homeChanged = this.renderHome();
+		if (this.paneOpen && this.visible && (folderChanged || homeChanged)) {
 			this.layout();
 		}
 	}
@@ -273,10 +309,8 @@ export class BotChatTools extends Disposable {
 		this.paneOpen = true;
 		this.tools.add('editor');
 		this.active = 'editor';
-		const entry = this.ensurePart('editor');
-		await entry.part.whenReady;
-		if (this._store.isDisposed) { return; }
-		if (!entry.part.activeGroup.editors.length) {
+		const existing = this.parts.get('editor');
+		if (!existing || !existing.part.activeGroup.editors.length) {
 			this.emptyEditor = true;
 		}
 		this.filesOpen = true;
@@ -355,15 +389,12 @@ export class BotChatTools extends Disposable {
 		const existing = this.parts.get(id);
 		if (existing) { return existing; }
 		const disposables = new DisposableStore();
-		const overlay = disposables.add(new OverlayLayoutElement());
-		const host = overlay.content;
+		const host = element('div', 'part editor lp-chat-editors lp-native-surface');
 		const label = this.partLabel(id);
-		host.className = 'part editor lp-chat-editors';
 		host.dataset.tool = id;
 		host.setAttribute('aria-label', label);
 		host.hidden = true;
-		this.workbenchHost.append(overlay.root);
-		overlay.setAnchorElement(this.editorSlot);
+		this.editorSlot.append(host);
 		const key = `workbench.parts.botChat.${this.ctx.id}${id === 'editor' ? '' : `.${id}`}`;
 		const part = disposables.add(this.ctx.groups.createEmbeddedEditorPart(host, key, label, { persist: false }));
 		disposables.add(part.enforceSingleGroup(part.activeGroup));
@@ -371,11 +402,23 @@ export class BotChatTools extends Disposable {
 		disposables.add(part.activeGroup.onDidActiveEditorChange(() => this.sync.schedule()));
 		disposables.add(part.activeGroup.onDidCloseEditor(() => this.sync.schedule()));
 		if ('onDidModelChange' in part.activeGroup && typeof part.activeGroup.onDidModelChange === 'function') {
-			disposables.add(part.activeGroup.onDidModelChange(() => this.sync.schedule()));
+			disposables.add(part.activeGroup.onDidModelChange(event => {
+				if (!event || !('kind' in event) || relevantModelChanges.has(event.kind)) {
+					this.sync.schedule();
+				}
+			}));
 		}
-		const entry: ToolPart = { part, overlay, host, disposables };
+		const entry: ToolPart = { part, host, disposables, visible: false };
 		this.parts.set(id, entry);
 		return entry;
+	}
+
+	private disposePart(id: LaunchpadToolId): void {
+		const entry = this.parts.get(id);
+		if (!entry) { return; }
+		this.parts.delete(id);
+		entry.disposables.dispose();
+		entry.host.remove();
 	}
 
 	private classifyEditor(editor: EditorInput | IUntypedEditorInput): LaunchpadToolId | undefined {
@@ -421,6 +464,11 @@ export class BotChatTools extends Disposable {
 		this.tools.add(category);
 		this.active = category;
 		if (category === 'editor') { this.emptyEditor = false; }
+		if (!entry.part.activeGroup.editors.length) {
+			this.openingPart = category;
+		}
+		this.renderTabs();
+		this.layout();
 		this.sync.schedule();
 		return entry.part.activeGroup;
 	}
@@ -435,11 +483,14 @@ export class BotChatTools extends Disposable {
 		return this.toolTitle(id);
 	}
 
-	private renderHome(): void {
+	private renderHome(): boolean {
+		const available = toolDefinitions.filter(def => this.isToolAvailable(def.id));
+		const key = available.map(def => def.id).join(',');
+		if (key === this.lastHomeKey) { return false; }
+		this.lastHomeKey = key;
 		this.homeListeners.clear();
 		this.homeGrid.replaceChildren();
-		for (const def of toolDefinitions) {
-			if (!this.isToolAvailable(def.id)) { continue; }
+		for (const def of available) {
 			const title = this.toolTitle(def.id);
 			const hint = this.toolHint(def.id);
 			const card = button('', '', () => {
@@ -450,15 +501,22 @@ export class BotChatTools extends Disposable {
 			card.append(icon(def.icon), element('span', 'lp-tools-card-label', title), element('span', 'lp-tools-card-hint', hint));
 			this.homeGrid.append(card);
 		}
+		return true;
 	}
 
 	private renderTabs(): void {
+		const ids = [...this.tools];
+		const state = ids.map(id => {
+			const isDirty = !!this.parts.get(id)?.part.activeGroup.editors.some(editor => editor.isDirty());
+			return `${id}:${id === this.active ? 1 : 0}:${isDirty ? 1 : 0}:${this.tabLabel(id)}`;
+		}).join('\n');
+		if (state === this.lastTabsKey) { return; }
+		this.lastTabsKey = state;
 		this.tabListeners.clear();
 		const activeEl = this.tabList.ownerDocument.activeElement;
 		const focusedTab = activeEl instanceof HTMLElement && this.tabList.contains(activeEl)
 			? activeEl.closest<HTMLElement>('[data-tool]')?.dataset.tool : undefined;
 		this.tabList.replaceChildren();
-		const ids = [...this.tools];
 		for (const [index, id] of ids.entries()) {
 			const def = toolDefinitions.find(item => item.id === id);
 			const label = this.tabLabel(id);
@@ -558,9 +616,22 @@ export class BotChatTools extends Disposable {
 
 	private syncFileBrowser(show: boolean): void {
 		this.filesPane.hidden = !show;
-		if (!show) { return; }
+		if (!show) {
+			if (this.folderBrowser?.visible) {
+				this.folderBrowser.visible = false;
+				this.folderBrowser.instance.setVisible(false);
+			}
+			return;
+		}
 		const folder = this.activeFolder();
-		if (!folder) { this.filesPane.hidden = true; return; }
+		if (!folder) {
+			this.filesPane.hidden = true;
+			if (this.folderBrowser?.visible) {
+				this.folderBrowser.visible = false;
+				this.folderBrowser.instance.setVisible(false);
+			}
+			return;
+		}
 		const uriKey = folder.uri.toString();
 		if (this.folderBrowser?.uri !== uriKey) {
 			this.disposeFolderBrowser();
@@ -590,11 +661,13 @@ export class BotChatTools extends Disposable {
 				if (!this.filesPane.hidden && this.filesPane.clientWidth) { instance.layout(); }
 			});
 			resize.observe(this.filesPane);
-			this.folderBrowser = { uri: uriKey, instance, resize };
+			this.folderBrowser = { uri: uriKey, instance, resize, visible: true };
 			void instance.ready.then(() => {
 				if (this.folderBrowser?.instance === instance && !this.filesPane.hidden) { instance.layout(); }
 			});
-		} else {
+		} else if (!this.folderBrowser.visible) {
+			this.folderBrowser.visible = true;
+			this.folderBrowser.instance.setVisible(true);
 			this.folderBrowser.instance.layout();
 		}
 	}
@@ -668,14 +741,17 @@ export class BotChatTools extends Disposable {
 			this.paneOpen = true;
 			this.tools.add('editor');
 			this.active = 'editor';
-			const entry = this.ensurePart('editor');
-			await entry.part.whenReady;
-			if (this._store.isDisposed) { return; }
-			if (!entry.part.activeGroup.editors.length) {
+			const existing = this.parts.get('editor');
+			if (!existing || !existing.part.activeGroup.editors.length) {
+				if (forceNew) {
+					await this.openUntitledFile();
+					return;
+				}
 				this.emptyEditor = true;
 				if (this.canShowFiles() && this.filesRequested === undefined) { this.filesOpen = true; }
 			} else if (forceNew) {
 				await this.openUntitledFile();
+				return;
 			}
 			this.renderTabs();
 			this.layout();
@@ -709,13 +785,15 @@ export class BotChatTools extends Disposable {
 			this.paneOpen = true;
 			this.tools.add('terminal');
 			this.active = 'terminal';
+			this.openingTool = 'terminal';
+			this.openingPart = 'terminal';
 			this.renderTabs();
 			this.layout();
-			this.openingTool = 'terminal';
 			try {
 				await this.ctx.commands.executeCommand('studio.internalCreateLaunchpadTerminal', entry.part.activeGroup.id, this.activeFolder()?.fsPath);
 			} finally {
 				if (this.openingTool === 'terminal') { this.openingTool = undefined; }
+				if (this.openingPart === 'terminal') { this.openingPart = undefined; }
 			}
 			this.syncParts();
 			return;
@@ -735,10 +813,11 @@ export class BotChatTools extends Disposable {
 			this.paneOpen = true;
 			this.tools.add('trace');
 			this.active = 'trace';
-			this.renderTabs();
-			this.layout();
 			const projectKey = this.ctx.entryId ? `${this.ctx.projectUri}#entry=${this.ctx.entryId}` : this.ctx.projectUri;
 			this.openingTool = 'trace';
+			this.openingPart = 'trace';
+			this.renderTabs();
+			this.layout();
 			try {
 				await this.ctx.commands.executeCommand('studio.createToolInstance', 'trace', {
 					viewColumn: editorGroupToColumn(this.ctx.groups, entry.part.activeGroup) + 1,
@@ -746,6 +825,7 @@ export class BotChatTools extends Disposable {
 				});
 			} finally {
 				if (this.openingTool === 'trace') { this.openingTool = undefined; }
+				if (this.openingPart === 'trace') { this.openingPart = undefined; }
 			}
 			this.syncParts();
 			return;
@@ -765,9 +845,10 @@ export class BotChatTools extends Disposable {
 			this.paneOpen = true;
 			this.tools.add('assistant');
 			this.active = 'assistant';
+			this.openingTool = 'assistant';
+			this.openingPart = 'assistant';
 			this.renderTabs();
 			this.layout();
-			this.openingTool = 'assistant';
 			try {
 				const folder = this.activeFolder('assistant');
 				await this.ctx.commands.executeCommand('studio.createToolInstance', 'assistant', {
@@ -777,6 +858,7 @@ export class BotChatTools extends Disposable {
 				});
 			} finally {
 				if (this.openingTool === 'assistant') { this.openingTool = undefined; }
+				if (this.openingPart === 'assistant') { this.openingPart = undefined; }
 			}
 			this.syncParts();
 			return;
@@ -829,10 +911,17 @@ export class BotChatTools extends Disposable {
 		this.tools.add('editor');
 		this.active = 'editor';
 		this.emptyEditor = false;
-		await this.ctx.instantiation.invokeFunction(async accessor => {
-			const editors = tryGetService<IEditorService>(accessor, IEditorService);
-			await editors?.openEditor({ resource: undefined, options: { pinned: true } }, entry.part.activeGroup);
-		});
+		this.openingPart = 'editor';
+		this.renderTabs();
+		this.layout();
+		try {
+			await this.ctx.instantiation.invokeFunction(async accessor => {
+				const editors = tryGetService<IEditorService>(accessor, IEditorService);
+				await editors?.openEditor({ resource: undefined, options: { pinned: true } }, entry.part.activeGroup);
+			});
+		} finally {
+			if (this.openingPart === 'editor') { this.openingPart = undefined; }
+		}
 		this.syncParts();
 	}
 
@@ -845,28 +934,36 @@ export class BotChatTools extends Disposable {
 		this.paneOpen = true;
 		this.tools.add('browser');
 		this.active = 'browser';
+		this.openingPart = 'browser';
+		this.renderTabs();
+		this.layout();
 		const group = entry.part.activeGroup;
-		if (CommandsRegistry.getCommand('workbench.action.browser.open')) {
-			const resource = BrowserViewUri.forId(generateUuid());
-			if (!await editors?.openEditor({ resource, options: { pinned: true, ...(url ? { viewState: { url } } : {}) } }, group)) {
-				this.syncParts();
-				return undefined;
+		try {
+			if (CommandsRegistry.getCommand('workbench.action.browser.open')) {
+				const resource = BrowserViewUri.forId(generateUuid());
+				if (!await editors?.openEditor({ resource, options: { pinned: true, ...(url ? { viewState: { url } } : {}) } }, group)) {
+					this.syncParts();
+					return undefined;
+				}
+			} else {
+				this.openingTool = 'browser';
+				try {
+					await commands.executeCommand('simpleBrowser.show', url, { forceNew: true, viewColumn: editorGroupToColumn(this.ctx.groups, group) + 1 });
+				} finally {
+					if (this.openingTool === 'browser') { this.openingTool = undefined; }
+				}
+				if (!group.editors.length) {
+					this.disposePart('browser');
+					this.tools.delete('browser');
+					if (this.active === 'browser') { this.active = [...this.tools].at(-1); }
+					if (!this.tools.size) { this.paneOpen = false; }
+					this.renderTabs();
+					this.layout();
+					return undefined;
+				}
 			}
-		} else {
-			this.openingTool = 'browser';
-			try {
-				await commands.executeCommand('simpleBrowser.show', url, { forceNew: true, viewColumn: editorGroupToColumn(this.ctx.groups, group) + 1 });
-			} finally {
-				if (this.openingTool === 'browser') { this.openingTool = undefined; }
-			}
-			if (!group.editors.length) {
-				this.tools.delete('browser');
-				if (this.active === 'browser') { this.active = [...this.tools].at(-1); }
-				if (!this.tools.size) { this.paneOpen = false; }
-				this.renderTabs();
-				this.layout();
-				return undefined;
-			}
+		} finally {
+			if (this.openingPart === 'browser') { this.openingPart = undefined; }
 		}
 		if (this._store.isDisposed || !this.visible) { return undefined; }
 		this.populated.add('browser');
@@ -890,6 +987,9 @@ export class BotChatTools extends Disposable {
 				}
 			} else if ('close' in group && typeof (group as { close(): void }).close === 'function') {
 				(group as { close(): void }).close();
+			}
+			if (!group.editors.length) {
+				this.disposePart(id);
 			}
 		}
 		if (id === 'git') { this.disposeGit(); }
@@ -922,15 +1022,17 @@ export class BotChatTools extends Disposable {
 	private syncParts(): void {
 		if (this._store.isDisposed) { return; }
 		let closedAny = false;
-		for (const [id, { part }] of this.parts) {
+		for (const [id, { part }] of [...this.parts]) {
 			const hasEditors = part.activeGroup.editors.length > 0;
 			if (hasEditors) {
 				this.tools.add(id);
 				this.populated.add(id);
 				if (id === 'editor') { this.emptyEditor = false; }
-			} else if (this.tools.has(id) && this.populated.has(id) && !(id === 'editor' && this.emptyEditor) && this.openingTool !== id) {
+				if (this.openingPart === id && this.openingTool !== id) { this.openingPart = undefined; }
+			} else if (this.tools.has(id) && this.populated.has(id) && !(id === 'editor' && this.emptyEditor) && this.openingTool !== id && this.openingPart !== id) {
 				this.tools.delete(id);
 				this.populated.delete(id);
+				this.disposePart(id);
 				closedAny = true;
 				if (this.active === id) { this.active = undefined; }
 			}
@@ -952,7 +1054,7 @@ export class BotChatTools extends Disposable {
 		}
 		const active = !hidden && this.active && this.tools.has(this.active) ? this.active : undefined;
 		const activePart = active ? this.parts.get(active) : undefined;
-		const hasInput = !!activePart && activePart.part.activeGroup.editors.length > 0;
+		const hasInput = !!activePart && (activePart.part.activeGroup.editors.length > 0 || this.openingPart === active);
 		const showHome = !hidden && !active;
 		const showFiles = !hidden && active === 'editor' && this.filesOpen && this.canShowFiles();
 		const showEmpty = !hidden && active === 'editor' && !hasInput && !showFiles;
@@ -975,12 +1077,10 @@ export class BotChatTools extends Disposable {
 			const partVisible = !hidden && id === active && hasInput;
 			if (entry.host.hidden !== !partVisible) {
 				entry.host.hidden = !partVisible;
-				if (partVisible) {
-					entry.overlay.setAnchorElement(this.editorSlot);
-				}
+			}
+			if (entry.visible !== partVisible) {
+				entry.visible = partVisible;
 				entry.part.setVisible(partVisible);
-			} else if (!partVisible && entry.part.activeGroup.editors.length > 0) {
-				entry.part.setVisible(false);
 			}
 		}
 		if (!hidden) { this.resize(); }
@@ -995,9 +1095,10 @@ export class BotChatTools extends Disposable {
 		const entry = this.parts.get(this.active);
 		if (!entry || entry.host.hidden) { return; }
 		const { clientWidth, clientHeight } = this.editorSlot;
-		if (clientWidth && clientHeight) {
-			entry.part.layout(clientWidth, clientHeight, 0, 0);
-		}
+		if (!clientWidth || !clientHeight) { return; }
+		if (entry.lastSize?.width === clientWidth && entry.lastSize.height === clientHeight) { return; }
+		entry.lastSize = { width: clientWidth, height: clientHeight };
+		entry.part.layout(clientWidth, clientHeight, 0, 0);
 	}
 
 	async open(accessor: ServicesAccessor, target: BotChatPreview): Promise<number | undefined> {
@@ -1029,10 +1130,23 @@ export class BotChatTools extends Disposable {
 		if (target.kind === 'file') {
 			const { uri, line, column, view } = target;
 			if (!URI.isUri(uri) || (uri.scheme !== Schemas.file && uri.scheme !== Schemas.vscodeRemote)) { return undefined; }
+			this.openingPart = 'editor';
+			this.renderTabs();
+			this.layout();
 			const selection = line ? { startLineNumber: line, startColumn: column ?? 1 } : undefined;
-			if (target.original) {
-				if (!await editors?.openEditor({ original: { resource: target.original }, modified: { resource: uri }, options: { pinned: true } }, group)) { return undefined; }
-			} else if (!await editors?.openEditor({ resource: uri, options: { override: view, selection, pinned: true } }, group)) { return undefined; }
+			try {
+				if (target.original) {
+					if (!await editors?.openEditor({ original: { resource: target.original }, modified: { resource: uri }, options: { pinned: true } }, group)) {
+						this.syncParts();
+						return undefined;
+					}
+				} else if (!await editors?.openEditor({ resource: uri, options: { override: view, selection, pinned: true } }, group)) {
+					this.syncParts();
+					return undefined;
+				}
+			} finally {
+				if (this.openingPart === 'editor') { this.openingPart = undefined; }
+			}
 		}
 		if (this._store.isDisposed || !this.visible) { return undefined; }
 		if (group.editors.length) { this.populated.add('editor'); }

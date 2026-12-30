@@ -102,6 +102,7 @@ export class LaunchpadFolderFrame extends Disposable {
 
 	setVisible(visible: boolean): void {
 		this.surface.inert = !visible;
+		this.browser.setVisible(visible);
 		this.browser.git?.setVisible(visible);
 		this.tools?.setVisible(visible);
 		if (visible) { this.browser.layout(); }

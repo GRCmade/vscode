@@ -71,6 +71,7 @@ export interface ICodeWindow extends IBaseWindow {
 
 	readonly isStudioLaunchpad?: boolean;
 	showStudioLaunchpad(): void;
+	hideStudioLaunchpad(): void;
 	readonly isExtensionDevelopmentHost: boolean;
 	readonly isExtensionTestHost: boolean;
 

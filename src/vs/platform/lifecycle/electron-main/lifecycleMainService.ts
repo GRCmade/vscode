@@ -444,7 +444,7 @@ export class LifecycleMainService extends Disposable implements ILifecycleMainSe
 
 			if (window.isStudioLaunchpad && !this.quitRequested) {
 				e.preventDefault();
-				win.hide();
+				window.hideStudioLaunchpad();
 				return;
 			}
 

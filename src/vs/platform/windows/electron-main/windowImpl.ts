@@ -162,6 +162,8 @@ export function setStudioDockUnreadCount(count: number): void {
 	DockBadgeManager.INSTANCE.setStudioCount(count);
 }
 
+const nativeFullScreenTransitionTimeout = 10000;
+
 export abstract class BaseWindow extends Disposable implements IBaseWindow {
 
 	private applicationBadgeWindowId: number | undefined;
@@ -610,6 +612,10 @@ export abstract class BaseWindow extends Disposable implements IBaseWindow {
 	private transientIsNativeFullScreen: boolean | undefined = undefined;
 	private joinNativeFullScreenTransition: DeferredPromise<boolean> | undefined = undefined;
 
+	protected get isChangingNativeFullScreen(): boolean {
+		return this.joinNativeFullScreenTransition !== undefined;
+	}
+
 	toggleFullScreen(): void {
 		if (isHiddenWindowMode(this.environmentMainService)) {
 			return; // entering fullscreen would reveal the window (and switch Spaces on macOS)
@@ -687,7 +693,7 @@ export abstract class BaseWindow extends Disposable implements IBaseWindow {
 			(async () => {
 				const transitioned = await Promise.race([
 					joinNativeFullScreenTransition.p,
-					timeout(10000).then(() => false)
+					timeout(nativeFullScreenTransitionTimeout).then(() => false)
 				]);
 
 				if (this.joinNativeFullScreenTransition !== joinNativeFullScreenTransition) {
@@ -801,6 +807,7 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
 		revealRequested: boolean;
 		prompting: boolean;
 		readonly timeout: RunOnceScheduler;
+		readonly hideAfterFullScreen: RunOnceScheduler;
 		applyInitialState?: () => void;
 	};
 
@@ -909,6 +916,12 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
 				this.studioLaunchpadStartup = {
 					stage: 'loading', revealRequested: false, prompting: false,
 					timeout: this._register(new RunOnceScheduler(() => this.failStudioLaunchpadStartup(), 30000)),
+					hideAfterFullScreen: this._register(new RunOnceScheduler(() => {
+						const win = this.win;
+						if (win && !win.isDestroyed() && !this.lifecycleMainService.quitRequested && !win.isFullScreen()) {
+							win.hide();
+						}
+					}, nativeFullScreenTransitionTimeout)),
 					applyInitialState: config.studioLaunchpad?.background ? undefined : () => this.applyState(this.windowState, hasMultipleDisplays),
 				};
 			}
@@ -1001,6 +1014,7 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
 		if (!startup || !this._win || this._win.isDestroyed() || this.lifecycleMainService.quitRequested) {
 			return;
 		}
+		startup.hideAfterFullScreen.cancel();
 		startup.revealRequested = true;
 		if (startup.prompting) {
 			return;
@@ -1028,6 +1042,26 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
 			this._win.show();
 		}
 		this.focus({ mode: FocusMode.Force });
+	}
+
+	hideStudioLaunchpad(): void {
+		const startup = this.studioLaunchpadStartup;
+		const win = this.win;
+		if (!startup || !win || win.isDestroyed() || this.lifecycleMainService.quitRequested || startup.hideAfterFullScreen.isScheduled()) {
+			return;
+		}
+		startup.revealRequested = false;
+
+		// Hiding a native fullscreen window leaves a black Space or an empty Split View tile.
+		// Wait for leave-full-screen. The timeout only hides if macOS has already left fullscreen.
+		if (isMacintosh && !win.isSimpleFullScreen() && (this.isChangingNativeFullScreen || win.isFullScreen())) {
+			startup.hideAfterFullScreen.schedule();
+			if (!this.isChangingNativeFullScreen) {
+				win.setFullScreen(false);
+			}
+			return;
+		}
+		win.hide();
 	}
 
 	private onStudioLaunchpadPainted(): void {
@@ -1077,7 +1111,7 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
 				}
 				this.showStudioLaunchpad();
 			} else {
-				win.hide();
+				this.hideStudioLaunchpad();
 			}
 		}).catch(error => {
 			startup.prompting = false;
@@ -1155,10 +1189,15 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
 		// Window Fullscreen
 		this._register(this.onDidEnterFullScreen(() => {
 			this.sendWhenReady('vscode:enterFullScreen', CancellationToken.None);
+			// A close during entry must wait until macOS can start the reverse transition.
+			if (this.studioLaunchpadStartup?.hideAfterFullScreen.isScheduled() && !this.lifecycleMainService.quitRequested) {
+				this._win.setFullScreen(false);
+			}
 		}));
 
 		this._register(this.onDidLeaveFullScreen(() => {
 			this.sendWhenReady('vscode:leaveFullScreen', CancellationToken.None);
+			this.studioLaunchpadStartup?.hideAfterFullScreen.flush();
 		}));
 
 		// Handle configuration changes

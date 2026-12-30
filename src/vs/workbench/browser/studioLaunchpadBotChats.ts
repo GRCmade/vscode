@@ -2531,6 +2531,10 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	}
 
 	private makeToolsContext(target: Selection, kind: EntryKind, id: string, label: string, entryId?: string): (accessor: ServicesAccessor) => BotChatToolsContext {
+		const project = this.projects.get(target.uri);
+		// Built-in builds can move on upgrade. Other copies retain their own entry selection.
+		const uri = project?.builtin && project.projectId ? undefined : target.uri;
+		const assistantEntry = JSON.stringify([kind, uri, project?.projectId, entryId]);
 		return accessor => ({
 			t: this.t,
 			kind,
@@ -2538,6 +2542,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			id,
 			projectUri: target.uri,
 			entryId,
+			assistantEntry,
 			isPlatform: () => this.platform,
 			folderTarget: tool => this.toolsFolderTarget(target, tool === 'assistant'),
 			gitDraftFolders: () => {

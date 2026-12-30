@@ -51,6 +51,7 @@ export interface BotChatToolsContext {
 	readonly id: string;
 	readonly projectUri: string;
 	readonly entryId?: string;
+	readonly assistantEntry: string;
 	readonly isPlatform: () => boolean;
 	readonly git?: GitToolConnection;
 	readonly folderGit?: StudioFolderGit;
@@ -854,6 +855,7 @@ export class BotChatTools extends Disposable {
 				await this.ctx.commands.executeCommand('studio.createToolInstance', 'assistant', {
 					viewColumn: editorGroupToColumn(this.ctx.groups, entry.part.activeGroup) + 1,
 					workbench: true,
+					...(forceNew ? {} : { assistantEntry: this.ctx.assistantEntry }),
 					...(folder?.fsPath && { folderPath: folder.fsPath, folderName: folder.name }),
 				});
 			} finally {

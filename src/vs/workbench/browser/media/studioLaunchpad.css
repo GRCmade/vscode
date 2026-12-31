@@ -95,6 +95,10 @@
 	width: auto; height: 28px; margin-inline-start: 3px; padding-inline: 8px; font-weight: 400;
 	flex: 0 1 auto; min-width: 32px; max-width: min(180px,24vw);
 }
+.studio-launchpad .lp-location .lp-worktree-folder { max-width: min(320px, 36vw); }
+.lp-worktree-folder .lp-chat-working-folder-name { display: flex; }
+.lp-worktree-folder .lp-worktree-suffix { flex: none; white-space: pre; }
+.lp-worktree-folder .lp-worktree-base { overflow: hidden; text-overflow: ellipsis; }
 @container lp-location (width < 380px) {
 	.lp-chat-git:not([hidden]) + .lp-chat-working-folder .lp-chat-working-folder-name { display: none; }
 }

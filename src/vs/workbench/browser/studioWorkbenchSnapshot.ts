@@ -21,7 +21,7 @@ export interface PreviewEntry extends WorkbenchLocation {
 	avatarUrl?: string;
 	workbenchPinnedAt?: number;
 	position?: number;
-	history: { id: string; title: string; updatedAt: number; pinnedAt?: number; position?: number; result?: HistoryResult }[];
+	history: { id: string; title: string; updatedAt: number; pinnedAt?: number; position?: number; result?: HistoryResult; gitWorktree?: true }[];
 }
 
 const key = 'studio.launchpad.workbench.preview.v2';
@@ -54,6 +54,7 @@ export function readWorkbenchSnapshot(storage: IStorageService, scope: string): 
 			&& Array.isArray(row.history) && row.history.length <= maxRecords
 			&& row.history.every(item => item && typeof item.id === 'string' && typeof item.title === 'string' && Number.isFinite(item.updatedAt)
 				&& (item.pinnedAt === undefined || Number.isFinite(item.pinnedAt)) && (item.position === undefined || Number.isSafeInteger(item.position))
+				&& (item.gitWorktree === undefined || item.gitWorktree === true)
 				&& (item.result === undefined || isHistoryResult(item.result))))
 			.map((row: PreviewEntry) => ({ ...row, avatarUrl: inlineAvatar(row.avatarUrl),
 				parentProject: row.parentProject && { ...row.parentProject, avatarUrl: inlineAvatar(row.parentProject.avatarUrl) } }));
@@ -89,7 +90,7 @@ export function writeWorkbenchSnapshot(storage: IStorageService, scope: string, 
 			if (history.length >= maxRecords && (!active(copy) || !current?.id)) { break; }
 			if (history.length >= maxRecords && item.id !== current?.id) { continue; }
 			if (history.length >= maxRecords) { history.pop(); }
-			history.push({ id: item.id, title: item.title.slice(0, 160), updatedAt: item.updatedAt, pinnedAt: item.pinnedAt || undefined,
+			history.push({ id: item.id, ...(item.gitWorktree && { gitWorktree: true }), title: item.title.slice(0, 160), updatedAt: item.updatedAt, pinnedAt: item.pinnedAt || undefined,
 				position: item.pinnedAt ? pinnedPosition(group, item) : undefined, result: isHistoryResult(item.status) ? item.status : undefined });
 		}
 		seen.add(group);

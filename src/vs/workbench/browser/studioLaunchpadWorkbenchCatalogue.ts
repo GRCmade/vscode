@@ -18,6 +18,7 @@ export interface Chat {
 	status?: 'running' | 'waiting' | 'background' | 'failed' | 'success' | 'aborted' | 'timed_out' | 'interrupted'; executingUri?: string;
 	workdir?: string;
 	gitWorktree?: true;
+	worktreeName?: string;
 }
 interface History { key: string; archivedCount?: number; uris: string[]; projectId: string; entryId: string; sessions: Chat[]; unavailable?: boolean }
 export interface Group extends History { kind: EntryKind; historyKey?: string; remote?: true; offline?: boolean; stale?: boolean; denied?: boolean; kanbanRunning?: boolean }

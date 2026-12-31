@@ -34,6 +34,7 @@ import { loadingStatus, StudioLoading } from './studioLoading.js';
 import { button, element, icon, type StudioLabel } from './studioUiElements.js';
 import { folderActionLabels, type FolderEdit, FolderOperations, IStudioFolderTransfer } from './studioFolderOperations.js';
 import { IDecorationsService } from '../services/decorations/common/decorations.js';
+import { StudioGitTitle } from './studioGitTitle.js';
 import { createStudioFolderGit, type StudioFolderGit } from './studioSourceControl.js';
 import { StaticResourceContextKey } from '../common/contextkeys.js';
 import { OpenWithEditorPicker } from '../services/editor/browser/openWithEditorPicker.js';
@@ -141,23 +142,11 @@ export class FolderBrowser extends Disposable {
 			this.git = this._register(createStudioFolderGit(root.uri, this.instantiation));
 			// Launchpad owns the title bar and the visibility of parked folder views.
 			if (!options.openFile) {
-				const branch = element('span', 'sf-git-branch');
-				const count = element('span');
-				const sync = element('span');
-				const git = button('', 'git-branch', () => this.openGit(), 'sf-git');
-				git.append(branch, icon('diff'), count, sync);
-				git.hidden = true;
-				title.append(git);
-				this._register(this.git.onDidChange(() => {
-					const state = this.git?.status;
-					git.hidden = !state;
-					if (!state) { return; }
-					branch.textContent = state.branch;
-					count.textContent = String(state.changed);
-					sync.hidden = state.behind === undefined;
-					sync.textContent = sync.hidden ? '' : `↓${state.behind} ↑${state.ahead}`;
-					git.ariaLabel = git.title = [this.labels.openGit, state.branch, this.labels.gitCount.replace('{0}', String(state.changed)), sync.textContent].filter(Boolean).join(' · ');
-				}));
+				const git = this.git;
+				const bar = this._register(new StudioGitTitle(this.instantiation, options.translate ?? ((en, zh) => language.startsWith('zh') ? zh : en), () => this.openGit()));
+				bar.element.classList.add('sf-git');
+				title.append(bar.element);
+				this._register(git.onDidChange(() => bar.update(git.status, git)));
 				this.git.setVisible(true);
 			}
 		}

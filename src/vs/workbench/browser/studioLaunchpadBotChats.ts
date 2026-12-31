@@ -21,6 +21,7 @@ import { StorageScope, StorageTarget } from '../../platform/storage/common/stora
 import type { INotificationService } from '../../platform/notification/common/notification.js';
 import { IEditorGroupsService } from '../services/editor/common/editorGroupsService.js';
 import { entryKinds, workbenchEntries, WorkbenchCatalogue, type Chat, type EntryKind, type Group, type RefreshReason, type WorkbenchEntry } from './studioLaunchpadWorkbenchCatalogue.js';
+import { StudioGitTitle } from './studioGitTitle.js';
 import { LaunchpadFolderFrame } from './studioLaunchpadFolderFrame.js';
 import { BotChatActions, BotChatFrame, entryWorkbenches, type BotChatRequest, type WorkbenchKind } from './studioLaunchpadBotChatFrame.js';
 import type { EntryNavigation, BotChatPreview, BotChatToolsContext, BotChatToolsFolder } from './studioLaunchpadBotChatTools.js';
@@ -207,11 +208,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private readonly toolsDock = element('div', 'lp-chat-tools-dock');
 	private readonly toolsToggle: HTMLButtonElement;
 	private readonly toolsToggleIcon = icon('layout-sidebar-right-off');
-	readonly gitPreview: HTMLButtonElement;
-	private readonly gitBranch = element('span', 'lp-git-branch');
-	private readonly gitChanges = element('span', 'lp-git-count');
-	private readonly gitSync = element('span', 'lp-git-sync');
-	private readonly gitSyncIcon = icon('sync');
+	private readonly gitTitle: StudioGitTitle;
+	get gitPreview(): HTMLElement { return this.gitTitle.element; }
 	readonly workingFolder: HTMLButtonElement;
 	private readonly workingFolderName = element('span', 'lp-chat-working-folder-name');
 	readonly folderBot: HTMLButtonElement;
@@ -302,7 +300,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.toolsToggle.hidden = true;
 		this.toolsDock.hidden = true;
 		this.toolsDock.append(this.toolsToggle);
-		this.gitPreview = this.tool(t('Preview Git changes', '预览 Git 变更'), 'git-branch', () => {
+		this.gitTitle = this._register(new StudioGitTitle(this.actions.instantiation, t, () => {
 			const target = this.selected;
 			const frame = target && this.frames.get(target);
 			if (!this.contentVisible || !this.home.element.hidden) { return; }
@@ -315,10 +313,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 					frame.post({ action: 'git-preview', id: target.id });
 				}
 			}
-		});
+		}));
 		this.gitPreview.classList.add('lp-chat-git');
-		this.gitPreview.append(this.gitBranch, icon('diff'), this.gitChanges, this.gitSyncIcon, this.gitSync);
-		this.gitPreview.hidden = true;
 		this.workingFolder = this.tool(t('Open working folder', '打开工作文件夹'), 'folder', () => {
 			const folder = this.selectedFolderPath();
 			if (folder) { this.openFolderInTools(folder); }
@@ -453,10 +449,12 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.home.setStoreUpdatesEnabled(this.contentVisible && state.platform);
 		this.updateHomeButton();
 		if (wasActive && !this.contentVisible) {
+			this.gitTitle.update();
 			this.cancelReveal(); this.navigation++; this.cancelPending(); this.fallback.cancel();
 		}
 		if (this.selected && !this.selected.waitingForInstall && wasActive !== this.contentVisible) { this.frames.get(this.selected)?.setVisible(this.contentVisible); }
 		if (!wasActive && this.contentVisible && !this.selected) { this.load.schedule(); }
+		if (!wasActive && this.contentVisible && this.selected) { this.updateToolsToggle(); }
 		if (!this.visible) {
 			if (before) {
 				this.clearStandby();
@@ -1893,7 +1891,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.returnToSource.hidden = !this.back || !this.home.element.hidden || !this.groups.some(group =>
 			group.key === this.back?.key && group.uris.includes(this.back.uri));
 		if (this.preview.length && (this.incomplete || !this.loaded || this.suspended)) {
-			this.folderBot.hidden = this.workspace.hidden = this.workingFolder.hidden = this.gitPreview.hidden = this.toolsDock.hidden = this.toolsToggle.hidden = true;
+			this.folderBot.hidden = this.workspace.hidden = this.workingFolder.hidden = this.toolsDock.hidden = this.toolsToggle.hidden = true;
+			this.gitTitle.update();
 			this.renderPreview();
 			return;
 		}
@@ -2442,20 +2441,19 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		if (frame instanceof BotChatFrame && selected?.kind === 'bot') {
 			frame.syncFolderGit(selected.id, available && !botGit ? this.registeredChatFolder(selected) : undefined);
 		}
-		const git = available && frame instanceof LaunchpadFolderFrame ? frame.git : botGit ?? (available && frame instanceof BotChatFrame ? frame.folderGit?.status : undefined);
-		this.gitPreview.hidden = !git;
-		if (git) {
-			if (!botGit || botGit.repository) { this.gitPreview.removeAttribute('aria-haspopup'); }
-			else { this.gitPreview.setAttribute('aria-haspopup', 'dialog'); }
-			this.gitBranch.textContent = git.branch;
-			this.gitChanges.textContent = String(git.changed);
-			this.gitSync.hidden = this.gitSyncIcon.hidden = git.behind === undefined || git.ahead === undefined;
-			this.gitSync.textContent = this.gitSync.hidden ? '' : `↓${git.behind} ↑${git.ahead}`;
-			const title = botGit ? this.t('Preview Git changes', '预览 Git 变更') : this.t('Open Source Control', '打开源代码管理');
-			this.gitPreview.ariaLabel = this.gitPreview.title = this.t(
-				`${title} · ${git.branch} · ${git.changed} changed files` + (this.gitSync.hidden ? '' : ` · ${git.behind} incoming · ${git.ahead} outgoing`),
-				`${title} · ${git.branch} · ${git.changed} 个文件变更` + (this.gitSync.hidden ? '' : ` · 待拉取 ${git.behind} · 待推送 ${git.ahead}`));
-		}
+		const folderGit = available && (frame instanceof LaunchpadFolderFrame || frame instanceof BotChatFrame) ? frame.folderGit : undefined;
+		const source = botGit?.repository && selected ? {
+			repository: botGit.repository, folder: this.toolsFolderTarget(selected)?.uri, draftFolders: this.gitDraftFolders(selected),
+			changed: () => {
+				const target = this.selected;
+				const current = target && this.frames.get(target);
+				if (target?.id && current instanceof BotChatFrame && this.contentVisible && current.connected && !current.selecting &&
+					current.git?.id === target.id && current.git.repository === botGit.repository) {
+					current.post({ action: 'git-refresh', id: target.id });
+				}
+			},
+		} : folderGit;
+		this.gitTitle.update(this.contentVisible ? botGit ?? folderGit?.status : undefined, this.contentVisible ? source : undefined, !!botGit);
 		const open = available && frame.toolsOpen;
 		const showDock = available && !open;
 		this.toolsDock.hidden = !showDock;
@@ -2530,6 +2528,15 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		return undefined;
 	}
 
+	private gitDraftFolders(target: Selection): URI[] {
+		const session = this.groups.find(group => group.key === target.key)?.sessions.find(chat => chat.id === target.id);
+		// The first send pins the folder. Until then a draft may select
+		// another local folder already registered with this workbench.
+		if (session?.workdir || session?.messageCount || this.projects.get(target.uri)?.managed) { return []; }
+		return Array.from(this.projects.values()).filter(project => project.kind === 'folder' && !project.builtin && !project.managed)
+			.map(project => URI.parse(project.uri)).filter(uri => uri.scheme === Schemas.file);
+	}
+
 	private makeToolsContext(target: Selection, kind: EntryKind, id: string, label: string, entryId?: string): (accessor: ServicesAccessor) => BotChatToolsContext {
 		return accessor => ({
 			t: this.t,
@@ -2540,14 +2547,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			entryId,
 			isPlatform: () => this.platform,
 			folderTarget: tool => this.toolsFolderTarget(target, tool === 'assistant'),
-			gitDraftFolders: () => {
-				const session = this.groups.find(group => group.key === target.key)?.sessions.find(chat => chat.id === target.id);
-				// The first send pins the folder. Until then a draft may select
-				// another local folder already registered with this workbench.
-				if (session?.workdir || session?.messageCount || this.projects.get(target.uri)?.managed) { return []; }
-				return Array.from(this.projects.values()).filter(project => project.kind === 'folder' && !project.builtin && !project.managed)
-					.map(project => URI.parse(project.uri)).filter(uri => uri.scheme === Schemas.file);
-			},
+			gitDraftFolders: () => this.gitDraftFolders(target),
 			owner: () => this.owner,
 			instantiation: this.actions.instantiation,
 			contextMenu: this.contextMenu,

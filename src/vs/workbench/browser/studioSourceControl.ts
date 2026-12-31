@@ -20,6 +20,17 @@ export interface StudioSourceControlTarget {
 	readonly changed: () => void;
 }
 
+export interface StudioGitLocation extends Pick<StudioSourceControlTarget, 'folder' | 'draftFolders' | 'repository'> {
+	readonly changed?: () => void;
+}
+export type StudioGitSource = StudioFolderGit | StudioGitLocation;
+
+type StatusBarFactory = (host: HTMLElement, source: StudioGitLocation, services: IInstantiationService, t: StudioSourceControlTarget['t']) => IDisposable;
+export let createStudioGitStatusBar: StatusBarFactory | undefined;
+export function registerStudioGitStatusBar(factory: StatusBarFactory): void {
+	createStudioGitStatusBar = factory;
+}
+
 export interface FolderGitStatus {
 	readonly branch: string;
 	readonly changed: number;
@@ -33,6 +44,7 @@ export interface StudioFolderGit extends StudioSourceControl {
 	hasChange(resource: URI): boolean;
 	openChange(resource: URI): Promise<void>;
 	refresh(): void;
+	mountStatusBar(host: HTMLElement, t: StudioSourceControlTarget['t']): IDisposable;
 	createPane(parent: HTMLElement, t: StudioSourceControlTarget['t']): StudioSourceControl;
 }
 

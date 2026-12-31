@@ -22,7 +22,8 @@ export class LaunchpadFolderFrame extends Disposable {
 	get ready(): Promise<void> { return this.browser.ready; }
 	get dirty(): boolean { return !!this.tools?.dirty; }
 	get toolsOpen(): boolean { return !!this.tools?.isOpen; }
-	get git() { return this.browser.git?.status; }
+	get folderGit() { return this.browser.git; }
+	get git() { return this.folderGit?.status; }
 
 	constructor(private readonly instantiation: IInstantiationService, private readonly area: HTMLElement, body: HTMLElement, project: LaunchpadProject, owner: string | null, t: LaunchpadLabel,
 		private readonly createTools: (accessor: ServicesAccessor) => BotChatToolsContext, gitChanged: () => void) {

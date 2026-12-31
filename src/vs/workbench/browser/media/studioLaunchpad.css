@@ -48,6 +48,7 @@
 .lp-utilities,.lp-filters,.lp-feature-controls,.lp-pager { display: flex; align-items: center; gap: 8px; }
 .lp-titlebar {
 	grid-area: 1 / 1 / 2 / -1; display: grid; align-items: stretch; min-width: 0;
+	container: lp-titlebar / inline-size;
 	grid-template-columns: auto minmax(0,1fr) auto;
 	margin-inline: var(--lp-controls-left,0px) var(--lp-controls-right,0px);
 	padding-inline-end: 10px;
@@ -86,7 +87,13 @@
 }
 .studio-launchpad .lp-window-actions .lp-open-folder-bot:hover { background: color-mix(in srgb,var(--lp-accent) 16%,transparent); }
 .studio-launchpad .lp-window-actions .lp-open-folder-bot .codicon { color: inherit; }
-@media (max-width: 480px) {
+/* Use the space left by native window controls. Keep both actions available
+   as icons before shortening the project, Git and working folder labels. */
+@container lp-titlebar (width < 1220px) {
+	.studio-launchpad[data-page=workbench] .lp-titlebar:has(.lp-chat-git:not([hidden])) .lp-window-controls .lp-wordmark { display: none; }
+}
+@container lp-titlebar (width < 1080px) {
+	.studio-launchpad[data-page=workbench] .lp-titlebar:has(.lp-open-folder-bot:not([hidden])) .lp-window-controls .lp-wordmark { display: none; }
 	.studio-launchpad .lp-window-actions .lp-open-folder-bot { width: 28px; padding: 0; }
 	.lp-window-actions .lp-open-folder-bot > span:last-child { display: none; }
 }
@@ -101,6 +108,13 @@
 .lp-worktree-folder .lp-worktree-base { overflow: hidden; text-overflow: ellipsis; }
 @container lp-location (width < 380px) {
 	.lp-chat-git:not([hidden]) + .lp-chat-working-folder .lp-chat-working-folder-name { display: none; }
+}
+@container lp-titlebar (width < 390px) {
+	.lp-location:has(.lp-chat-git:not([hidden])) { gap: 2px; padding-inline: 0; overflow-x: auto; scrollbar-width: none; pointer-events: auto; }
+}
+@container lp-location (width < 260px) {
+	.lp-location:has(.lp-chat-git:not([hidden])) :is(.lp-current-page, .lp-current-project) { min-width: 24px; padding-inline: 3px; gap: 0; }
+	.studio-launchpad .lp-location .lp-chat-git:not([hidden]) + .lp-chat-working-folder { margin-inline-start: 0; padding-inline: 4px; min-width: 24px; }
 }
 .lp-chat-working-folder > .codicon { flex: none; }
 .lp-chat-working-folder-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

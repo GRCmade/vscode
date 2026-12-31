@@ -64,9 +64,10 @@
 	outline-offset: -1px;
 }
 .studio-git-title .studio-git-native:not(:empty) + .studio-git-preview { flex: none; }
-.studio-git-title:has(.studio-git-command) { min-width: 48px; }
-.studio-git-title:has(.studio-git-repository) { min-width: 72px; }
-.studio-git-title:has(.studio-git-command):has(.studio-git-preview:not(.clean)) { min-width: 132px; }
+/* The sync count must stay beside the review button even when the branch is long. */
+.studio-git-title:has(.studio-git-command) { flex-shrink: 0; }
+.lp-chat-git .studio-git-command:first-of-type,
+.lp-chat-git .studio-git-repository > span:last-child { max-width: min(160px, 16cqi); }
 .studio-git-title .studio-git-native > :is(.studio-git-command, .studio-git-repository) { min-width: 24px; }
 .studio-git-title .studio-git-native > .studio-git-command:last-child:not(:first-of-type) { flex-shrink: 0; }
 .studio-git-title .studio-git-native:empty,
@@ -80,10 +81,12 @@
 	.studio-git-title .studio-git-command { max-width: 92px; }
 }
 @container lp-location (width < 380px) {
-	.studio-git-title:has(.studio-git-native:not(:empty)) { flex: none; min-width: 0; }
 	.studio-git-title .studio-git-preview > :is(.codicon-sync, .lp-git-sync) { display: none; }
 	.studio-git-title .studio-git-command { flex: none; width: 24px; }
-	.studio-git-title .studio-git-command .statusbar-item-label { text-overflow: clip; }
+	.studio-git-title .studio-git-command .statusbar-item-label:has(.codicon) { font-size: 0; text-overflow: clip; }
+}
+@container lp-location (width < 230px) {
+	.studio-git-title .studio-git-native:not(:empty) + .studio-git-preview .codicon-diff { display: none; }
 }
 @container (max-width: 800px) {
 	.sf-git .studio-git-repository > span:last-child { display: none; }

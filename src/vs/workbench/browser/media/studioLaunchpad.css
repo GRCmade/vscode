@@ -48,6 +48,7 @@
 .lp-utilities,.lp-filters,.lp-feature-controls,.lp-pager { display: flex; align-items: center; gap: 8px; }
 .lp-titlebar {
 	grid-area: 1 / 1 / 2 / -1; display: grid; align-items: stretch; min-width: 0;
+	container: lp-titlebar / inline-size;
 	grid-template-columns: auto minmax(0,1fr) auto;
 	margin-inline: var(--lp-controls-left,0px) var(--lp-controls-right,0px);
 	padding-inline-end: 10px;
@@ -86,32 +87,36 @@
 }
 .studio-launchpad .lp-window-actions .lp-open-folder-bot:hover { background: color-mix(in srgb,var(--lp-accent) 16%,transparent); }
 .studio-launchpad .lp-window-actions .lp-open-folder-bot .codicon { color: inherit; }
-@media (max-width: 480px) {
+/* Use the space left by native window controls. Keep both actions available
+   as icons before shortening the project, Git and working folder labels. */
+@container lp-titlebar (width < 1220px) {
+	.studio-launchpad[data-page=workbench] .lp-titlebar:has(.lp-chat-git:not([hidden])) .lp-window-controls .lp-wordmark { display: none; }
+}
+@container lp-titlebar (width < 1080px) {
+	.lp-location:has(.lp-chat-git:not([hidden])) { padding-inline: 4px; gap: 2px; }
+	.studio-launchpad[data-page=workbench] .lp-titlebar:has(.lp-open-folder-bot:not([hidden])) .lp-window-controls .lp-wordmark { display: none; }
 	.studio-launchpad .lp-window-actions .lp-open-folder-bot { width: 28px; padding: 0; }
 	.lp-window-actions .lp-open-folder-bot > span:last-child { display: none; }
 }
 .studio-launchpad .lp-window-actions .lp-chat-workspace { width: 28px; height: 28px; }
-.studio-launchpad .lp-location :is(.lp-chat-git,.lp-chat-working-folder) {
-	width: auto; height: 28px; margin-inline-start: 3px; padding-inline: 8px; font-weight: 400;
-}
 .studio-launchpad .lp-location .lp-chat-working-folder {
+	width: auto; height: 28px; margin-inline-start: 3px; padding-inline: 8px; font-weight: 400;
 	flex: 0 1 auto; min-width: 32px; max-width: min(180px,24vw);
 }
-.studio-launchpad .lp-location .lp-chat-git {
-	gap: 5px; border-radius: 7px; background: var(--lp-hover);
-	font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap;
-}
-.studio-launchpad .lp-location .lp-chat-git:hover { background: var(--lp-active,var(--vscode-list-activeSelectionBackground)); }
-.lp-chat-git .lp-git-branch { max-width: min(128px,12vw); overflow: hidden; text-overflow: ellipsis; }
-.lp-chat-git > .codicon { font-size: 14px; }
-.lp-chat-git .codicon-diff,.lp-chat-git .codicon-sync { margin-inline-start: 3px; }
-@container lp-location (width < 500px) {
-	.lp-location .lp-chat-git > :is(.codicon-git-branch,.lp-git-branch) { display: none; }
-	.lp-location .lp-chat-git .codicon-diff { margin-inline-start: 0; }
-}
+.studio-launchpad .lp-location .lp-worktree-folder { max-width: min(320px, 36vw); }
+.lp-worktree-folder .lp-chat-working-folder-name { display: flex; }
+.lp-worktree-folder .lp-worktree-suffix { flex: none; white-space: pre; }
+.lp-worktree-folder .lp-worktree-base { overflow: hidden; text-overflow: ellipsis; }
 @container lp-location (width < 380px) {
-	.lp-location .lp-chat-git > :is(.codicon-sync,.lp-git-sync),
 	.lp-chat-git:not([hidden]) + .lp-chat-working-folder .lp-chat-working-folder-name { display: none; }
+}
+@container lp-titlebar (width < 390px) {
+	.lp-location:has(.lp-chat-git:not([hidden])) { padding-inline: 0; overflow-x: auto; scrollbar-width: none; pointer-events: auto; }
+	.lp-location .lp-chat-git { margin-inline-start: 0; }
+}
+@container lp-location (width < 260px) {
+	.lp-location:has(.lp-chat-git:not([hidden])) :is(.lp-current-page, .lp-current-project) { min-width: 24px; padding-inline: 3px; gap: 0; }
+	.studio-launchpad .lp-location .lp-chat-git:not([hidden]) + .lp-chat-working-folder { margin-inline-start: 0; padding-inline: 4px; min-width: 24px; }
 }
 .lp-chat-working-folder > .codicon { flex: none; }
 .lp-chat-working-folder-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -123,6 +128,8 @@
 @media (max-width: 560px) {
 	.lp-detail-path:has(.lp-path-group) > :is(.lp-path-group,.codicon:first-child) { display: none; }
 	.lp-window-actions .lp-release { display: none; }
+}
+@container lp-location (width < 500px) {
 	.studio-launchpad[data-page=workbench] .lp-location:has(.lp-current-project:not([hidden])) .lp-current-page > .codicon { display: inline-block; }
 	.studio-launchpad[data-page=workbench] .lp-location:has(.lp-current-project:not([hidden])) :is(.lp-current-page > span:not(.codicon),.lp-location > .codicon) { display: none; }
 }

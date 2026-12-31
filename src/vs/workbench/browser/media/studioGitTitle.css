@@ -1,0 +1,98 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.studio-git-title, .studio-git-native {
+	display: inline-flex;
+	align-items: center;
+	min-width: 0;
+	white-space: nowrap;
+	pointer-events: auto;
+	-webkit-app-region: no-drag;
+}
+
+.studio-git-title {
+	margin-inline-start: 3px;
+	color: var(--vscode-titleBar-activeForeground, var(--vscode-foreground));
+	font-size: 12px;
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+}
+
+.studio-git-title .studio-git-command,
+.studio-git-title .studio-git-repository > span:last-child,
+.studio-git-title .lp-git-branch {
+	min-width: 0;
+	max-width: min(160px, 14vw);
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.monaco-workbench .studio-git-title :is(.studio-git-repository, .studio-git-preview, .statusbar-item-label) {
+	display: inline-flex;
+	align-items: center;
+	height: 26px;
+	min-width: 0;
+	padding: 0 5px;
+	gap: 5px;
+	color: inherit;
+	font: inherit;
+	border-radius: 4px;
+	background: none;
+	border: none;
+	-webkit-app-region: no-drag;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.monaco-workbench .studio-git-title .statusbar-item-label {
+	display: block;
+	box-sizing: border-box;
+	line-height: 26px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.studio-git-title .codicon { font-size: 14px; flex: none; vertical-align: middle; }
+.monaco-workbench .studio-git-title .statusbar-item-label.disabled { cursor: default; }
+.monaco-workbench .studio-git-title :is(button, .has-command .statusbar-item-label):hover {
+	background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+}
+.monaco-workbench .studio-git-title :is(button, .statusbar-item-label):focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+.studio-git-title .studio-git-native:not(:empty) + .studio-git-preview { flex: none; }
+/* The sync count must stay beside the review button even when the branch is long. */
+.studio-git-title:has(.studio-git-command) { flex-shrink: 0; }
+.lp-chat-git .studio-git-command:first-of-type,
+.lp-chat-git .studio-git-repository > span:last-child { max-width: min(160px, 16cqi); }
+.studio-git-title .studio-git-native > :is(.studio-git-command, .studio-git-repository) { min-width: 24px; }
+.studio-git-title .studio-git-native > .studio-git-command:last-child:not(:first-of-type) { flex-shrink: 0; }
+.studio-git-title .studio-git-native:empty,
+.studio-git-title .studio-git-native:not(:empty) + .studio-git-preview.clean,
+.studio-git-title .studio-git-native:not(:empty) + .studio-git-preview > :is(.codicon-git-branch, .lp-git-branch, .codicon-sync, .lp-git-sync) {
+	display: none;
+}
+@container lp-location (width < 540px) {
+	.studio-git-title .studio-git-repository > span:last-child,
+	.studio-git-title .studio-git-preview:not(.clean) > :is(.codicon-git-branch, .lp-git-branch) { display: none; }
+	.studio-git-title .studio-git-command { max-width: 92px; }
+}
+@container lp-location (width < 380px) {
+	.studio-git-title .studio-git-preview > :is(.codicon-sync, .lp-git-sync) { display: none; }
+	.studio-git-title .studio-git-command { flex: none; width: 24px; }
+	.studio-git-title .studio-git-command .statusbar-item-label:has(.codicon) { padding-inline: 4px; font-size: 0; text-overflow: clip; }
+}
+@container lp-location (width < 230px) {
+	.studio-git-title .studio-git-native:not(:empty) + .studio-git-preview .codicon-diff { display: none; }
+}
+@container (max-width: 800px) {
+	.sf-git .studio-git-repository > span:last-child { display: none; }
+}
+@container (max-width: 620px) {
+	.studio-git-title.sf-git:has(.studio-git-native:not(:empty)) { flex: none; min-width: 0; }
+	.sf-git .studio-git-command { flex: none; width: 24px; }
+	.sf-git .studio-git-command .statusbar-item-label { text-overflow: clip; }
+}

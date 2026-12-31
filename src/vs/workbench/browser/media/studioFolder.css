@@ -32,20 +32,6 @@
 	-webkit-app-region: drag;
 }
 .studio-folder header strong { -webkit-app-region: no-drag; font-weight: 600; }
-.studio-folder header .sf-git {
-	display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; min-height: 28px; padding-inline: 8px;
-	border-radius: 7px; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap;
-	background: var(--vscode-toolbar-hoverBackground); -webkit-app-region: no-drag;
-}
-.studio-folder header .sf-git:hover { background: var(--vscode-toolbar-activeBackground, var(--vscode-list-hoverBackground)); }
-.studio-folder .sf-git .codicon { font-size: 14px; }
-.studio-folder .sf-git-branch { max-width: min(140px, 16cqi); overflow: hidden; text-overflow: ellipsis; }
-@container (max-width: 800px) {
-	.studio-folder .sf-git > span:last-child { display: none; }
-}
-@container (max-width: 600px) {
-	.studio-folder .sf-git > :is(.sf-git-branch,.codicon-git-branch) { display: none; }
-}
 .studio-folder :is(header strong, footer, .sf-label, .sf-item > span, .sf-crumbs button) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .studio-folder .sf-toolbar, .studio-folder .sf-views, .studio-folder .sf-search, .studio-folder .sf-crumbs { display: flex; align-items: center; gap: 3px; }
 .studio-folder .sf-toolbar { padding: 9px 14px; border-bottom: 1px solid var(--sf-divider); }

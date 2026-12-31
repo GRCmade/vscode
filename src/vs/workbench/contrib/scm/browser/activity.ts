@@ -23,6 +23,19 @@ import { autorun, derived, IObservable, observableFromEvent } from '../../../../
 import { observableConfigValue } from '../../../../platform/observable/common/platformObservableUtils.js';
 import { Command } from '../../../../editor/common/languages.js';
 
+export function getSCMStatusBarEntry(command: Command, label: string): IStatusbarEntry {
+	const tooltip = `${label}${command.tooltip ? ` - ${command.tooltip}` : ''}`;
+	const genericCommandName = getStatusBarCommandGenericName(command);
+
+	return {
+		name: localize('status.scm', "Source Control") + (genericCommandName ? ` ${genericCommandName}` : ''),
+		text: command.title,
+		ariaLabel: tooltip,
+		tooltip,
+		command: command.id ? command : undefined
+	};
+}
+
 const ActiveRepositoryContextKeys = {
 	ActiveRepositoryName: new RawContextKey<string>('scmActiveRepositoryName', ''),
 	ActiveRepositoryBranchName: new RawContextKey<string>('scmActiveRepositoryBranchName', ''),
@@ -150,16 +163,7 @@ export class SCMActiveRepositoryController extends Disposable implements IWorkbe
 
 		for (let index = 0; index < commands.length; index++) {
 			const command = commands[index];
-			const tooltip = `${label}${command.tooltip ? ` - ${command.tooltip}` : ''}`;
-			const genericCommandName = getStatusBarCommandGenericName(command);
-
-			const statusbarEntry: IStatusbarEntry = {
-				name: localize('status.scm', "Source Control") + (genericCommandName ? ` ${genericCommandName}` : ''),
-				text: command.title,
-				ariaLabel: tooltip,
-				tooltip,
-				command: command.id ? command : undefined
-			};
+			const statusbarEntry = getSCMStatusBarEntry(command, label);
 
 			store.add(index === 0 ?
 				this.statusbarService.addEntry(statusbarEntry, `status.scm.${index}`, MainThreadStatusBarAlignment.LEFT, 10000) :

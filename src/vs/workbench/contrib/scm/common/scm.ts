@@ -280,6 +280,9 @@ export interface ISCMViewService {
 	readonly onDidFocusRepository: Event<ISCMRepository | undefined>;
 	focus(repository: ISCMRepository): void;
 
+	/** Selection driven by the active editor and SCM focus, before a window-level pin. */
+	readonly automaticRepository?: IObservable<ISCMRepository | undefined>;
+
 	/**
 	 * The active repository is the repository selected in the Source Control Repositories view
 	 * or the repository associated with the active editor. The active repository is shown in the

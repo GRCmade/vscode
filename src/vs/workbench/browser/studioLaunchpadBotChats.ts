@@ -5,7 +5,7 @@
 
 import './media/studioHistoryRow.css';
 import './media/studioLaunchpadBotChats.css';
-import { bindHistoryMenu, createHistoryRow, historyBusy, historyLimitFor, historyPager, historyPageSize, historyResult, renderHistoryResult } from './studioHistoryRow.js';
+import { bindHistoryMenu, createHistoryRow, historyBusy, historyLimitFor, historyPager, historyPageSize, historyResult, renderHistoryResult, renderHistoryWorktree } from './studioHistoryRow.js';
 import { type IAction, Separator, toAction } from '../../base/common/actions.js';
 import { mainWindow } from '../../base/browser/window.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
@@ -21,6 +21,7 @@ import { StorageScope, StorageTarget } from '../../platform/storage/common/stora
 import type { INotificationService } from '../../platform/notification/common/notification.js';
 import { IEditorGroupsService } from '../services/editor/common/editorGroupsService.js';
 import { entryKinds, workbenchEntries, WorkbenchCatalogue, type Chat, type EntryKind, type Group, type RefreshReason, type WorkbenchEntry } from './studioLaunchpadWorkbenchCatalogue.js';
+import { StudioGitTitle } from './studioGitTitle.js';
 import { LaunchpadFolderFrame } from './studioLaunchpadFolderFrame.js';
 import { BotChatActions, BotChatFrame, entryWorkbenches, type BotChatRequest, type WorkbenchKind } from './studioLaunchpadBotChatFrame.js';
 import type { EntryNavigation, BotChatPreview, BotChatToolsContext, BotChatToolsFolder } from './studioLaunchpadBotChatTools.js';
@@ -207,11 +208,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private readonly toolsDock = element('div', 'lp-chat-tools-dock');
 	private readonly toolsToggle: HTMLButtonElement;
 	private readonly toolsToggleIcon = icon('layout-sidebar-right-off');
-	readonly gitPreview: HTMLButtonElement;
-	private readonly gitBranch = element('span', 'lp-git-branch');
-	private readonly gitChanges = element('span', 'lp-git-count');
-	private readonly gitSync = element('span', 'lp-git-sync');
-	private readonly gitSyncIcon = icon('sync');
+	private readonly gitTitle: StudioGitTitle;
+	get gitPreview(): HTMLElement { return this.gitTitle.element; }
 	readonly workingFolder: HTMLButtonElement;
 	private readonly workingFolderName = element('span', 'lp-chat-working-folder-name');
 	readonly folderBot: HTMLButtonElement;
@@ -302,7 +300,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.toolsToggle.hidden = true;
 		this.toolsDock.hidden = true;
 		this.toolsDock.append(this.toolsToggle);
-		this.gitPreview = this.tool(t('Preview Git changes', '预览 Git 变更'), 'git-branch', () => {
+		this.gitTitle = this._register(new StudioGitTitle(this.actions.instantiation, t, () => {
 			const target = this.selected;
 			const frame = target && this.frames.get(target);
 			if (!this.contentVisible || !this.home.element.hidden) { return; }
@@ -315,13 +313,11 @@ export class LaunchpadEntryWorkbench extends Disposable {
 					frame.post({ action: 'git-preview', id: target.id });
 				}
 			}
-		});
+		}));
 		this.gitPreview.classList.add('lp-chat-git');
-		this.gitPreview.append(this.gitBranch, icon('diff'), this.gitChanges, this.gitSyncIcon, this.gitSync);
-		this.gitPreview.hidden = true;
 		this.workingFolder = this.tool(t('Open working folder', '打开工作文件夹'), 'folder', () => {
-			const folder = this.selectedFolderPath();
-			if (folder) { this.openFolderInTools(folder); }
+			const folder = this.selectedChatFolder();
+			if (folder) { this.openFolderInTools(folder.fsPath, folder.name); }
 		});
 		this.workingFolder.classList.add('lp-chat-working-folder');
 		this.workingFolder.append(this.workingFolderName);
@@ -453,10 +449,12 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.home.setStoreUpdatesEnabled(this.contentVisible && state.platform);
 		this.updateHomeButton();
 		if (wasActive && !this.contentVisible) {
+			this.gitTitle.update();
 			this.cancelReveal(); this.navigation++; this.cancelPending(); this.fallback.cancel();
 		}
 		if (this.selected && !this.selected.waitingForInstall && wasActive !== this.contentVisible) { this.frames.get(this.selected)?.setVisible(this.contentVisible); }
 		if (!wasActive && this.contentVisible && !this.selected) { this.load.schedule(); }
+		if (!wasActive && this.contentVisible && this.selected) { this.updateToolsToggle(); }
 		if (!this.visible) {
 			if (before) {
 				this.clearStandby();
@@ -817,6 +815,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 					title.append(element('span', '', chat.title || item.name));
 					link.append(title);
 					renderHistoryResult(link, chat.result, t);
+					if (chat.gitWorktree) { renderHistoryWorktree(link, t('Git worktree', 'Git 工作树')); }
 					const entry = createHistoryRow(link, title);
 					entry.classList.add('lp-chat-row');
 					return entry;
@@ -842,6 +841,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 				open.title = `${title} · ${details}`;
 				open.setAttribute('aria-description', details);
 			}
+			if (chat.gitWorktree) { renderHistoryWorktree(open, t('Git worktree', 'Git 工作树')); }
 			const row = createHistoryRow(open, text);
 			row.classList.add('lp-chat-row');
 			return row;
@@ -1485,18 +1485,23 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.currentName.ariaLabel = preview ? this.currentName.title : `${this.currentName.title} · ${this.t('Project actions', '项目操作')}`;
 	}
 
-	private selectedFolderPath(): string | undefined {
+	private selectedChatFolder() {
 		const target = this.selected;
 		if (target?.kind !== 'bot') { return; }
 		const project = this.projects.get(target.uri);
 		const group = this.groups.find(group => group.key === target.key);
 		if (!project || !group?.uris.includes(target.uri)) { return; }
-		return this.chatFolderPath(project, group.sessions.find(item => item.id === target.id));
+		return this.chatFolder(project, group.sessions.find(item => item.id === target.id));
 	}
 
-	private chatFolderPath(project: LaunchpadProject, chat?: Chat): string | undefined {
+	private chatFolder(project: LaunchpadProject, chat?: Chat) {
 		if (project.remote || !this.actions.localUri(project)) { return; }
-		return project.managed && !chat?.gitWorktree ? (project.path || chat?.workdir) : chat?.workdir;
+		const fsPath = project.managed && !chat?.gitWorktree ? (project.path || chat?.workdir) : chat?.workdir;
+		if (!fsPath) { return; }
+		const uri = URI.file(fsPath);
+		// A worktree borrows only the source folder's name. All operations use the checkout.
+		const worktree = chat?.gitWorktree && chat.worktreeName;
+		return { uri, fsPath, name: worktree || basename(uri) || fsPath, linked: !!worktree };
 	}
 
 	private showCurrentMenu(): void {
@@ -1893,7 +1898,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.returnToSource.hidden = !this.back || !this.home.element.hidden || !this.groups.some(group =>
 			group.key === this.back?.key && group.uris.includes(this.back.uri));
 		if (this.preview.length && (this.incomplete || !this.loaded || this.suspended)) {
-			this.folderBot.hidden = this.workspace.hidden = this.workingFolder.hidden = this.gitPreview.hidden = this.toolsDock.hidden = this.toolsToggle.hidden = true;
+			this.folderBot.hidden = this.workspace.hidden = this.workingFolder.hidden = this.toolsDock.hidden = this.toolsToggle.hidden = true;
+			this.gitTitle.update();
 			this.renderPreview();
 			return;
 		}
@@ -1913,12 +1919,21 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.workspace.hidden = !target;
 		this.workspace.title = this.workspace.ariaLabel = current?.remote ? t('Open remote project', '打开远程项目') : t('Open workspace', '打开工作区');
 		this.updateToolsToggle(!!target);
-		const folder = this.selectedFolderPath();
+		const folder = this.selectedChatFolder();
 		this.workingFolder.hidden = !folder;
 		if (folder) {
 			const label = this.t('Open working folder', '打开工作文件夹');
-			this.workingFolderName.textContent = basename(URI.file(folder)) || folder;
-			this.workingFolder.title = this.workingFolder.ariaLabel = `${label} · ${folder}`;
+			this.workingFolder.classList.toggle('lp-worktree-folder', folder.linked);
+			if (this.workingFolderName.textContent !== folder.name) {
+				const suffix = folder.linked ? folder.name.lastIndexOf(' (') : -1;
+				if (suffix > 0) {
+					this.workingFolderName.replaceChildren(element('span', 'lp-worktree-base', folder.name.slice(0, suffix)),
+						element('span', 'lp-worktree-suffix', folder.name.slice(suffix)));
+				} else {
+					this.workingFolderName.textContent = folder.name;
+				}
+			}
+			this.workingFolder.title = this.workingFolder.ariaLabel = `${label} · ${folder.fsPath}`;
 		}
 		if (this.selected) { this.frames.get(this.selected)?.refreshTools(); }
 		this.updateFolderBot();
@@ -2036,7 +2051,8 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		if (!group.stale) { open.setAttribute('aria-haspopup', 'menu'); }
 		const readOnly = chat.im ? t('IM · Read-only', 'IM · 只读') : undefined;
 		const projectLabel = [copy.name, copy.remote && this.remoteLabel(), readOnly].filter(Boolean).join(' · ');
-		const folderPath = workflow ? undefined : this.chatFolderPath(copy, chat);
+		const workingFolder = workflow ? undefined : this.chatFolder(copy, chat);
+		const folderPath = workingFolder?.fsPath;
 		const text = element('span', 'lp-chat-text');
 		text.append(element('span', '', title));
 		if (shortcut) {
@@ -2052,8 +2068,10 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		if (!recent) {
 			renderHistoryResult(open, chat.status, t);
 		}
+		const worktree = workingFolder && chat.gitWorktree ? t('Git worktree', 'Git 工作树') : undefined;
+		if (worktree) { renderHistoryWorktree(open, worktree); }
 		if (recent || folderPath) {
-			open.ariaDescription = [recent ? details : undefined, folderPath].filter(Boolean).join(' · ');
+			open.ariaDescription = [recent ? details : undefined, worktree, folderPath].filter(Boolean).join(' · ');
 		}
 		const controls = chat.im || group.stale ? undefined : element('div', 'lp-row-tools');
 		if (!group.stale && shortcut && chat.pinnedAt) { this.order.bind(open, 'pinned-chats', pinnedKey(group, chat)); }
@@ -2065,7 +2083,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			return row;
 		}
 		if (folderPath) {
-			const folder = this.tool(`${t('Open working folder', '打开工作文件夹')} · ${folderPath}`, 'folder', () => this.openFolderInTools(folderPath));
+			const folder = this.tool(`${t('Open working folder', '打开工作文件夹')} · ${folderPath}`, 'folder', () => this.openFolderInTools(folderPath, workingFolder?.name));
 			folder.removeAttribute('title');
 			open.removeAttribute('title');
 			folder.classList.add('lp-folder-link');
@@ -2076,7 +2094,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		this.tips.bind(folderPath ? row : open, card => {
 			card.append(tipLine(workflow ? 'history' : 'comment-discussion', title, () => { this.tips.hide(); open.click(); }),
 				tipLine(copy.remote ? 'remote' : folderPath ? 'project' : 'folder', details, () => { this.tips.hide(); this.library(copy.uri); }));
-			if (folderPath) { card.append(tipLine('folder', folderPath, () => { this.tips.hide(); this.openFolderInTools(folderPath); })); }
+			if (folderPath) { card.append(tipLine('folder', folderPath, () => { this.tips.hide(); this.openFolderInTools(folderPath, workingFolder?.name); })); }
 			const isActive = active(chat);
 			const startedAt = validTimestamp(chat.createdAt) ? chat.createdAt : undefined;
 			const endedAt = !isActive && validTimestamp(chat.endedAt) ? chat.endedAt
@@ -2442,20 +2460,19 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		if (frame instanceof BotChatFrame && selected?.kind === 'bot') {
 			frame.syncFolderGit(selected.id, available && !botGit ? this.registeredChatFolder(selected) : undefined);
 		}
-		const git = available && frame instanceof LaunchpadFolderFrame ? frame.git : botGit ?? (available && frame instanceof BotChatFrame ? frame.folderGit?.status : undefined);
-		this.gitPreview.hidden = !git;
-		if (git) {
-			if (!botGit || botGit.repository) { this.gitPreview.removeAttribute('aria-haspopup'); }
-			else { this.gitPreview.setAttribute('aria-haspopup', 'dialog'); }
-			this.gitBranch.textContent = git.branch;
-			this.gitChanges.textContent = String(git.changed);
-			this.gitSync.hidden = this.gitSyncIcon.hidden = git.behind === undefined || git.ahead === undefined;
-			this.gitSync.textContent = this.gitSync.hidden ? '' : `↓${git.behind} ↑${git.ahead}`;
-			const title = botGit ? this.t('Preview Git changes', '预览 Git 变更') : this.t('Open Source Control', '打开源代码管理');
-			this.gitPreview.ariaLabel = this.gitPreview.title = this.t(
-				`${title} · ${git.branch} · ${git.changed} changed files` + (this.gitSync.hidden ? '' : ` · ${git.behind} incoming · ${git.ahead} outgoing`),
-				`${title} · ${git.branch} · ${git.changed} 个文件变更` + (this.gitSync.hidden ? '' : ` · 待拉取 ${git.behind} · 待推送 ${git.ahead}`));
-		}
+		const folderGit = available && (frame instanceof LaunchpadFolderFrame || frame instanceof BotChatFrame) ? frame.folderGit : undefined;
+		const source = botGit?.repository && selected ? {
+			repository: botGit.repository, folder: this.toolsFolderTarget(selected)?.uri, draftFolders: this.gitDraftFolders(selected),
+			changed: () => {
+				const target = this.selected;
+				const current = target && this.frames.get(target);
+				if (target?.id && current instanceof BotChatFrame && this.contentVisible && current.connected && !current.selecting &&
+					current.git?.id === target.id && current.git.repository === botGit.repository) {
+					current.post({ action: 'git-refresh', id: target.id });
+				}
+			},
+		} : folderGit;
+		this.gitTitle.update(this.contentVisible ? botGit ?? folderGit?.status : undefined, this.contentVisible ? source : undefined, !!botGit);
 		const open = available && frame.toolsOpen;
 		const showDock = available && !open;
 		this.toolsDock.hidden = !showDock;
@@ -2483,7 +2500,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		if (focused && frame.toolsOpen) { frame.focusToolsClose(); }
 	}
 
-	private openFolderInTools(directory: string): void {
+	private openFolderInTools(directory: string, name?: string): void {
 		const target = this.selected;
 		const frame = this.contentVisible && this.home.element.hidden && target ? this.frames.get(target) : undefined;
 		if (!frame) {
@@ -2495,7 +2512,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const uri = baseUri?.scheme === Schemas.vscodeRemote
 			? baseUri.with({ path: directory, query: '', fragment: '' })
 			: URI.file(directory);
-		const folder: BotChatToolsFolder = { uri, name: basename(uri) || directory, fsPath: directory };
+		const folder: BotChatToolsFolder = { uri, name: name || basename(uri) || directory, fsPath: directory };
 		if (frame instanceof LaunchpadFolderFrame) {
 			void frame.openFolder(folder);
 		} else {
@@ -2507,17 +2524,16 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private toolsFolderTarget(target: Selection, assistant = false): BotChatToolsFolder | undefined {
 		const project = this.projects.get(target.uri);
 		if (!project || project.remote) { return undefined; }
-		// A source project owns its tool workspace even when an older chat used another directory.
+		// Ordinary source projects own their assistant workspace. A linked checkout
+		// is the active workspace for every tool, including the assistant.
 		const folder = project.kind === 'folder' && !project.builtin && !project.managed;
 		const useSource = assistant && folder && (!project.distribution || project.distribution === 'source');
-		if (target.kind === 'bot' && !useSource) {
+		if (target.kind === 'bot') {
 			const group = this.groups.find(g => g.key === target.key);
 			const chat = group?.sessions.find(item => item.id === target.id);
-			const folderPath = this.chatFolderPath(project, chat);
-			if (folderPath) {
-				const uri = URI.file(folderPath);
-				return { uri, name: basename(uri) || folderPath, fsPath: folderPath };
-			}
+			if (chat?.gitWorktree) { return this.chatFolder(project, chat); }
+			const workingFolder = !useSource && this.chatFolder(project, chat);
+			if (workingFolder) { return workingFolder; }
 		}
 		if (useSource || !assistant && folder) {
 			const uri = URI.parse(project.uri);
@@ -2528,6 +2544,15 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			return { uri, name: basename(uri) || project.name, fsPath: project.path };
 		}
 		return undefined;
+	}
+
+	private gitDraftFolders(target: Selection): URI[] {
+		const session = this.groups.find(group => group.key === target.key)?.sessions.find(chat => chat.id === target.id);
+		// The first send pins the folder. Until then a draft may select
+		// another local folder already registered with this workbench.
+		if (session?.workdir || session?.messageCount || this.projects.get(target.uri)?.managed) { return []; }
+		return Array.from(this.projects.values()).filter(project => project.kind === 'folder' && !project.builtin && !project.managed)
+			.map(project => URI.parse(project.uri)).filter(uri => uri.scheme === Schemas.file);
 	}
 
 	private makeToolsContext(target: Selection, kind: EntryKind, id: string, label: string, entryId?: string): (accessor: ServicesAccessor) => BotChatToolsContext {
@@ -2545,14 +2570,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			assistantEntry,
 			isPlatform: () => this.platform,
 			folderTarget: tool => this.toolsFolderTarget(target, tool === 'assistant'),
-			gitDraftFolders: () => {
-				const session = this.groups.find(group => group.key === target.key)?.sessions.find(chat => chat.id === target.id);
-				// The first send pins the folder. Until then a draft may select
-				// another local folder already registered with this workbench.
-				if (session?.workdir || session?.messageCount || this.projects.get(target.uri)?.managed) { return []; }
-				return Array.from(this.projects.values()).filter(project => project.kind === 'folder' && !project.builtin && !project.managed)
-					.map(project => URI.parse(project.uri)).filter(uri => uri.scheme === Schemas.file);
-			},
+			gitDraftFolders: () => this.gitDraftFolders(target),
 			owner: () => this.owner,
 			instantiation: this.actions.instantiation,
 			contextMenu: this.contextMenu,

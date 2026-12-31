@@ -83,17 +83,19 @@ export class RepositoryPicker {
 		} satisfies RepositoryQuickPickItem;
 	}
 
-	async pickRepository(): Promise<RepositoryQuickPickItem | undefined> {
+	async pickRepository(
+		repositories: readonly ISCMRepository[] = this._scmViewService.repositories,
+		activeRepository = this._scmViewService.activeRepository.get()
+	): Promise<RepositoryQuickPickItem | undefined> {
 		const picks: (RepositoryQuickPickItem | IQuickPickSeparator)[] = [
 			this._autoQuickPickItem,
 			{ type: 'separator' }
 		];
 
-		const activeRepository = this._scmViewService.activeRepository.get();
 		const repository = activeRepository?.repository;
 		const pinned = activeRepository?.pinned === true;
 
-		picks.push(...this._scmViewService.repositories.map(r => {
+		picks.push(...repositories.map(r => {
 			const icon = getSCMRepositoryIcon(activeRepository, r);
 
 			return {
@@ -243,7 +245,7 @@ export class SCMViewService implements ISCMViewService {
 	* The focused repository takes precedence over the active editor repository when the observable
 	* values are updated in the same transaction (or during the initial read of the observable value).
 	*/
-	private readonly _activeRepositoryObs: IObservable<ISCMRepository | undefined>;
+	readonly automaticRepository: IObservable<ISCMRepository | undefined>;
 	private readonly _activeRepositoryPinnedObs: ISettableObservable<ISCMRepository | undefined>;
 	private readonly _focusedRepositoryObs: IObservable<ISCMRepository | undefined>;
 
@@ -330,13 +332,13 @@ export class SCMViewService implements ISCMViewService {
 			});
 
 		this._activeRepositoryPinnedObs = observableValue<ISCMRepository | undefined>(this, undefined);
-		this._activeRepositoryObs = latestChangedValue(this, [this._activeEditorRepositoryObs, this._focusedRepositoryObs]);
+		this.automaticRepository = latestChangedValue(this, [this._activeEditorRepositoryObs, this._focusedRepositoryObs]);
 
 		this.activeRepository = derivedOpts<{ repository: ISCMRepository; pinned: boolean } | undefined>({
 			owner: this,
 			equalsFn: (r1, r2) => r1?.repository.id === r2?.repository.id && r1?.pinned === r2?.pinned
 		}, reader => {
-			const activeRepository = this._activeRepositoryObs.read(reader);
+			const activeRepository = this.automaticRepository.read(reader);
 			const activeRepositoryPinned = this._activeRepositoryPinnedObs.read(reader);
 
 			const repository = activeRepositoryPinned ?? activeRepository;

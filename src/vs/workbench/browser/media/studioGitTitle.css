@@ -83,7 +83,7 @@
 @container lp-location (width < 380px) {
 	.studio-git-title .studio-git-preview > :is(.codicon-sync, .lp-git-sync) { display: none; }
 	.studio-git-title .studio-git-command { flex: none; width: 24px; }
-	.studio-git-title .studio-git-command .statusbar-item-label:has(.codicon) { font-size: 0; text-overflow: clip; }
+	.studio-git-title .studio-git-command .statusbar-item-label:has(.codicon) { padding-inline: 4px; font-size: 0; text-overflow: clip; }
 }
 @container lp-location (width < 230px) {
 	.studio-git-title .studio-git-native:not(:empty) + .studio-git-preview .codicon-diff { display: none; }

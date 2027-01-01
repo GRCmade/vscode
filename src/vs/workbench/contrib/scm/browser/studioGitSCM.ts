@@ -487,7 +487,7 @@ class FolderGit extends Disposable implements StudioFolderGit {
 			const branch = ref?.name || checkout?.title.replace(/^\$\([^)]+\)\s*/, '').trim() || 'Git';
 			const sync = commands.find(command => command.id === 'git.sync' || command.title.startsWith('$(sync)'));
 			this.status = { branch, changed: this.resources.size, ...(sync && {
-				behind: Number(/(\d+)↓/.exec(sync.title)?.[1] ?? 0), ahead: Number(/(\d+)↑/.exec(sync.title)?.[1] ?? 0),
+				behind: Number(/(\d+)\u2193/.exec(sync.title)?.[1] ?? 0), ahead: Number(/(\d+)\u2191/.exec(sync.title)?.[1] ?? 0),
 			}) };
 		} else {
 			this.status = undefined;

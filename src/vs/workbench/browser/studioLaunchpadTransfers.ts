@@ -9,7 +9,7 @@ import { setActionLoading } from './studioLoading.js';
 import { button, element, icon, type StudioLabel } from './studioUiElements.js';
 
 export type TransferAction = 'retry' | 'cancel' | 'install' | 'open' | 'dismiss';
-export type ControlTransfer = (id: string, scope: string, action: TransferAction, source?: 'server') => Promise<unknown> | void;
+export type ControlTransfer = (id: string, scope: string, action: TransferAction, source?: ProjectTransfer['source']) => Promise<unknown> | void;
 
 export interface ProjectTransfer {
 	id: string;
@@ -19,7 +19,7 @@ export interface ProjectTransfer {
 	kind?: 'install' | 'update' | 'package';
 	stage: 'downloading' | 'verifying' | 'extracting' | 'preparing' | 'ready' | 'confirming' | 'installing' | 'complete' | 'failed' | 'cancelled';
 	reason?: string;
-	source?: 'server';
+	source?: 'server' | 'preview';
 	controllable?: boolean;
 	received: number;
 	total: number;
@@ -85,7 +85,7 @@ export class LaunchpadTransfers extends Disposable {
 		}, 'lp-clear-downloads');
 		this.history.heading.append(this.clear);
 		this.empty.append(icon('cloud-download'), element('h2', '', t('No downloads yet', '暂无下载任务')),
-			element('p', '', t('Project downloads and updates will appear here.', '下载项目或更新已安装的项目时，可以在这里查看进度。')));
+			element('p', '', t('Track project downloads, updates and preview extensions here.', '在这里查看项目下载、更新和预览插件的安装进度。')));
 		if (openStore) { this.empty.append(button(t('Browse Store', '浏览商店'), 'extensions', openStore, 'lp-outline')); }
 		this.element.append(this.heading, this.active.section, this.history.section, this.empty);
 	}
@@ -146,7 +146,8 @@ export class LaunchpadTransfers extends Disposable {
 		if (!p?.scope || !p.id || (this.scope && p.scope !== this.scope) || typeof p.title !== 'string' || !Number.isSafeInteger(p.total) || p.total < 0 || !Number.isSafeInteger(p.received)) { return false; }
 		let row = this.rows.get(p.id);
 		if (!row) {
-			if (p.stage !== 'downloading') { return false; }
+			// A project window can already be verifying or installing when the launchpad connects.
+			if (p.stage !== 'downloading' && p.source !== 'preview') { return false; }
 			row = { progress: p, view: transferRow() };
 			this.rows.set(p.id, row);
 		}
@@ -176,13 +177,14 @@ export class LaunchpadTransfers extends Disposable {
 		node.dataset.stage = p.stage;
 		const label = p.version ? `${p.title} · v${p.version}` : p.title;
 		title.textContent = node.ariaLabel = bar.ariaLabel = label;
-		kind.textContent = p.source === 'server' ? t('Source download', '源码下载') : p.kind === 'update' ? t('Project update', '项目更新')
+		kind.textContent = p.source === 'preview' ? t('Preview extension', '预览插件') : p.source === 'server' ? t('Source download', '源码下载')
+			: p.kind === 'update' ? t('Project update', '项目更新')
 			: p.kind === 'package' ? t('Package download', '安装包下载') : t('Project download', '项目下载');
 		const glyph = p.stage === 'complete' ? 'pass' : p.stage === 'failed' ? 'error' : p.stage === 'cancelled' ? 'circle-slash'
 			: p.stage === 'ready' ? 'package' : p.kind === 'update' ? 'sync' : 'cloud-download';
 		mark.className = 'codicon codicon-' + glyph;
 		const action = p.stage === 'ready' ? 'install' : p.stage === 'complete' ? 'open' : ended ? 'retry' : 'cancel';
-		primary.hidden = !p.controllable || !this.control || p.stage === 'confirming' || p.stage === 'installing';
+		primary.hidden = !p.controllable || !this.control || p.stage === 'confirming' || p.stage === 'installing' || (p.source === 'preview' && p.stage === 'complete');
 		primary.disabled = false;
 		setActionLoading(primary, false);
 		primary.textContent = action === 'cancel' ? t('Cancel', '取消') : action === 'install' ? t('Install', '安装') : action === 'open' ? t('Open project', '打开项目') : t('Retry', '重试');
@@ -223,11 +225,15 @@ export class LaunchpadTransfers extends Disposable {
 			case 'extracting': return t('Extracting project', '正在解包');
 			case 'ready': return t('Ready to install', '待安装');
 			case 'confirming': return t('Waiting for confirmation', '等待确认安装');
-			case 'installing': return t('Installing update', '正在安装更新');
+			case 'installing': return p.source === 'preview' ? t('Installing preview extension', '正在安装预览插件') : t('Installing update', '正在安装更新');
 			case 'preparing': return t('Preparing project runtime', '正在准备运行环境');
 			case 'cancelled': return t('Cancelled', '已取消');
-			case 'failed': return [p.kind === 'update' ? t('Update failed', '更新失败') : t('Download failed', '下载失败'), p.reason].filter(Boolean).join(' · ');
-			case 'complete': return p.kind === 'package' ? t('Package saved', '安装包已保存') : p.kind === 'update' ? t('Updated', '已更新') : t('Ready to open', '项目已就绪');
+			case 'failed':
+				if (p.source === 'preview') { return p.reason || t('Preview installation failed', '预览插件安装失败'); }
+				return [p.kind === 'update' ? t('Update failed', '更新失败') : t('Download failed', '下载失败'), p.reason].filter(Boolean).join(' · ');
+			case 'complete':
+				if (p.source === 'preview') { return t('Preview installed', '预览插件已安装'); }
+				return p.kind === 'package' ? t('Package saved', '安装包已保存') : p.kind === 'update' ? t('Updated', '已更新') : t('Ready to open', '项目已就绪');
 		}
 	}
 

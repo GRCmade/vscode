@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import type { ProjectTransfer } from './studioLaunchpadTransfers.js';
+import { EditorPreviewTransfers } from './studioPreviewTransfers.js';
 import { addDisposableListener } from '../../base/browser/dom.js';
 import { mainWindow } from '../../base/browser/window.js';
 import { mountStudioBotManagement } from './studioBotManagementView.js';
@@ -62,6 +63,7 @@ export class StudioWebLaunchpadNavigation extends Disposable {
 	constructor(@IStatusbarService statusbar: IStatusbarService, @INotificationService notifications: INotificationService,
 		@IWorkspaceContextService workspace: IWorkspaceContextService, @IStudioStartService start: IStudioStartService, @ICommandService commands: ICommandService) {
 		super();
+		this._register(new EditorPreviewTransfers(commands));
 		// Only the same-origin launchpad that opened this tab may reuse it. Check
 		// both the live account and the current root, including after a reload.
 		try {

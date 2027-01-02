@@ -43,7 +43,7 @@ export interface IEditorPlaceholderContents {
 export interface IEditorPlaceholderContentsAction {
 	label: string;
 	runningLabel?: string;
-	run: () => unknown;
+	run: (report?: (label: string) => void) => unknown;
 }
 
 export interface IErrorEditorPlaceholderOptions extends IEditorOptions {
@@ -163,10 +163,16 @@ export abstract class EditorPlaceholder extends EditorPane {
 					}
 					button.enabled = false;
 					button.label = action.runningLabel;
+					button.element.setAttribute('aria-busy', 'true');
 					try {
-						await action.run();
+						await action.run(label => {
+							if (button.element.isConnected && !disposables.isDisposed) {
+								button.label = label;
+							}
+						});
 					} finally {
 						if (button.element.isConnected) {
+							button.element.removeAttribute('aria-busy');
 							button.label = action.label;
 							button.enabled = true;
 						}

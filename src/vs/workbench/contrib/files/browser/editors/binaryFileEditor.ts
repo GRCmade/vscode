@@ -83,8 +83,20 @@ export class BinaryFileEditor extends BaseBinaryResourceEditor {
 			icon: '$(extensions)', label: offer.message,
 			actions: [{
 				label: offer.label, runningLabel: offer.runningLabel,
-				run: async () => {
-					const view = await this.commandService.executeCommand<string | undefined>('studio.internalInstallFilePreview', offer);
+				run: async report => {
+					const progress = this.commandService.onDidExecuteCommand(({ commandId, args }) => {
+						if (commandId !== 'studio.internalProjectTransfer') { return; }
+						const update = args[0] as { source?: string; releaseId?: string; message?: string } | undefined;
+						if (update?.source === 'preview' && update.releaseId === offer.releaseId && typeof update.message === 'string' && this.input === input) {
+							report?.(update.message);
+						}
+					});
+					let view: string | undefined;
+					try {
+						view = await this.commandService.executeCommand<string | undefined>('studio.internalInstallFilePreview', offer);
+					} finally {
+						progress.dispose();
+					}
 					if (!view || this.input !== input || this.group.activeEditor !== input || this.editorService.activeEditor !== input) {
 						return;
 					}

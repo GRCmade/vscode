@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { LaunchpadTransfers, type ControlTransfer, type ProjectTransfer } from './studioLaunchpadTransfers.js';
+import { downloadScope, LaunchpadPreviewTransfers } from './studioPreviewTransfers.js';
 import { addDisposableListener } from '../../base/browser/dom.js';
 import { mainWindow } from '../../base/browser/window.js';
 import { generateUuid } from '../../base/common/uuid.js';
@@ -129,6 +130,7 @@ export class StudioLaunchpadView extends Disposable {
 	private readonly storePage = element('div', 'lp-store-page');
 	private readonly library: LaunchpadLibrary;
 	private readonly downloads: LaunchpadTransfers;
+	private readonly previewTransfers: LaunchpadPreviewTransfers;
 	private readonly home: LaunchpadHome;
 	private readonly brand: HTMLButtonElement;
 	private readonly workbench?: LaunchpadEntryWorkbench;
@@ -303,7 +305,10 @@ export class StudioLaunchpadView extends Disposable {
 			this.select('library');
 			this.library.showUpdates();
 		});
-		this.downloads = this._register(new LaunchpadTransfers(t, actions.controlTransfer, showDownloads, () => this.select('store')));
+		this.previewTransfers = this._register(new LaunchpadPreviewTransfers(p => this.projectTransfer(p, false), commands));
+		this.downloads = this._register(new LaunchpadTransfers(t, (id, scope, action, source) => source === 'preview'
+			? this.previewTransfers.control(id, scope, action)?.catch(error => notifications.error(error))
+			: actions.controlTransfer?.(id, scope, action, source), showDownloads, () => this.select('store')));
 		const navigation = [...this.tabButtons.values()];
 		if (this.workbench) { navigation.unshift(this.workbench.homeButton); }
 		this.sidebar.addEventListener('keydown', e => {
@@ -783,7 +788,12 @@ export class StudioLaunchpadView extends Disposable {
 	closeBotModal(): void { this.library.closeBotModal(); }
 	projectTransfer(p: ProjectTransfer, reveal: boolean): boolean {
 		const account = this.state?.account;
-		if (!p?.scope || account?.scopeKey && p.scope !== account.scopeKey || account?.status === 'signed-out' || account?.status === 'expired') { return false; }
+		if (!p?.scope) { return false; }
+		if (p.source === 'preview') {
+			if (p.scope !== downloadScope(account) || p.kind !== 'install') { return false; }
+		} else if (account?.scopeKey && p.scope !== account.scopeKey || account?.status === 'signed-out' || account?.status === 'expired' || account?.storeScopeKey) {
+			return false;
+		}
 		if (!this.downloads.update(p)) { return false; }
 		if (['complete', 'failed', 'cancelled'].includes(p.stage) && this.actions.center?.scope === p.scope) {
 			void this.actions.center.request({ kind: 'transfer', id: p.id, title: p.title, version: p.version, stage: p.stage, operation: p.kind }).catch(() => undefined);
@@ -885,7 +895,9 @@ export class StudioLaunchpadView extends Disposable {
 			this.remotePending = !!this.remoteOwner();
 			if (this.remotePending) { this.remoteRefresh.schedule(0); } else { this.remoteRefresh.cancel(); }
 		}
-		this.downloads.setScope(state.account?.signedIn ? state.account.scopeKey : undefined);
+		const scope = downloadScope(state.account);
+		this.downloads.setScope(scope);
+		this.previewTransfers.setScope(scope);
 		if (this.active === 'home') {
 			const ready = !state.libraryLoading && !state.libraryPreview;
 			this.home.update(!!this.assistant(), !ready || !!state.workbenchPending, ready, state.account?.welcomePack);

@@ -13,6 +13,7 @@ import { downloadedStudioProject, hasStudioDownloadRecord, parseStudioReleasePro
 import { joinPath } from '../../base/common/resources.js';
 import { CommandsRegistry } from '../../platform/commands/common/commands.js';
 import { StudioLaunchpad } from './studioLaunchpad.js';
+import { EditorPreviewTransfers } from '../browser/studioPreviewTransfers.js';
 import { StudioDesktopBotCredentials } from './studioDesktopBotCredentials.js';
 import { StudioNotificationInbox } from '../browser/studioNotificationInbox.js';
 import { INativeHostService } from '../../platform/native/common/native.js';
@@ -194,6 +195,8 @@ export class DesktopMain extends Disposable {
 		if (this.configuration.isStudioLaunchpad) {
 			const inbox = this._register(instantiationService.createInstance(StudioNotificationInbox));
 			this._register(instantiationService.createInstance(StudioLaunchpad, inbox));
+		} else {
+			this._register(instantiationService.createInstance(EditorPreviewTransfers));
 		}
 	}
 

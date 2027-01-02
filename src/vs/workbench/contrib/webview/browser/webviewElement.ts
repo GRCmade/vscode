@@ -82,7 +82,7 @@ const webviewIdContext = 'webviewId';
 export class WebviewElement extends Disposable implements IWebviewElement, WebviewFindDelegate {
 
 	protected readonly id = generateUuid();
-	private readonly _studioFileDrop = this._register(new StudioWebviewDrop(message => { void this.postMessage(message); }));
+	private readonly _studioFileDrop = this._register(new MutableDisposable<StudioWebviewDrop>());
 
 	/**
 	 * The provided identifier of this webview.
@@ -229,12 +229,23 @@ export class WebviewElement extends Disposable implements IWebviewElement, Webvi
 
 		this._register(this.on('onmessage', ({ message, transfer }) => {
 			if (message?.type === 'workflow-drop-target' && message.version === 1 && this.extension?.id.value === 'studio.studio-workstation') {
-				this._studioFileDrop.update(message.target);
+				// Launchpad mounts Bot frames before the view provider assigns the extension.
+				// Bind only when the trusted local conversation advertises a target.
+				const container = this._mountContainer;
+				if (this.platform === 'electron' && container && message.target) {
+					if (!this._studioFileDrop.value) {
+						const drop = this._studioFileDrop.value = new StudioWebviewDrop(message => { void this.postMessage(message); });
+						drop.mount(container, getWindow(container), () => this._startBlockingIframeDragEvents());
+					}
+					this._studioFileDrop.value.update(message.target);
+				} else {
+					this._studioFileDrop.clear();
+				}
 				return;
 			}
 			if (message?.type === 'workflow-resolve-local-files') {
 				if (this.platform === 'electron' && message.version === 1 && this.extension?.id.value === 'studio.studio-workstation') {
-					this._studioFileDrop.resolveLocalFiles(message);
+					this._studioFileDrop.value?.resolveLocalFiles(message);
 				}
 				return;
 			}
@@ -536,6 +547,7 @@ export class WebviewElement extends Disposable implements IWebviewElement, Webvi
 		}
 
 		this._mountDisposables.clear();
+		this._studioFileDrop.clear();
 		this.element.remove();
 		this._mountContainer = element;
 		this._windowId = targetWindow.vscodeWindowId;
@@ -555,9 +567,6 @@ export class WebviewElement extends Disposable implements IWebviewElement, Webvi
 			}
 		});
 		this._registerMessageHandler(targetWindow);
-		if (this.extension?.id.value === 'studio.studio-workstation') {
-			this._studioFileDrop.mount(element, targetWindow);
-		}
 
 		if (this._webviewFindWidget) {
 			this._webviewFindWidget.getDomNode().style.setProperty('-webkit-app-region', 'no-drag');

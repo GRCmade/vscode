@@ -35,13 +35,22 @@ export class StudioWebviewDrop extends Disposable {
 		this.send({ type: 'workflow-host', localFilePaths: { version: 1, target, requestId, paths } });
 	}
 
-	mount(container: HTMLElement, targetWindow: Window): void {
-		for (const type of [EventType.DRAG_OVER, EventType.DROP]) {
+	mount(container: HTMLElement, targetWindow: Window, blockIframe: () => void): void {
+		for (const type of [EventType.DRAG_START, EventType.DRAG_OVER, EventType.DROP]) {
+			// Read the drag types after the source populates them, but intercept drops before the editor.
+			const capture = type !== EventType.DRAG_START;
 			this._register(addDisposableListener(targetWindow, type, (event: DragEvent) => {
 				if (!this.target || !event.dataTransfer || !containsDragType(event, 'Files', 'CodeFiles', 'ResourceURLs', 'CodeEditors', 'text/uri-list')) {
 					return;
 				}
-				if (container.checkVisibility?.({ checkVisibilityCSS: true, checkOpacity: true }) === false) {
+				if (container.closest('[inert]') || container.checkVisibility?.({ checkVisibilityCSS: true, checkOpacity: true }) === false) {
+					return;
+				}
+				if (type === EventType.DRAG_START) {
+					// A directly mounted Bot has no editor drag monitor. Keep the drag in the host window.
+					if (!event.defaultPrevented) {
+						blockIframe();
+					}
 					return;
 				}
 				const rect = container.getBoundingClientRect();
@@ -64,7 +73,7 @@ export class StudioWebviewDrop extends Disposable {
 				if (paths.length) {
 					this.send({ type: 'workflow-host', drop: { target: this.target, paths } });
 				}
-			}, true));
+			}, capture));
 		}
 	}
 }

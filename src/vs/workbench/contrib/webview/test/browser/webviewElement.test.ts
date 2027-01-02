@@ -208,6 +208,61 @@ suite('WebviewElement', () => {
 		await sendWebviewMessage(webview, port, 'did-mouse-move', event);
 	}
 
+	test('a Studio Bot mounted before its provider resolves accepts Tools file and folder drags only for the active target', async () => {
+		const { webview, port, container, frame, remount } = await createWebview(undefined, 'electron');
+		container.style.cssText = 'position: fixed; inset: 0; width: 200px; height: 100px';
+		const post = sinon.stub(webview, 'postMessage').resolves(true);
+		const advertise = (target?: string) => sendWebviewMessage(webview, port, 'onmessage', { message: { type: 'workflow-drop-target', version: 1, target } });
+		const paths = ['file:///project/a%20%23.txt', 'file:///project/%E8%B5%84%E6%96%99'];
+		const dataTransfer = new DataTransfer();
+		dataTransfer.setData('ResourceURLs', JSON.stringify(paths));
+		dataTransfer.setData('text/uri-list', 'about:blank#blocked\r\nabout:blank#blocked');
+		const drag = (type: string) => {
+			const inTools = type === 'dragstart' || type === 'dragend';
+			const event = new DragEvent(type, { bubbles: true, cancelable: true, clientX: inTools ? 260 : 40, clientY: 40, dataTransfer });
+			(inTools ? document.body : container).dispatchEvent(event);
+			return event.defaultPrevented;
+		};
+
+		// Launchpad mounts the webview before MainThreadWebviewViews assigns its owner.
+		webview.extension = { id: new ExtensionIdentifier('studio.studio-workstation') };
+		await advertise('first');
+		container.inert = true;
+		const hidden = drag('drop');
+		container.inert = false;
+		await advertise('second');
+		drag('dragstart');
+		const blocked = frame.style.pointerEvents === 'none';
+		const over = drag('dragover');
+		const dropped = drag('drop');
+		drag('dragend');
+		const restored = frame.style.pointerEvents !== 'none';
+		await advertise();
+		const disabled = drag('drop');
+		await advertise('third');
+		await remount();
+		const stale = drag('drop');
+		assert.deepStrictEqual({ hidden, blocked, over, dropped, restored, disabled, stale, messages: post.args }, {
+			hidden: false, blocked: true, over: true, dropped: true, restored: true, disabled: false, stale: false,
+			messages: [[{ type: 'workflow-host', drop: { target: 'second', paths } }]],
+		});
+	});
+
+	test('only the Studio desktop extension can register local file drop targets', async () => {
+		const intercepted = [];
+		for (const [owner, platform] of [['studio.studio-workstation', 'browser'], ['other.extension', 'electron']]) {
+			const { webview, port, container } = await createWebview(owner, platform);
+			container.style.cssText = 'position: fixed; inset: 0';
+			await sendWebviewMessage(webview, port, 'onmessage', { message: { type: 'workflow-drop-target', version: 1, target: 'other' } });
+			const dataTransfer = new DataTransfer();
+			dataTransfer.setData('text/uri-list', 'file:///project/example');
+			const event = new DragEvent('drop', { bubbles: true, cancelable: true, clientX: 20, clientY: 20, dataTransfer });
+			container.dispatchEvent(event);
+			intercepted.push(event.defaultPrevented);
+		}
+		assert.deepStrictEqual(intercepted, [false, false]);
+	});
+
 	test('adds host-owned context actions only to the opted-in webview and retains the standard menu', async () => {
 		const action = store.add(new Action('test.preview', 'Preview'));
 		const customized = await createWebview(undefined, 'browser', true, mainWindow, undefined, { getContextMenuActions: () => [action] });

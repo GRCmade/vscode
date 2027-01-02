@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import './media/studioFolder.css';
+import { DataTransfers } from '../../base/browser/dnd.js';
 import { addDisposableListener, getWindow } from '../../base/browser/dom.js';
 import { StandardMouseEvent } from '../../base/browser/mouseEvent.js';
 import { IAction, Separator, SubmenuAction, toAction } from '../../base/common/actions.js';
@@ -450,7 +451,10 @@ export class FolderBrowser extends Disposable {
 			if (!this.selected.has(item.name)) { this.select(item); }
 			this.dragging = this.selection();
 			event.dataTransfer.effectAllowed = 'copyMove';
-			event.dataTransfer.setData('text/uri-list', this.dragging.map(entry => entry.resource.toString()).join('\r\n'));
+			const resources = this.dragging.map(entry => entry.resource.toString());
+			// Chromium can replace file: URLs in text/uri-list with about:blank#blocked.
+			event.dataTransfer.setData(DataTransfers.RESOURCES, JSON.stringify(resources));
+			event.dataTransfer.setData('text/uri-list', resources.join('\r\n'));
 		}));
 		this._register(addDisposableListener(this.viewport, 'dragover', event => {
 			if (!event.dataTransfer || !this.dragging && !event.dataTransfer.types.includes('Files')) { return; }

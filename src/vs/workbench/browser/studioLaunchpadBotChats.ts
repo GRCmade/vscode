@@ -214,7 +214,6 @@ export class LaunchpadEntryWorkbench extends Disposable {
 	private readonly workingFolderName = element('span', 'lp-chat-working-folder-name');
 	readonly folderBot: HTMLButtonElement;
 	private folderBotsAvailable = false;
-	private platform = false;
 	readonly currentName = button('', '', () => this.showCurrentMenu(), 'lp-current-project');
 	private readonly currentLabel = element('span');
 	private readonly home: WorkbenchHome;
@@ -393,14 +392,9 @@ export class LaunchpadEntryWorkbench extends Disposable {
 		const suspended = !!(state.libraryPreview || state.libraryLoading);
 		if (!visible || suspended || this.contentVisible !== active) { this.order.cancel(); }
 		this.order.setScope(owner, state.workbenchScope);
-		const platformChanged = this.platform !== state.platform;
-		this.platform = state.platform;
 		this.addButton.disabled = suspended;
 		this.folderBotsAvailable = state.platform && !suspended;
 		this.updateFolderBot();
-		if (platformChanged) {
-			for (const frame of this.frames.values()) { frame.refreshTools(); }
-		}
 		if ((!visible || owner !== this.owner || suspended) && this.commandCenter.isOpen) { this.commandCenter.close(); }
 		const scopeChanged = state.workbenchScope !== this.scope;
 		const completeChanged = this.incomplete !== !!state.workbenchPending;
@@ -2568,7 +2562,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			projectUri: target.uri,
 			entryId,
 			assistantEntry,
-			isPlatform: () => this.platform,
+			settingsServices: this.actions,
 			folderTarget: tool => this.toolsFolderTarget(target, tool === 'assistant'),
 			gitDraftFolders: () => this.gitDraftFolders(target),
 			owner: () => this.owner,

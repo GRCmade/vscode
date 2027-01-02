@@ -7,14 +7,92 @@ import { addDisposableListener } from '../../base/browser/dom.js';
 import { mainWindow } from '../../base/browser/window.js';
 import { RunOnceScheduler } from '../../base/common/async.js';
 import { CancellationTokenSource } from '../../base/common/cancellation.js';
-import { Event } from '../../base/common/event.js';
+import { Emitter, Event } from '../../base/common/event.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
+import type { BotChatActions } from './studioLaunchpadBotChatFrame.js';
 import { IOverlayWebview, IWebviewService } from '../contrib/webview/browser/webview.js';
 import { IWebviewViewService } from '../contrib/webviewView/browser/webviewViewService.js';
 import { setOverlayLoading, StudioLoading } from './studioLoading.js';
-import { LaunchpadLabel } from './studioLaunchpadPicker.js';
+import { button, element, type LaunchpadLabel } from './studioLaunchpadPicker.js';
 
 const viewType = 'studio.launchpadSettings';
+
+export type SettingsTabServices = Pick<BotChatActions, 'webviews' | 'views' | 'keys'>;
+
+/** An inline instance of the same settings provider, scoped to one workbench entry. */
+export class StudioLaunchpadSettingsTab extends Disposable {
+	private readonly root = element('div', 'lp-tools-settings');
+	private readonly current = this._register(new MutableDisposable<DisposableStore>());
+	private readonly visibility = this._register(new Emitter<boolean>());
+	private ready = false;
+
+	constructor(parent: HTMLElement, private readonly services: SettingsTabServices, private readonly t: LaunchpadLabel) {
+		super();
+		this.root.hidden = true;
+		this.root.setAttribute('role', 'tabpanel');
+		this.root.ariaLabel = t('Settings', '设置');
+		parent.append(this.root);
+		this._register(toDisposable(() => this.root.remove()));
+	}
+
+	setVisible(visible: boolean): void {
+		if (this.root.hidden === !visible) { return; }
+		this.root.hidden = !visible;
+		if (this.ready) {
+			this.visibility.fire(visible);
+		} else if (visible) {
+			this.mount();
+		} else {
+			// Cancel an unresolved provider before another entry can request it.
+			this.current.clear();
+		}
+	}
+
+	private mount(): void {
+		if (this._store.isDisposed || this.root.hidden) { return; }
+		const { t } = this;
+		const title = t('Settings', '设置');
+		const life = this.current.value = new DisposableStore();
+		const source = new CancellationTokenSource();
+		life.add(toDisposable(() => source.dispose(true)));
+		const surface = element('div', 'lp-tools-settings-view');
+		const loading = new StudioLoading().update(title, t('Opening settings…', '正在打开设置…'), 'settings-gear');
+		setOverlayLoading(surface, true);
+		this.root.replaceChildren(loading, surface);
+		const fail = () => {
+			if (life.isDisposed) { return; }
+			this.ready = false;
+			this.current.clear();
+			const message = element('div', 'lp-tools-empty');
+			message.setAttribute('role', 'alert');
+			message.append(element('p', '', t('Could not open Studio Settings', '无法打开 Studio 设置')),
+				button(t('Retry', '重试'), '', () => this.mount(), 'lp-primary'));
+			this.root.replaceChildren(message);
+		};
+		try {
+			const { webviews, views, keys } = this.services;
+			const webview = life.add(webviews.createWebviewElement({ providedViewType: viewType, title, options: {}, contentOptions: {}, extension: undefined }));
+			webview.setContextKeyService(life.add(keys.createScoped(surface)));
+			webview.state = JSON.stringify({ workbenchTool: true });
+			const deadline = life.add(new RunOnceScheduler(fail, 15_000));
+			life.add(webview.onFatalError(fail));
+			life.add(webview.onMessage(({ message }) => {
+				if (life.isDisposed || message?.type !== 'ready' || this.ready) { return; }
+				this.ready = true;
+				deadline.cancel();
+				loading.remove();
+				setOverlayLoading(surface, false);
+			}));
+			deadline.schedule();
+			webview.mountTo(surface, mainWindow);
+			void views.resolve(viewType, { title, webview, onDidChangeVisibility: this.visibility.event, onDispose: webview.onDidDispose,
+				dispose: fail, show: preserveFocus => {
+					if (!preserveFocus && !life.isDisposed && this.ready && !this.root.hidden) { webview.focus(); }
+				},
+			}, source.token).catch(fail);
+		} catch { fail(); }
+	}
+}
 
 /** Hosts the extension's existing settings view over the Launchpad in either renderer. */
 export class StudioLaunchpadSettings extends Disposable {

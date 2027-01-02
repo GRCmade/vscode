@@ -50,6 +50,9 @@ export const studioSteamToolDefinitions = [
 	{ id: 'project', icon: 'folder-opened', command: 'studio.openProjectInTab' },
 ] as const;
 
+// An account flow may still open a login editor, but it isn't a tool to launch.
+const launcherTools = studioSteamToolDefinitions.filter(tool => tool.id !== 'login');
+
 export interface StudioSteamTab { id: string; label: string; icon: string; dirty?: boolean }
 const workspaceChange = new Emitter<void>();
 const toolsHeightChange = new Emitter<void>();
@@ -531,7 +534,7 @@ export class StudioSteamTabs extends Disposable {
 		this.add = append(this.element, $('button.studio-steam-add-tab.codicon.codicon-add-compact', { type: 'button', 'aria-haspopup': 'menu' })) as HTMLButtonElement;
 		this._register(addDisposableListener(this.add, 'click', () => this.contextMenu.showContextMenu({
 			getAnchor: () => this.add,
-			getActions: () => studioSteamToolDefinitions.filter(tool => isStudioSteamToolAvailable(tool.id)).map(tool => toAction({
+			getActions: () => launcherTools.filter(tool => isStudioSteamToolAvailable(tool.id)).map(tool => toAction({
 				id: tool.id, label: studioModeState.state.labels[tool.id] ?? tool.id,
 				class: `codicon codicon-${tool.icon}`,
 				checked: !('command' in tool) ? studioSteamWorkspaceState.tabs.some(tab => tab.id === tool.id) : undefined,
@@ -636,7 +639,7 @@ export class StudioSteamTools extends Disposable {
 		append(content, $('h2', undefined, labels.tools ?? 'Open Tools'));
 		append(content, $('p', undefined, labels.toolsHint ?? ''));
 		const grid = append(content, $('.studio-steam-tools-grid'));
-		for (const { id, icon } of studioSteamToolDefinitions.filter(tool => isStudioSteamToolAvailable(tool.id))) {
+		for (const { id, icon } of launcherTools.filter(tool => isStudioSteamToolAvailable(tool.id))) {
 			const button = append(grid, $('button.studio-steam-tool', { type: 'button', 'data-tool': id, title: labels[`${id}Hint`] ?? '' }));
 			append(button, studioIcon(icon));
 			append(button, $('span.studio-steam-tool-label', undefined, labels[id] ?? id));

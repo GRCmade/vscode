@@ -27,6 +27,7 @@ import { IEditorGroup, IEditorGroupsService, IEmbeddedEditorPart } from '../serv
 import { registerEditorOpenTarget } from '../services/editor/common/editorOpenTarget.js';
 import { IEditorService, PreferredGroup } from '../services/editor/common/editorService.js';
 import { FolderBrowser } from './studioFolderBrowser.js';
+import { StudioLaunchpadSettingsTab, type SettingsTabServices } from './studioLaunchpadSettings.js';
 import type { StudioFolderGit } from './studioSourceControl.js';
 import { LaunchpadFolderGitTool, LaunchpadGitTool, type GitToolConnection, type GitTurn } from './studioLaunchpadGit.js';
 import { button, element, icon, type LaunchpadLabel } from './studioLaunchpadPicker.js';
@@ -37,7 +38,7 @@ export interface EntryNavigation {
 export type BotChatPreview = { kind: 'file'; uri: URI; view?: string; line?: number; column?: number; original?: URI }
 	| { kind: 'browser'; url: string } | { kind: 'panel' | 'project' } | { kind: 'workbench'; target: EntryNavigation };
 
-export type LaunchpadToolId = 'git' | 'editor' | 'settings' | 'login' | 'assistant' | 'trace' | 'terminal' | 'browser' | 'project';
+export type LaunchpadToolId = 'git' | 'editor' | 'settings' | 'assistant' | 'trace' | 'terminal' | 'browser' | 'project';
 
 export interface BotChatToolsFolder {
 	readonly uri: URI;
@@ -53,7 +54,7 @@ export interface BotChatToolsContext {
 	readonly projectUri: string;
 	readonly entryId?: string;
 	readonly assistantEntry: string;
-	readonly isPlatform: () => boolean;
+	readonly settingsServices: SettingsTabServices;
 	readonly git?: GitToolConnection;
 	readonly folderGit?: StudioFolderGit;
 	readonly gitDraftFolders?: () => readonly URI[];
@@ -78,8 +79,7 @@ interface ToolDefinition {
 const toolDefinitions: readonly ToolDefinition[] = [
 	{ id: 'editor', icon: 'code' },
 	{ id: 'git', icon: 'source-control' },
-	{ id: 'settings', icon: 'settings-gear', command: true },
-	{ id: 'login', icon: 'sign-in', command: true },
+	{ id: 'settings', icon: 'settings-gear' },
 	{ id: 'assistant', icon: studioBotIcon },
 	{ id: 'trace', icon: 'history' },
 	{ id: 'terminal', icon: 'terminal' },
@@ -142,6 +142,7 @@ export class BotChatTools extends Disposable {
 	private folderOverride?: BotChatToolsFolder;
 	private lastDefaultFolderUri?: string;
 	private git?: LaunchpadGitTool;
+	private settings?: StudioLaunchpadSettingsTab;
 	private folderSCM?: LaunchpadFolderGitTool;
 	private active?: LaunchpadToolId;
 	private visible = true;
@@ -243,6 +244,7 @@ export class BotChatTools extends Disposable {
 			observer.disconnect();
 			this.disposeFolderBrowser();
 			this.disposeGit();
+			this.settings?.dispose();
 			for (const entry of this.parts.values()) { entry.disposables.dispose(); entry.host.remove(); }
 			this.parts.clear();
 			this.anchor.remove();
@@ -387,7 +389,6 @@ export class BotChatTools extends Disposable {
 			case 'editor': return t('Editor', '编辑器');
 			case 'git': return 'Git';
 			case 'settings': return t('Settings', '设置');
-			case 'login': return t('Sign In', '登录');
 			case 'assistant': return t('steamharness assistant', 'steamharness 助手');
 			case 'trace': return t('Run Trace', '运行追踪');
 			case 'terminal': return t('Terminal', '终端');
@@ -402,7 +403,6 @@ export class BotChatTools extends Disposable {
 			case 'editor': return t('Browse and edit current project files', '浏览并编辑当前项目文件');
 			case 'git': return t('Review changes and manage source control', '查看变更并管理源代码');
 			case 'settings': return t('Manage Studio settings', '管理 Studio 设置');
-			case 'login': return t('Sign in to SteamHarness', '登录 SteamHarness');
 			case 'assistant': return t('Work with steamharness assistant', '使用 steamharness 助手协作');
 			case 'trace': return t('Inspect execution history and logs', '查看运行历史和日志');
 			case 'terminal': return t('Run commands in your project', '在当前项目中运行命令');
@@ -419,8 +419,6 @@ export class BotChatTools extends Disposable {
 			case 'settings':
 			case 'browser':
 				return true;
-			case 'login':
-				return this.ctx.isPlatform();
 			case 'assistant':
 				return !!CommandsRegistry.getCommand('studio.createToolInstance');
 			case 'trace':
@@ -481,8 +479,7 @@ export class BotChatTools extends Disposable {
 	private classifyEditor(editor: EditorInput | IUntypedEditorInput): LaunchpadToolId | undefined {
 		const viewType = editorProvidedViewType(editor);
 		if (viewType) {
-			if (viewType === 'studio.settings') { return undefined; }
-			if (viewType === 'studio.login') { return 'login'; }
+			if (viewType === 'studio.settings' || viewType === 'studio.login') { return undefined; }
 			if (viewType === 'studio.tool.trace') { return 'trace'; }
 			if (viewType === 'studio.tool.assistant') { return 'assistant'; }
 			if (viewType === 'studio.projectTool' || viewType === 'studio.project') { return 'project'; }
@@ -780,13 +777,8 @@ export class BotChatTools extends Disposable {
 		if (this._store.isDisposed || !this.isToolAvailable(id, true)) { return; }
 		if (id === 'git') { this.openGit(); return; }
 		if (id === 'settings') {
-			await this.ctx.commands.executeCommand('studio.openSettings');
-			return;
-		}
-		if (id === 'login') {
-			this.openingTool = 'login';
-			try { await this.ctx.commands.executeCommand('studio.openLogin'); }
-			finally { if (this.openingTool === 'login') { this.openingTool = undefined; } }
+			this.tools.add(id);
+			await this.selectTool(id);
 			return;
 		}
 		if (id === 'editor') {
@@ -1046,6 +1038,7 @@ export class BotChatTools extends Disposable {
 			}
 		}
 		if (id === 'git') { this.disposeGit(); }
+		if (id === 'settings') { this.settings?.dispose(); this.settings = undefined; }
 		this.tools.delete(id);
 		this.populated.delete(id);
 		if (id === 'editor') { this.emptyEditor = false; }
@@ -1112,7 +1105,11 @@ export class BotChatTools extends Disposable {
 		const showFiles = !hidden && active === 'editor' && this.filesOpen && this.canShowFiles();
 		const showEmpty = !hidden && active === 'editor' && !hasInput && !showFiles;
 		this.home.hidden = !showHome;
-		this.stage.hidden = hidden || showHome || active === 'git';
+		this.stage.hidden = hidden || showHome || active === 'git' || active === 'settings';
+		if (active === 'settings') {
+			this.settings ??= new StudioLaunchpadSettingsTab(this.body, this.ctx.settingsServices, this.ctx.t);
+		}
+		this.settings?.setVisible(active === 'settings');
 		this.git?.setVisible(active === 'git');
 		this.folderSCM?.setVisible(active === 'git');
 		this.editorSlot.hidden = !showEmpty && !(!!active && hasInput);

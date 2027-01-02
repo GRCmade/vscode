@@ -12,7 +12,7 @@ import { mainWindow } from '../../base/browser/window.js';
 import type { BotChatActions } from './studioLaunchpadBotChatFrame.js';
 import type { BotChatToolsContext } from './studioLaunchpadBotChatTools.js';
 import { button, element } from './studioLaunchpadPicker.js';
-import { createStudioSourceControl, type StudioSourceControl } from './studioSourceControl.js';
+import { createStudioSourceControl, type StudioFolderGit, type StudioGitMode, type StudioSourceControl } from './studioSourceControl.js';
 
 export interface GitStatus {
 	id: string; repository?: string; branch: string; changed: number; ahead: number; behind: number;
@@ -34,7 +34,64 @@ export interface GitToolConnection {
 	send(request: GitToolRequest): void;
 }
 
-type Mode = 'workspace' | 'turn' | 'scm';
+type Mode = 'workspace' | 'turn' | StudioGitMode;
+
+function gitModes(t: BotChatToolsContext['t'], select: (id: Mode) => void, review: boolean) {
+	const bar = element('div', 'lp-git-modes');
+	bar.setAttribute('role', 'group');
+	bar.ariaLabel = t('Git views', 'Git 视图');
+	const buttons: HTMLButtonElement[] = [];
+	const mode = (id: Mode, label: string, glyph: string) => {
+		const item = button(label, glyph, () => select(id), 'lp-git-mode');
+		item.dataset.mode = id;
+		item.title = item.ariaLabel = label;
+		bar.append(item);
+		buttons.push(item);
+		return item;
+	};
+	if (review) { mode('workspace', t('Working Tree', '工作区'), 'diff'); }
+	const turn = review ? mode('turn', t('Turn Changes', '本轮变更'), 'comment-discussion') : undefined;
+	mode('scm', t('Source Control', '源代码管理'), 'source-control');
+	mode('graph', t('Git Graph', '提交图'), 'git-merge');
+	return {
+		bar, turn,
+		update(active: Mode) {
+			for (const item of buttons) {
+				item.setAttribute('aria-pressed', String(item.dataset.mode === active));
+			}
+		},
+	};
+}
+
+/** Saved folders have native Git, even when there is no conversation review. */
+export class LaunchpadFolderGitTool extends Disposable {
+	private readonly root = element('div', 'lp-git-tool');
+	private readonly pane: StudioSourceControl;
+	private mode: StudioGitMode = 'scm';
+
+	constructor(parent: HTMLElement, git: StudioFolderGit, t: BotChatToolsContext['t']) {
+		super();
+		const modes = gitModes(t, id => {
+			if (id === 'scm' || id === 'graph') {
+				this.mode = id;
+				modes.update(id);
+				this.pane.setVisible(!this.root.hidden, id);
+			}
+		}, false);
+		const host = element('div', 'lp-git-scm');
+		this.root.hidden = true;
+		this.root.append(modes.bar, host);
+		parent.append(this.root);
+		this._register(toDisposable(() => this.root.remove()));
+		this.pane = this._register(git.createPane(host, t));
+		modes.update(this.mode);
+	}
+
+	setVisible(visible: boolean): void {
+		this.root.hidden = !visible;
+		this.pane.setVisible(visible, this.mode);
+	}
+}
 
 /** A conversation owns its review surface, requests and native SCM pane. Never
  * use project-supplied paths, commands or markup to create a workbench view. */
@@ -43,7 +100,7 @@ export class LaunchpadGitTool extends Disposable {
 	private readonly review = element('div', 'lp-git-review');
 	private readonly scm = element('div', 'lp-git-scm');
 	private readonly notice = element('div', 'lp-git-loading');
-	private readonly modes: Record<Mode, HTMLButtonElement>;
+	private readonly modes: ReturnType<typeof gitModes>;
 	private readonly view: ReturnType<BotChatActions['webviews']['createWebviewElement']>;
 	private readonly visibility = this._register(new Emitter<boolean>());
 	private readonly native = this._register(new MutableDisposable<StudioSourceControl>());
@@ -68,29 +125,15 @@ export class LaunchpadGitTool extends Disposable {
 		const current = connection.current()!;
 		this.id = current.id;
 		this.repository = current.repository!;
-		const bar = element('div', 'lp-git-modes');
-		bar.setAttribute('role', 'group');
-		bar.ariaLabel = t('Git views', 'Git 视图');
-		const mode = (id: Mode, label: string, glyph: string) => {
-			const item = button(label, glyph, () => this.select(id), 'lp-git-mode');
-			item.dataset.mode = id;
-			item.title = item.ariaLabel = label;
-			bar.append(item);
-			return item;
-		};
-		this.modes = {
-			workspace: mode('workspace', t('Working Tree', '工作区'), 'diff'),
-			turn: mode('turn', t('Turn Changes', '本轮变更'), 'comment-discussion'),
-			scm: mode('scm', t('Source Control', '源代码管理'), 'source-control'),
-		};
+		this.modes = gitModes(t, id => this.select(id), true);
 		const latest = this.connection.latestTurn();
 		if (latest) { this.turn = { messageId: latest, index: 0 }; }
-		this.modes.turn.hidden = !this.turn;
+		this.modes.turn!.hidden = !this.turn;
 		this.notice.setAttribute('role', 'status');
 		this.notice.textContent = t('Opening Git changes…', '正在打开 Git 变更…');
 		this.root.hidden = true;
 		this.review.hidden = this.scm.hidden = true;
-		this.root.append(bar, this.notice, this.review, this.scm);
+		this.root.append(this.modes.bar, this.notice, this.review, this.scm);
 		parent.append(this.root);
 		this._register(toDisposable(() => this.root.remove()));
 		const { keys, webviews, views } = connection.services;
@@ -135,7 +178,7 @@ export class LaunchpadGitTool extends Disposable {
 	}
 
 	show(turn?: GitTurn): void {
-		if (turn) { this.turn = turn; this.modes.turn.hidden = false; }
+		if (turn) { this.turn = turn; this.modes.turn!.hidden = false; }
 		this.select(turn ? 'turn' : 'workspace', true);
 	}
 
@@ -144,7 +187,7 @@ export class LaunchpadGitTool extends Disposable {
 		// Never replace a historical comparison while the user is reading it.
 		if (latest && this.mode !== 'turn') {
 			this.turn = { messageId: latest, index: 0 };
-			this.modes.turn.hidden = false;
+			this.modes.turn!.hidden = false;
 		}
 		if (this.mode === 'workspace' && this.reviewing && !this.actionRequest) {
 			void this.view.postMessage({ type: 'git-reload' });
@@ -178,11 +221,11 @@ export class LaunchpadGitTool extends Disposable {
 
 	private layout(): void {
 		const visible = this.visible && this.matches();
-		const managing = visible && this.mode === 'scm';
+		const managing = visible && (this.mode === 'scm' || this.mode === 'graph');
 		this.root.hidden = !visible;
 		this.scm.hidden = !managing;
 		this.notice.hidden = !visible || managing || this.ready;
-		for (const [id, item] of Object.entries(this.modes)) { item.setAttribute('aria-pressed', String(id === this.mode)); }
+		this.modes.update(this.mode);
 		const reviewing = visible && !managing && this.ready;
 		if (reviewing !== this.reviewing) {
 			this.reviewing = reviewing;
@@ -213,6 +256,6 @@ export class LaunchpadGitTool extends Disposable {
 				}
 			}
 		}
-		this.native.value?.setVisible(managing);
+		this.native.value?.setVisible(managing, this.mode === 'graph' ? 'graph' : 'scm');
 	}
 }

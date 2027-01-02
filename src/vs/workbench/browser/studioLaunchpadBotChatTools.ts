@@ -26,8 +26,8 @@ import { IEditorGroup, IEditorGroupsService, IEmbeddedEditorPart } from '../serv
 import { registerEditorOpenTarget } from '../services/editor/common/editorOpenTarget.js';
 import { IEditorService, PreferredGroup } from '../services/editor/common/editorService.js';
 import { FolderBrowser } from './studioFolderBrowser.js';
-import type { StudioFolderGit, StudioSourceControl } from './studioSourceControl.js';
-import { LaunchpadGitTool, type GitToolConnection, type GitTurn } from './studioLaunchpadGit.js';
+import type { StudioFolderGit } from './studioSourceControl.js';
+import { LaunchpadFolderGitTool, LaunchpadGitTool, type GitToolConnection, type GitTurn } from './studioLaunchpadGit.js';
 import { button, element, icon, type LaunchpadLabel } from './studioLaunchpadPicker.js';
 
 export interface EntryNavigation {
@@ -136,7 +136,7 @@ export class BotChatTools extends Disposable {
 	private folderOverride?: BotChatToolsFolder;
 	private lastDefaultFolderUri?: string;
 	private git?: LaunchpadGitTool;
-	private folderSCM?: { host: HTMLElement; pane: StudioSourceControl };
+	private folderSCM?: LaunchpadFolderGitTool;
 	private active?: LaunchpadToolId;
 	private visible = true;
 	private paneOpen = false;
@@ -691,18 +691,13 @@ export class BotChatTools extends Disposable {
 
 	private disposeGit(): void {
 		this.git?.dispose(); this.git = undefined;
-		this.folderSCM?.pane.dispose();
-		this.folderSCM?.host.remove(); this.folderSCM = undefined;
+		this.folderSCM?.dispose(); this.folderSCM = undefined;
 	}
 
 	openGit(turn?: GitTurn): void {
 		if (!this.visible || this._store.isDisposed) { return; }
 		if (this.ctx.folderGit?.status) {
-			if (!this.folderSCM) {
-				const host = element('div', 'lp-git-scm');
-				this.body.append(host);
-				this.folderSCM = { host, pane: this.ctx.folderGit.createPane(host, this.ctx.t) };
-			}
+			this.folderSCM ??= new LaunchpadFolderGitTool(this.body, this.ctx.folderGit, this.ctx.t);
 		} else if (this.ctx.git?.current()?.repository) {
 			if (this.git && !this.git.matches()) { this.disposeGit(); }
 			this.git ??= new LaunchpadGitTool(this.body, this.ctx, this.ctx.git);
@@ -1063,10 +1058,7 @@ export class BotChatTools extends Disposable {
 		this.home.hidden = !showHome;
 		this.stage.hidden = hidden || showHome || active === 'git';
 		this.git?.setVisible(active === 'git');
-		if (this.folderSCM) {
-			this.folderSCM.host.hidden = active !== 'git';
-			this.folderSCM.pane.setVisible(active === 'git');
-		}
+		this.folderSCM?.setVisible(active === 'git');
 		this.editorSlot.hidden = !showEmpty && !(!!active && hasInput);
 		this.empty.hidden = !showEmpty;
 		if (showEmpty && this.empty.parentElement !== this.editorSlot) {

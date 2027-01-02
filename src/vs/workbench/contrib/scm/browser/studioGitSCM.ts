@@ -21,9 +21,10 @@ import { ServiceCollection } from '../../../../platform/instantiation/common/ser
 import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { IWorkspaceTrustManagementService } from '../../../../platform/workspace/common/workspaceTrust.js';
-import { registerStudioSourceControl, registerStudioFolderGit, registerStudioGitStatusBar, type StudioGitLocation, type FolderGitStatus, type StudioFolderGit, type StudioSourceControlTarget } from '../../../browser/studioSourceControl.js';
+import { registerStudioSourceControl, registerStudioFolderGit, registerStudioGitStatusBar, type StudioGitLocation, type StudioGitMode, type FolderGitStatus, type StudioFolderGit, type StudioSourceControlTarget } from '../../../browser/studioSourceControl.js';
 import { ISCMRepository, ISCMResource, ISCMService, ISCMViewService, ISCMViewVisibleRepositoryChangeEvent, VIEW_PANE_ID } from '../common/scm.js';
 import { SCMViewPane } from './scmViewPane.js';
+import { StudioGitGraph } from './studioGitGraph.js';
 import { StudioGitStatusBar } from './studioGitStatusBar.js';
 
 function isIndependentRepository({ provider }: ISCMRepository): boolean {
@@ -197,6 +198,9 @@ class StudioGitSCM extends Disposable {
 	private readonly status = document.createElement('div');
 	private pane?: SCMViewPane;
 	private host?: HTMLElement;
+	private scope?: ISCMViewService;
+	private graph?: StudioGitGraph;
+	private mode: StudioGitMode = 'scm';
 	private lastSize?: { width: number; height: number };
 	private visible = false;
 	private generation = 0;
@@ -226,7 +230,7 @@ class StudioGitSCM extends Disposable {
 		if (this._store.isDisposed) { return; }
 		this.generation++;
 		this.body.clear();
-		this.host = this.pane = this.lastSize = undefined;
+		this.scope = this.graph = this.host = this.pane = this.lastSize = undefined;
 		this.status.hidden = false;
 		this.status.textContent = this.target.t('Source Control could not open this repository. Check Git and folder trust, or use the working tree preview.', '无法打开此仓库。请检查 Git 和文件夹信任设置，也可以切回工作区预览变更。');
 		const retry = document.createElement('button');
@@ -236,19 +240,20 @@ class StudioGitSCM extends Disposable {
 		this.status.append(retry);
 	}
 
-	setVisible(visible: boolean): void {
-		if (visible === this.visible) { return; }
+	setVisible(visible: boolean, mode: StudioGitMode = this.mode): void {
+		if (visible === this.visible && mode === this.mode) { return; }
+		const opening = !this.visible;
+		this.mode = mode;
 		this.visible = visible;
-		if (this.host) { this.host.hidden = !visible; }
-		this.pane?.setEmbeddedSuspended(!visible);
-		if (!visible) { this.generation++; return; }
-		if (this.pane) { this.layout(); }
-		else { this.load(); }
+		if (!visible) { this.generation++; }
+		if (this.scope) { this.showView(this.scope); }
+		else if (visible && (opening || this.status.childElementCount)) { this.load(); }
 	}
 
 	private load(): void {
 		this.body.clear();
-		this.host = this.pane = this.lastSize = undefined;
+		this.scope = this.graph = this.host = this.pane = this.lastSize = undefined;
+		this.status.hidden = false;
 		const generation = ++this.generation;
 		this.status.textContent = this.target.t('Opening Source Control…', '正在打开源代码管理…');
 		void this.open(generation).catch(() => { if (this.current(generation)) { this.unavailable(); } });
@@ -297,6 +302,27 @@ class StudioGitSCM extends Disposable {
 	}
 
 	private mount(repository: ISCMRepository): void {
+		this.scope = scopedView(this.views, repository, this.scm, this.identity, this.body, this.target.changed,
+			typeof this.target.repository === 'string' ? undefined : this.target.folder);
+		this.body.add(this.scm.onDidRemoveRepository(item => { if (item === repository) { this.unavailable(); } }));
+		this.status.hidden = true;
+		this.showView(this.scope);
+	}
+
+	private showView(scope: ISCMViewService): void {
+		const changes = this.visible && this.mode === 'scm';
+		const graph = this.visible && this.mode === 'graph';
+		if (this.host) { this.host.hidden = !changes; }
+		this.pane?.setEmbeddedSuspended(!changes);
+		if (graph && !this.graph) {
+			this.graph = this.body.add(this.services.createInstance(StudioGitGraph, this.parent, {
+				repositories: () => scope.repositories,
+				onDidChange: Event.signal(scope.onDidChangeRepositories),
+			}, this.target.t));
+		}
+		this.graph?.setVisible(graph);
+		if (!changes) { return; }
+		if (this.pane) { this.layout(); return; }
 		const host = this.host = document.createElement('div');
 		host.className = 'part sidebar lp-native-scm lp-native-surface';
 		this.parent.append(host);
@@ -306,7 +332,7 @@ class StudioGitSCM extends Disposable {
 		host.append(container);
 		const keys = this.body.add(this.keys.createScoped(host));
 		const child = this.body.add(this.services.createChild(new ServiceCollection(
-			[IContextKeyService, keys], [ISCMViewService, scopedView(this.views, repository, this.scm, this.identity, this.body, this.target.changed, typeof this.target.repository === 'string' ? undefined : this.target.folder)])));
+			[IContextKeyService, keys], [ISCMViewService, scope])));
 		const pane = this.pane = this.body.add(child.createInstance(SCMViewPane, {
 			id: VIEW_PANE_ID, title: this.target.t('Changes', '更改'), expanded: true, embedded: true,
 		}));
@@ -314,18 +340,16 @@ class StudioGitSCM extends Disposable {
 		pane.collapsible = false;
 		container.append(pane.element);
 		pane.render();
-		this.status.hidden = true;
 		pane.setVisible(true);
 		const observer = new mainWindow.ResizeObserver(() => this.layout());
 		observer.observe(this.parent);
 		this.body.add(toDisposable(() => observer.disconnect()));
-		this.body.add(this.scm.onDidRemoveRepository(item => { if (item === repository) { this.unavailable(); } }));
 		this.lastSize = undefined;
 		this.layout();
 	}
 
 	private layout(): void {
-		if (!this.visible || !this.pane || !this.parent.clientWidth || !this.parent.clientHeight) { return; }
+		if (!this.visible || this.mode !== 'scm' || !this.pane || !this.parent.clientWidth || !this.parent.clientHeight) { return; }
 		const width = this.parent.clientWidth;
 		const height = this.parent.clientHeight;
 		if (this.lastSize?.width === width && this.lastSize.height === height) { return; }

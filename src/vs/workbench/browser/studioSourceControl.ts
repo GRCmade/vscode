@@ -8,8 +8,10 @@ import type { IDisposable } from '../../base/common/lifecycle.js';
 import type { URI } from '../../base/common/uri.js';
 import type { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
 
+export type StudioGitMode = 'scm' | 'graph';
+
 export interface StudioSourceControl extends IDisposable {
-	setVisible(visible: boolean): void;
+	setVisible(visible: boolean, mode?: StudioGitMode): void;
 }
 
 export interface StudioSourceControlTarget {

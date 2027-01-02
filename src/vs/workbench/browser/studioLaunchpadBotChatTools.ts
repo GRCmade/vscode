@@ -18,6 +18,7 @@ import type { IContextMenuService } from '../../platform/contextview/browser/con
 import { IFileDialogService } from '../../platform/dialogs/common/dialogs.js';
 import type { IInstantiationService, ServicesAccessor } from '../../platform/instantiation/common/instantiation.js';
 import type { INotificationService } from '../../platform/notification/common/notification.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../platform/storage/common/storage.js';
 import { EditorResourceAccessor, GroupModelChangeKind, IUntypedEditorInput, SideBySideEditor } from '../common/editor.js';
 import { EditorInput } from '../common/editor/editorInput.js';
 import { studioBotIcon } from '../common/studioProjectIcons.js';
@@ -58,6 +59,7 @@ export interface BotChatToolsContext {
 	readonly gitDraftFolders?: () => readonly URI[];
 	readonly folderTarget: (tool?: LaunchpadToolId) => BotChatToolsFolder | undefined;
 	readonly owner: () => string | null;
+	readonly storage: IStorageService;
 	readonly instantiation: IInstantiationService;
 	readonly contextMenu: IContextMenuService;
 	readonly notifications: INotificationService;
@@ -111,6 +113,9 @@ function editorProvidedViewType(editor: EditorInput | IUntypedEditorInput): stri
 	return typeof webview?.providedViewType === 'string' ? webview.providedViewType : undefined;
 }
 
+const filesWidthKey = 'studio.launchpad.toolsFilesWidth';
+const filesWidthProperty = '--lp-tools-files-width';
+
 /** Full Steam-mode right-hand tools workspace owned by a live Workbench entry. */
 export class BotChatTools extends Disposable {
 	private readonly anchor = element('div', 'lp-chat-tools');
@@ -125,6 +130,7 @@ export class BotChatTools extends Disposable {
 	private readonly empty = element('div', 'lp-tools-empty');
 	private readonly stage = element('div', 'lp-tools-stage');
 	private readonly editorSlot = element('div', 'lp-tools-editor-slot');
+	private readonly filesResize = element('div', 'lp-tools-files-resize');
 	private readonly filesPane = element('div', 'lp-tools-files-pane');
 	private readonly parts = new Map<LaunchpadToolId, ToolPart>();
 	private readonly tools = new Set<LaunchpadToolId>();
@@ -197,49 +203,43 @@ export class BotChatTools extends Disposable {
 		this.empty.hidden = true;
 
 		this.filesPane.hidden = true;
+		this.filesPane.id = generateUuid();
+		this.filesResize.hidden = true;
+		this.filesResize.tabIndex = 0;
+		this.filesResize.setAttribute('role', 'separator');
+		this.filesResize.setAttribute('aria-orientation', 'vertical');
+		this.filesResize.setAttribute('aria-controls', this.filesPane.id);
+		this.filesResize.ariaLabel = t('Resize file list', '调整文件列表宽度');
+		this.editorSlot.append(this.filesResize);
 		this.stage.append(this.editorSlot, this.filesPane);
 		this.stage.hidden = true;
 		this.body.append(this.home, this.stage);
 		this.anchor.append(this.header, this.body);
 		parent.append(this.anchor);
 
-		const sash = this._register(new Sash(this.anchor, { getVerticalSashLeft: () => -3 }, { orientation: Orientation.VERTICAL, size: 6 }));
-		let width = 0;
-		let pendingWidth: number | undefined;
-		let sashFrame: number | undefined;
-		const applyWidth = () => {
-			sashFrame = undefined;
-			if (pendingWidth !== undefined) {
-				this.anchor.style.setProperty('--preview-width', `${pendingWidth}px`);
-				pendingWidth = undefined;
-			}
+		this.bindWidthSash(new Sash(this.anchor, { getVerticalSashLeft: () => -3 }, { orientation: Orientation.VERTICAL, size: 6 }),
+			this.anchor, '--preview-width');
+		this.bindWidthSash(new Sash(this.filesResize, { getVerticalSashLeft: () => 4 }, { orientation: Orientation.VERTICAL, size: 8 }),
+			this.filesPane, filesWidthProperty, () => this.saveFilesWidth());
+		this.filesResize.onkeydown = event => {
+			if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) { return; }
+			if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') { return; }
+			event.preventDefault();
+			event.stopPropagation();
+			const width = this.filesPane.offsetWidth + (event.key === 'ArrowLeft' ? 12 : -12);
+			this.filesPane.style.setProperty(filesWidthProperty, width + 'px');
+			this.saveFilesWidth();
 		};
-		const cancelSashFrame = () => {
-			if (sashFrame !== undefined) {
-				mainWindow.cancelAnimationFrame(sashFrame);
-				sashFrame = undefined;
-			}
-		};
-		this._register(sash.onDidStart(() => width = this.anchor.clientWidth));
-		this._register(sash.onDidChange(({ startX, currentX }) => {
-			pendingWidth = width + startX - currentX;
-			if (sashFrame === undefined) { sashFrame = mainWindow.requestAnimationFrame(applyWidth); }
-		}));
-		this._register(sash.onDidEnd(() => {
-			cancelSashFrame();
-			applyWidth();
-		}));
-		this._register(sash.onDidReset(() => {
-			cancelSashFrame();
-			pendingWidth = undefined;
-			this.anchor.style.removeProperty('--preview-width');
-		}));
-		sash.layout();
 
-		const observer = new mainWindow.ResizeObserver(() => this.resize());
+		const observer = new mainWindow.ResizeObserver(() => {
+			this.resize();
+			if (!this.filesResize.hidden && this.stage.clientWidth) {
+				this.filesResize.setAttribute('aria-valuenow', String(Math.round(100 * this.filesPane.offsetWidth / this.stage.clientWidth)));
+			}
+		});
 		observer.observe(this.editorSlot);
+		observer.observe(this.filesPane);
 		this._register(toDisposable(() => {
-			cancelSashFrame();
 			observer.disconnect();
 			this.disposeFolderBrowser();
 			this.disposeGit();
@@ -252,6 +252,62 @@ export class BotChatTools extends Disposable {
 		this.lastDefaultFolderUri = ctx.folderTarget()?.uri.toString();
 		this.renderHome();
 		this.renderTabs();
+	}
+
+	private bindWidthSash(sash: Sash, pane: HTMLElement, property: string, save?: () => void): void {
+		this._register(sash);
+		let width = 0;
+		let moved = false;
+		let pendingWidth: number | undefined;
+		let sashFrame: number | undefined;
+		const applyWidth = () => {
+			sashFrame = undefined;
+			if (pendingWidth !== undefined) {
+				pane.style.setProperty(property, `${pendingWidth}px`);
+				pendingWidth = undefined;
+			}
+		};
+		const cancelSashFrame = () => {
+			if (sashFrame !== undefined) {
+				mainWindow.cancelAnimationFrame(sashFrame);
+				sashFrame = undefined;
+			}
+		};
+		this._register(toDisposable(cancelSashFrame));
+		this._register(sash.onDidStart(() => {
+			width = pane.offsetWidth;
+			moved = false;
+		}));
+		this._register(sash.onDidChange(({ startX, currentX }) => {
+			if (!moved && startX === currentX) { return; }
+			moved = true;
+			pendingWidth = width + startX - currentX;
+			if (sashFrame === undefined) { sashFrame = mainWindow.requestAnimationFrame(applyWidth); }
+		}));
+		this._register(sash.onDidEnd(() => {
+			cancelSashFrame();
+			applyWidth();
+			if (moved) { save?.(); }
+		}));
+		this._register(sash.onDidReset(() => {
+			cancelSashFrame();
+			pendingWidth = undefined;
+			pane.style.removeProperty(property);
+			save?.();
+		}));
+		sash.layout();
+	}
+
+	private saveFilesWidth(): void {
+		if (!this.filesPane.style.getPropertyValue(filesWidthProperty)) {
+			this.ctx.storage.remove(filesWidthKey, StorageScope.PROFILE);
+			return;
+		}
+		// Keep the bounded value on release, but let a temporarily narrow window shrink it without saving.
+		const width = this.filesPane.offsetWidth;
+		if (!width || this.filesResize.hidden) { return; }
+		this.filesPane.style.setProperty(filesWidthProperty, width + 'px');
+		this.ctx.storage.store(filesWidthKey, width, StorageScope.PROFILE, StorageTarget.MACHINE);
 	}
 
 	get isOpen(): boolean { return this.paneOpen; }
@@ -1064,6 +1120,12 @@ export class BotChatTools extends Disposable {
 		if (showEmpty && this.empty.parentElement !== this.editorSlot) {
 			this.editorSlot.append(this.empty);
 		}
+		if (showFiles && hasInput && this.filesResize.hidden) {
+			const saved = this.ctx.storage.getNumber(filesWidthKey, StorageScope.PROFILE);
+			if (saved === undefined) { this.filesPane.style.removeProperty(filesWidthProperty); }
+			else { this.filesPane.style.setProperty(filesWidthProperty, saved + 'px'); }
+		}
+		this.filesResize.hidden = !showFiles || !hasInput;
 		this.filesPane.classList.toggle('lp-tools-files-full', showFiles && !hasInput);
 		this.updateFilesButton();
 		this.syncFileBrowser(showFiles);

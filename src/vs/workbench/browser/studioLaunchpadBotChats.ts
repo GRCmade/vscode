@@ -2572,6 +2572,7 @@ export class LaunchpadEntryWorkbench extends Disposable {
 			folderTarget: tool => this.toolsFolderTarget(target, tool === 'assistant'),
 			gitDraftFolders: () => this.gitDraftFolders(target),
 			owner: () => this.owner,
+			storage: this.actions.storage,
 			instantiation: this.actions.instantiation,
 			contextMenu: this.contextMenu,
 			notifications: this.notifications,

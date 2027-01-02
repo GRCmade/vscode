@@ -300,7 +300,7 @@ export class StudioLaunchpadView extends Disposable {
 			};
 		};
 		const showDownloads = statusAction('downloads', count => t(count === 1 ? '1 download' : `${count} downloads`, `${count} 个下载任务`),
-			() => this.select('downloads'));
+			() => { this.select('downloads'); this.downloads.showActive(); });
 		const showUpdates = statusAction('library', count => t(count === 1 ? '1 project update' : `${count} project updates`, `${count} 个项目需要更新`), () => {
 			this.select('library');
 			this.library.showUpdates();
@@ -308,7 +308,7 @@ export class StudioLaunchpadView extends Disposable {
 		this.previewTransfers = this._register(new LaunchpadPreviewTransfers(p => this.projectTransfer(p, false), commands));
 		this.downloads = this._register(new LaunchpadTransfers(t, (id, scope, action, source) => source === 'preview'
 			? this.previewTransfers.control(id, scope, action)?.catch(error => notifications.error(error))
-			: actions.controlTransfer?.(id, scope, action, source), showDownloads, () => this.select('store')));
+			: actions.controlTransfer?.(id, scope, action, source), showDownloads, () => this.select('store'), actions.botChats?.storage));
 		const navigation = [...this.tabButtons.values()];
 		if (this.workbench) { navigation.unshift(this.workbench.homeButton); }
 		this.sidebar.addEventListener('keydown', e => {
@@ -799,7 +799,10 @@ export class StudioLaunchpadView extends Disposable {
 			void this.actions.center.request({ kind: 'transfer', id: p.id, title: p.title, version: p.version, stage: p.stage, operation: p.kind }).catch(() => undefined);
 		}
 		if (p.kind === 'update' && p.source !== 'preview' && p.stage === 'complete') { this.library.refreshStoreUpdates(); }
-		if (reveal && this.active !== 'downloads') { this.select('downloads'); }
+		if (reveal) {
+			if (this.active !== 'downloads') { this.select('downloads'); }
+			this.downloads.showActive();
+		}
 		return true;
 	}
 	refreshLibraryActivity(): void {
@@ -896,7 +899,7 @@ export class StudioLaunchpadView extends Disposable {
 			if (this.remotePending) { this.remoteRefresh.schedule(0); } else { this.remoteRefresh.cancel(); }
 		}
 		const scope = downloadScope(state.account);
-		this.downloads.setScope(scope);
+		this.downloads.setScope(scope, this.active === 'downloads');
 		this.previewTransfers.setScope(scope);
 		if (this.active === 'home') {
 			const ready = !state.libraryLoading && !state.libraryPreview;

@@ -720,9 +720,40 @@
 }
 
 .lp-transfers { container-type: inline-size; padding: 20px var(--lp-pad) 40px; }
-.lp-transfer-group { margin-block-start: 28px; }
+.lp-transfer-tabs {
+	display: flex; align-items: center; gap: 20px; flex-wrap: wrap; margin-block-start: 14px;
+	border-block-end: 1px solid var(--lp-line);
+}
+.studio-launchpad .lp-transfer-tab {
+	position: relative; gap: 7px; padding: 10px 3px; color: var(--lp-muted); font-weight: 500;
+}
+.studio-launchpad .lp-transfer-tab[aria-pressed=true] { color: var(--lp-strong); }
+.studio-launchpad .lp-transfer-tab[aria-pressed=true]::after {
+	content: ''; position: absolute; inset: auto 0 -1px; height: 2px; background: var(--lp-accent);
+}
+.lp-transfer-count { padding-inline: 6px; border-radius: 10px; color: var(--lp-muted); background: var(--lp-hover); font-size: 12px; font-variant-numeric: tabular-nums; }
+.lp-transfer-tab[aria-pressed=true] .lp-transfer-count { color: var(--lp-accent); background: color-mix(in srgb, var(--lp-accent) 10%, var(--lp-bg)); }
+.lp-history-filters {
+	display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+	padding-block: 16px; border-block-end: 1px solid var(--lp-line);
+}
+.lp-history-filters :is(select,input) {
+	min-width: 0; max-width: 100%; height: 32px; padding-inline: 9px; border: 1px solid var(--lp-edge); border-radius: 6px;
+	font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background);
+}
+.lp-history-filters input { flex: 1 1 200px; max-width: 340px; }
+.lp-history-filters select { cursor: pointer; }
 .studio-launchpad .lp-clear-downloads { color: var(--lp-muted); margin-inline-start: auto; }
-.lp-transfer-list { border-block-start: 1px solid var(--lp-line); }
+.lp-history-no-results { display: grid; gap: 12px; justify-items: center; text-align: center; color: var(--lp-muted); padding-block: 48px; }
+.lp-transfer-time { color: var(--lp-muted); font-size: var(--vscode-fontSize-label1,12px); font-variant-numeric: tabular-nums; }
+@container (min-width: 541px) {
+	#lp-downloads-history .lp-transfer-list { display: grid; grid-template-columns: auto minmax(0,1fr) auto; column-gap: 16px; }
+	#lp-downloads-history .lp-transfer { grid-column: 1 / -1; grid-template-columns: subgrid; }
+	#lp-downloads-history .lp-transfer-controls { justify-content: flex-end; }
+	#lp-downloads-history .lp-transfer-info { grid-template-columns: minmax(0,1fr) auto; column-gap: 12px; }
+	#lp-downloads-history .lp-transfer-meta { grid-column: 1 / -1; }
+	.lp-transfer-time { grid-area: 1 / 2; align-self: center; }
+}
 .lp-transfer {
 	display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 12px 16px; align-items: center;
 	padding-block: 16px; border-block-end: 1px solid var(--lp-line);
@@ -748,6 +779,8 @@
 .lp-transfers .lp-downloads-empty > .codicon { width: 56px; height: 56px; font-size: 28px; }
 .lp-downloads-empty p { color: var(--lp-muted); margin-block-end: 8px; }
 @container (max-width: 540px) {
+	.lp-transfer-tabs { gap: 4px 12px; }
+	.lp-history-filters input { flex-basis: 100%; max-width: none; }
 	.lp-transfer { grid-template-columns: auto minmax(0,1fr); gap: 8px 12px; align-items: start; }
 	.lp-transfer-controls { grid-column: 2; }
 	.lp-transfer-controls:not(:has(button:not([hidden]))) { display: none; }

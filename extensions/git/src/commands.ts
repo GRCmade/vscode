@@ -9,7 +9,7 @@ import { Command, commands, Disposable, MessageOptions, Position, QuickPickItem,
 import TelemetryReporter from '@vscode/extension-telemetry';
 import type { CommitOptions, RemoteSourcePublisher, Remote, Branch, Ref } from './api/git';
 import { ForcePushMode, GitErrorCodes, RefType, Status } from './api/git.constants';
-import { Git, GitError, Repository as GitRepository, Stash, Worktree } from './git';
+import { Git, GitError, isObjectId, Repository as GitRepository, Stash, Worktree } from './git';
 import { Model } from './model';
 import { GitResourceGroup, Repository, Resource, ResourceGroupType } from './repository';
 import { DiffEditorSelectionHunkToolbarContext, LineChange, applyLineChanges, getIndexDiffInformation, getModifiedRange, getWorkingTreeDiffInformation, intersectDiffWithRange, invertLineChange, toLineChanges, toLineRanges, compareLineChanges } from './staging';
@@ -1297,6 +1297,57 @@ export class CommandCenter {
 		for (const repository of closedRepositories) {
 			await this.model.openRepository(repository, { openIfClosed: true, openIfParent: true });
 		}
+	}
+
+	/** Return native Git document URIs and numstat from the same comparison. */
+	@command('git._studioGraphDetails', { repository: false })
+	async studioGraphDetails(root: Uri, id?: string) {
+		if (!workspace.isTrusted || !(root instanceof Uri) || root.scheme !== 'file') {
+			return;
+		}
+		const repository = this.model.getRepository(root);
+		if (!repository || !pathEquals(repository.root, root.fsPath)) {
+			return;
+		}
+
+		// A stale ref or a closed repository can disappear while the graph is
+		// visible. Let the workbench fall back to the history provider silently.
+		return this.readGraphDetails(repository, id).catch(() => undefined);
+	}
+
+	private async readGraphDetails(repository: Repository, id?: string) {
+		if (id === undefined) {
+			const base = repository.HEAD?.commit ?? await repository.getEmptyTree();
+			const changes = await repository.diffBetweenWithStats2(base);
+			return { files: changes.map(({ uri, insertions, deletions }) => ({ uri, insertions, deletions })) };
+		}
+		if (typeof id !== 'string' || !isObjectId(id)) {
+			return;
+		}
+
+		const result = await this.git.exec(repository.root, [
+			'-c', 'i18n.logOutputEncoding=UTF-8', 'show', '-s', '--no-notes', '--no-show-signature',
+			'--format=%H%x00%P%x00%cn%x00%ce%x00%ct%x00%B', id, '--'
+		]);
+		const [hash, parents, committer, email, timestamp, message] = result.stdout.split('\0');
+		if (hash !== id || message === undefined) {
+			return;
+		}
+		const empty = await repository.getEmptyTree();
+		const parent = parents.split(' ')[0] || empty;
+		const changes = await repository.diffBetweenWithStats(parent, hash);
+		return {
+			committer, email, timestamp: Number(timestamp) * 1000, message: message.trimEnd(),
+			files: changes.map(change => {
+				const { originalUri, modifiedUri } = toMultiFileDiffEditorUris(change, parent, hash);
+				return {
+					uri: change.uri, originalUri: originalUri ?? toGitUri(change.uri, empty),
+					modifiedUri: modifiedUri ?? toGitUri(change.uri, empty),
+					kind: !originalUri ? 'added' : !modifiedUri ? 'deleted' : change.status === Status.INDEX_RENAMED ? 'renamed' : 'modified',
+					insertions: change.insertions, deletions: change.deletions
+				};
+			})
+		};
 	}
 
 	@command('git._studioReleaseRepository', { repository: false })

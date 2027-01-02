@@ -1033,6 +1033,12 @@
 	box-shadow: inset 0 0 0 1px var(--vscode-focusBorder);
 }
 .studio-git-graph .sg-refresh { flex: none; width: 28px; justify-content: center; margin-inline-start: auto; }
+.studio-git-graph .sg-remote-toggle {
+	display: inline-flex; align-items: center; gap: 6px; flex: none; margin-inline-start: 6px; cursor: pointer;
+	color: var(--sg-muted); font-size: var(--vscode-fontSize-label1, 12px);
+}
+.studio-git-graph .sg-remotes { margin: 0; accent-color: var(--vscode-focusBorder); cursor: pointer; }
+.studio-git-graph .sg-remote-toggle .codicon { display: none; }
 .monaco-workbench .action-widget.sg-filter-menu {
 	margin-block: 4px;
 	border-radius: var(--vscode-cornerRadius-large, 8px);
@@ -1042,14 +1048,14 @@
 }
 .studio-git-graph .sg-status { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px; color: var(--sg-muted); }
 .studio-git-graph .sg-status button, .studio-git-graph .sg-diff { color: var(--vscode-textLink-foreground); }
-.studio-git-graph .sg-table, .studio-git-graph .sg-list, .studio-git-graph .sg-details {
+.studio-git-graph :is(.sg-table, .sg-list, .sg-meta, .sg-files) {
 	min-height: 0; overflow: auto; overscroll-behavior: contain;
 	scrollbar-width: thin; scrollbar-color: transparent transparent;
 }
-.studio-git-graph :is(.sg-table, .sg-list, .sg-details):hover { scrollbar-color: var(--vscode-scrollbarSlider-background) transparent; }
+.studio-git-graph :is(.sg-table, .sg-list, .sg-meta, .sg-files):hover { scrollbar-color: var(--vscode-scrollbarSlider-background) transparent; }
 .studio-git-graph .sg-table { flex: 1; display: flex; flex-direction: column; }
 .studio-git-graph .sg-table > * { min-width: calc(var(--sg-width, 0px) + 200px); }
-.studio-git-graph .sg-list { flex: 1; overflow-x: hidden; }
+.studio-git-graph .sg-list { flex: 1; overflow-x: hidden; position: relative; }
 .studio-git-graph .sg-list:has(.studio-loading) { display: grid; place-items: center; }
 .studio-git-graph .sg-header, .studio-git-graph .sg-row {
 	display: grid; grid-template-columns: max(72px, var(--sg-width)) minmax(0, 1fr) 116px 128px 88px;
@@ -1062,6 +1068,7 @@
 .studio-git-graph .sg-header > span { text-align: center; border-inline-end: 1px solid var(--sg-border); }
 .studio-git-graph .sg-header > span:last-child { border: 0; }
 .studio-git-graph .sg-row[aria-expanded=true] { color: var(--vscode-list-inactiveSelectionForeground, inherit); background: var(--vscode-list-inactiveSelectionBackground); }
+.studio-git-graph .sg-working .sg-subject { font-weight: var(--vscode-fontWeight-semiBold, 600); }
 .studio-git-graph .sg-row > span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; padding-inline: 8px; }
 .studio-git-graph .sg-row .sg-lanes { height: 100%; display: flex; align-items: center; }
 .studio-git-graph .sg-lanes .graph { overflow: visible; flex: none; transform: scaleY(calc(26 / 22)); }
@@ -1091,18 +1098,61 @@
 	color: var(--vscode-editor-background); background: var(--ref-color);
 }
 .studio-git-graph .sg-ref-name, .studio-git-graph .sg-subject { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.studio-git-graph .sg-row :is(.sg-hash, .sg-date, .sg-author), .studio-git-graph .sg-meta { color: var(--sg-muted); font-size: var(--vscode-fontSize-label2, 12px); }
+.studio-git-graph .sg-row :is(.sg-hash, .sg-date, .sg-author) { color: var(--sg-muted); font-size: var(--vscode-fontSize-label2, 12px); }
 .studio-git-graph .sg-row .sg-hash, .studio-git-graph .sg-copy { font-family: var(--vscode-editor-font-family, monospace); }
 .studio-git-graph .sg-more { display: flex; margin: 8px auto; }
 .studio-git-graph .sg-details {
-	max-height: 45%; flex: none; border-top: 1px solid var(--sg-border); padding: 8px 12px;
-	background: var(--vscode-sideBar-background); overflow-wrap: anywhere;
+	position: relative; display: grid; grid-template-columns: max(72px, var(--sg-width)) minmax(0, 1.45fr) minmax(0, 1fr);
+	background: var(--vscode-sideBar-background); overflow-wrap: anywhere; border-bottom: 1px solid var(--sg-border);
+	font-size: var(--vscode-fontSize-label1, 12px); line-height: 1.55;
 }
-.studio-git-graph .sg-detail-title { display: flex; align-items: start; justify-content: space-between; }
+.studio-git-graph .sg-tracks {
+	display: flex; padding-inline-start: 18px; border-inline-end: 1px solid var(--sg-border); gap: 9px;
+}
+.studio-git-graph .sg-tracks > span { border-inline-start: 2px solid; }
+.studio-git-graph .sg-dismiss { position: absolute; top: 4px; right: 4px; color: var(--sg-muted); padding: 4px; }
+.studio-git-graph .sg-dismiss .codicon { font-size: 14px; }
+.studio-git-graph .sg-meta, .studio-git-graph .sg-files { max-height: min(44vh, 400px); padding: 10px; }
+.studio-git-graph .sg-meta { border-inline-end: 1px solid var(--sg-border); }
+.studio-git-graph .sg-field { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
+.studio-git-graph .sg-field > strong { font-weight: var(--vscode-fontWeight-semiBold, 600); }
+.studio-git-graph .sg-field > :is(.sg-copy, .sg-parent) { display: inline; padding: 0; user-select: text; }
+.studio-git-graph .sg-copy > .codicon { font-size: 12px; margin-inline-end: 4px; vertical-align: middle; }
+.studio-git-graph .sg-email, .studio-git-graph .sg-parent { color: var(--vscode-textLink-foreground); }
+.studio-git-graph .sg-parent { text-decoration: underline; font-family: var(--vscode-editor-font-family, monospace); }
+.studio-git-graph .sg-files { padding-inline-end: 28px; }
+.studio-git-graph .sg-directory > summary {
+	display: flex; align-items: center; gap: 4px; min-height: 22px; cursor: pointer; list-style: none;
+}
+.studio-git-graph .sg-directory > summary:hover { background: var(--vscode-list-hoverBackground); }
+.studio-git-graph .sg-directory[open] > summary > .codicon-chevron-right { transform: rotate(90deg); }
+.studio-git-graph .sg-directory > :is(details, .sg-file) { margin-inline-start: 16px; }
+.studio-git-graph .sg-files .codicon { font-size: 14px; flex: none; color: var(--sg-muted); }
+.studio-git-graph .sg-files .sg-file { display: flex; flex-wrap: wrap; padding: 2px 4px 2px 18px; gap: 6px; }
+.studio-git-graph .sg-file-name { min-width: 0; }
+.studio-git-graph .sg-counts { flex: none; color: var(--sg-muted); white-space: nowrap; }
+.studio-git-graph .sg-file[data-kind=added] { color: var(--vscode-gitDecoration-addedResourceForeground); }
+.studio-git-graph .sg-file[data-kind=modified] { color: var(--vscode-gitDecoration-modifiedResourceForeground); }
+.studio-git-graph .sg-file[data-kind=deleted] { color: var(--vscode-gitDecoration-deletedResourceForeground); }
+.studio-git-graph .sg-file[data-kind=renamed] { color: var(--vscode-gitDecoration-renamedResourceForeground); }
+.studio-git-graph :is(.sg-add, .sg-delete) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+@container git-graph (width < 850px) {
+	.studio-git-graph .sg-details { grid-template-columns: max(64px, var(--sg-width)) minmax(0, 1fr) minmax(0, 1fr); }
+}
+@container git-graph (width < 680px) {
+	.studio-git-graph .sg-details { grid-template-columns: max(56px, var(--sg-width)) minmax(0, 1fr); }
+	.studio-git-graph .sg-tracks { grid-row: 1 / span 2; }
+	.studio-git-graph .sg-meta { padding-inline-end: 28px; border: none; border-bottom: 1px solid var(--sg-border); }
+	.studio-git-graph .sg-files { padding-inline-end: 8px; }
+}
+@container git-graph (width < 520px) {
+	.studio-git-graph .sg-remote-toggle .sg-remote-label { display: none; }
+	.studio-git-graph .sg-remote-toggle .codicon { display: inline-flex; }
+	.studio-git-graph .sg-remote-toggle { margin-inline-start: 0; gap: 4px; }
+}
 .studio-git-graph .sg-detail-refs { flex-wrap: wrap; margin-top: 8px; }
 .studio-git-graph .sg-detail-refs .sg-ref-name { white-space: normal; overflow-wrap: anywhere; }
 .studio-git-graph .sg-message { white-space: pre-wrap; margin-block: 8px; }
-.studio-git-graph .sg-files { display: flex; flex-direction: column; align-items: start; }
 .studio-git-graph :is(.sg-copy, .sg-diff, .sg-file) { max-width: 100%; overflow-wrap: anywhere; }
 .studio-git-graph .sg-add, .studio-git-graph .codicon-diff-added { color: var(--vscode-scmGraph-historyItemHoverAdditionsForeground); }
 .studio-git-graph .sg-delete, .studio-git-graph .codicon-diff-removed { color: var(--vscode-scmGraph-historyItemHoverDeletionsForeground); }
@@ -1125,4 +1175,5 @@
 }
 @container git-graph (width < 400px) {
 	.studio-git-graph .sg-row > span { padding-inline: 4px; }
+	.studio-git-graph .sg-tracks { padding-inline-start: 14px; }
 }

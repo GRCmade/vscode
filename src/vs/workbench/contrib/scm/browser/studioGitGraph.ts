@@ -14,6 +14,7 @@ import { Disposable, DisposableStore, toDisposable } from '../../../../base/comm
 import { autorun } from '../../../../base/common/observable.js';
 import { basename, relativePath } from '../../../../base/common/resources.js';
 import { ThemeIcon } from '../../../../base/common/themables.js';
+import { URI } from '../../../../base/common/uri.js';
 import { ActionListItemKind, IActionListItem } from '../../../../platform/actionWidget/browser/actionList.js';
 import { IActionWidgetService } from '../../../../platform/actionWidget/browser/actionWidget.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
@@ -23,8 +24,9 @@ import { asCssVariable } from '../../../../platform/theme/common/colorUtils.js';
 import { IWorkspaceTrustManagementService } from '../../../../platform/workspace/common/workspaceTrust.js';
 import { loadingStatus, setActionLoading, StudioLoading } from '../../../browser/studioLoading.js';
 import { button, element, icon, type StudioLabel } from '../../../browser/studioUiElements.js';
-import { ISCMHistoryItem, ISCMHistoryItemRef, ISCMHistoryProvider } from '../common/history.js';
-import { ISCMRepository } from '../common/scm.js';
+import { IEditorService } from '../../../services/editor/common/editorService.js';
+import { ISCMHistoryItem, ISCMHistoryItemChange, ISCMHistoryItemRef, ISCMHistoryProvider } from '../common/history.js';
+import { ISCMRepository, ISCMResource } from '../common/scm.js';
 import { historyItemRefColor, renderSCMHistoryItemGraph, SWIMLANE_WIDTH, toISCMHistoryItemViewModelArray } from './scmHistory.js';
 
 interface GitGraphSource {
@@ -33,6 +35,22 @@ interface GitGraphSource {
 }
 
 const pageSize = 100;
+const workingTree = 'studio:working-tree';
+
+interface GraphFile extends ISCMHistoryItemChange {
+	readonly kind?: 'added' | 'deleted' | 'renamed' | 'modified';
+	readonly insertions?: number;
+	readonly deletions?: number;
+	readonly resource?: ISCMResource;
+}
+
+interface GraphDetails {
+	readonly files: GraphFile[];
+	readonly committer?: string;
+	readonly email?: string;
+	readonly timestamp?: number;
+	readonly message?: string;
+}
 
 interface GraphChoice {
 	readonly id: string;
@@ -176,12 +194,16 @@ export class StudioGitGraph extends Disposable {
 	private readonly root = element('div', 'studio-git-graph lp-native-surface');
 	private readonly repositories: GraphFilter;
 	private readonly branches: GraphFilter;
+	private readonly remotes = element('input', 'sg-remotes');
 	private readonly refresh = button('', 'refresh', () => void this.load(), 'sg-refresh');
 	private readonly status = element('div', 'sg-status');
 	private readonly table = element('div', 'sg-table');
 	private readonly header = element('div', 'sg-header');
 	private readonly list = element('div', 'sg-list');
 	private readonly details = element('section', 'sg-details');
+	private readonly tracks = element('div', 'sg-tracks');
+	private readonly rows = new Map<string, HTMLButtonElement>();
+	private readonly resources = this._register(new RunOnceScheduler(() => this.refreshWorkingTree(), 180));
 	private readonly binding = this._register(new DisposableStore());
 	private readonly request = this._register(new DisposableStore());
 	private readonly selection = this._register(new DisposableStore());
@@ -207,11 +229,12 @@ export class StudioGitGraph extends Disposable {
 		@IWorkspaceTrustManagementService private readonly trust: IWorkspaceTrustManagementService,
 		@IActionWidgetService widget: IActionWidgetService,
 		@IHoverService hover: IHoverService,
+		@IEditorService private readonly editors: IEditorService,
 	) {
 		super();
 		const locale = t('en', 'zh-CN');
 		this.date = safeIntl.DateTimeFormat(locale, { dateStyle: 'medium' }).value;
-		this.dateTime = safeIntl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).value;
+		this.dateTime = safeIntl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'long' }).value;
 		const toolbar = element('div', 'sg-toolbar');
 		this.repositories = this._register(new GraphFilter(widget, t('Repository', '仓库'), t('Search repositories', '搜索仓库'), 'sg-repositories', id => this.bind(id)));
 		this.branches = this._register(new GraphFilter(widget, t('Branches', '分支'), t('Search branches and tags', '搜索分支和标签'), 'sg-branches', id => {
@@ -223,7 +246,17 @@ export class StudioGitGraph extends Disposable {
 		for (const trigger of [this.repositories.trigger, this.branches.trigger, this.refresh]) {
 			this._register(hover.setupDelayedHover(trigger, () => ({ content: trigger.ariaExpanded === 'true' ? '' : trigger.ariaLabel ?? '' })));
 		}
-		toolbar.append(this.repositories.trigger, this.branches.trigger, this.refresh);
+		const remoteLabel = element('label', 'sg-remote-toggle');
+		this.remotes.type = 'checkbox';
+		this.remotes.checked = true;
+		this.remotes.ariaLabel = t('Show remote branches', '显示远程分支');
+		this.remotes.onchange = () => {
+			this.reset();
+			void this.load();
+		};
+		remoteLabel.append(this.remotes, icon('cloud'), element('span', 'sg-remote-label', this.remotes.ariaLabel));
+		this._register(hover.setupDelayedHover(remoteLabel, { content: this.remotes.ariaLabel }));
+		toolbar.append(this.repositories.trigger, this.branches.trigger, remoteLabel, this.refresh);
 		this.status.setAttribute('role', 'status');
 		this.header.append(element('span', 'sg-lanes', t('Graph', '提交图')), element('span', 'sg-summary', t('Description', '提交说明')),
 			element('span', 'sg-date', t('Date', '日期')), element('span', 'sg-author', t('Author', '作者')), element('span', 'sg-hash', t('Commit', '提交')));
@@ -240,7 +273,7 @@ export class StudioGitGraph extends Disposable {
 		};
 		this.root.hidden = this.details.hidden = this.header.hidden = true;
 		this.table.append(this.header, this.list);
-		this.root.append(toolbar, this.status, this.table, this.details);
+		this.root.append(toolbar, this.status, this.table);
 		parent.append(this.root);
 		this._register(toDisposable(() => this.root.remove()));
 		this._register(source.onDidChange(() => this.bind()));
@@ -253,7 +286,9 @@ export class StudioGitGraph extends Disposable {
 		if (visible) {
 			this.bind();
 			if (this.dirty) { void this.load(); }
+			else { this.refreshWorkingTree(); }
 		} else {
+			this.resources.cancel();
 			this.repositories.dismiss();
 			this.branches.dismiss();
 			this.schedule.cancel();
@@ -287,6 +322,9 @@ export class StudioGitGraph extends Disposable {
 			return;
 		}
 		let head: string | undefined;
+		this.binding.add(Event.any(repo.provider.onDidChangeResources, repo.provider.onDidChangeResourceGroups)(() => {
+			if (!this.root.hidden) { this.resources.schedule(); }
+		}));
 		this.binding.add(autorun(reader => {
 			const history = repo.provider.historyProvider.read(reader);
 			const ref = history?.historyItemRef.read(reader);
@@ -303,11 +341,13 @@ export class StudioGitGraph extends Disposable {
 	}
 
 	private reset(): void {
+		this.resources.cancel();
 		this.schedule.cancel();
 		this.request.clear();
 		this.closeDetails();
 		this.more = this.tabStop = undefined;
 		this.items = [];
+		this.rows.clear();
 		this.list.replaceChildren();
 		this.list.scrollTop = 0;
 		this.table.scrollLeft = 0;
@@ -349,7 +389,7 @@ export class StudioGitGraph extends Disposable {
 		try {
 			const head = history.historyItemRef.get();
 			if (!append) {
-				const refs = await history.provideHistoryItemRefs(undefined, token);
+				const refs = (await history.provideHistoryItemRefs(undefined, token))?.filter(ref => this.includeRef(ref));
 				if (token.isCancellationRequested) { return; }
 				if (!refs) { throw new Error(); }
 				// A detached worktree's HEAD may not be reachable from any branch.
@@ -364,9 +404,10 @@ export class StudioGitGraph extends Disposable {
 			const page = tips.length ? await history.provideHistoryItems({ historyItemRefs: tips, skip, limit: limit + 1 }, token) : [];
 			if (token.isCancellationRequested) { return; }
 			if (!page) { throw new Error(); }
-			this.items = [...this.items.slice(0, skip), ...page.slice(0, limit)];
+			const next = page.slice(0, limit).map(item => ({ ...item, references: item.references?.filter(ref => this.includeRef(ref)) }));
+			this.items = [...this.items.slice(0, skip), ...next];
 			this.renderRows(head, page.length > limit);
-			this.status.textContent = this.items.length ? '' : this.t('No commits yet.', '暂无提交。');
+			this.status.textContent = this.rows.size ? '' : this.t('No commits yet.', '暂无提交。');
 		} catch {
 			if (token.isCancellationRequested) { return; }
 			if (!this.items.length) { this.list.replaceChildren(); }
@@ -378,6 +419,35 @@ export class StudioGitGraph extends Disposable {
 				this.request.clear();
 			}
 		}
+	}
+
+	private includeRef(ref: ISCMHistoryItemRef): boolean {
+		return this.remotes.checked || !ref.id.startsWith('refs/remotes/');
+	}
+
+	private workingFiles(): Map<string, ISCMResource> {
+		const files = new Map<string, ISCMResource>();
+		for (const group of this.repository?.provider.groups ?? []) {
+			for (const resource of group.resources) {
+				const key = resource.sourceUri.toString();
+				if (!files.has(key) || group.id === 'workingTree') { files.set(key, resource); }
+			}
+		}
+		return files;
+	}
+
+	private refreshWorkingTree(): void {
+		if (this.dirty || !this.repository || !this.history || this.root.hidden) { return; }
+		const head = this.history.historyItemRef.get();
+		if (this.branches.value && this.branches.value !== head?.id) { return; }
+		const count = this.workingFiles().size;
+		const expanded = this.selected === workingTree;
+		if (expanded) { this.closeDetails(); }
+		if (Number(this.rows.get(workingTree)?.dataset.count ?? 0) !== count) {
+			this.renderRows(head, !!this.more);
+			this.status.textContent = this.rows.size ? '' : this.t('No commits yet.', '暂无提交。');
+		}
+		if (expanded) { this.rows.get(workingTree)?.click(); }
 	}
 
 	private renderFilters(selected: string, head: ISCMHistoryItemRef | undefined): void {
@@ -397,7 +467,15 @@ export class StudioGitGraph extends Disposable {
 	private renderRows(head: ISCMHistoryItemRef | undefined, more: boolean): void {
 		const colors = new Map<string, string | undefined>(this.references.map(ref => [ref.id, undefined]));
 		if (head) { colors.set(head.id, historyItemRefColor); }
-		const models = toISCMHistoryItemViewModelArray(this.items, colors, head);
+		const count = !this.branches.value || this.branches.value === head?.id ? this.workingFiles().size : 0;
+		const work: ISCMHistoryItem = {
+			id: workingTree, parentIds: head?.revision ? [head.revision] : [], message: '',
+			subject: this.t('Uncommitted changes', '未提交的更改') + ' (' + count + ')',
+			references: [{ id: workingTree, name: '' }],
+		};
+		colors.set(workingTree, 'descriptionForeground');
+		const models = toISCMHistoryItemViewModelArray(count ? [work, ...this.items] : this.items, colors, head);
+		this.rows.clear();
 		const scroll = this.list.scrollTop;
 		const focused = this.list.matches(':focus-within');
 		const active = this.tabStop?.dataset.commit;
@@ -408,7 +486,20 @@ export class StudioGitGraph extends Disposable {
 		for (const model of models) {
 			const item = model.historyItem;
 			const current = model.kind === 'HEAD';
-			const row = button('', '', () => this.toggleDetails(item, row), 'sg-row');
+			const working = item.id === workingTree;
+			const drawTracks = () => {
+				this.tracks.replaceChildren(...model.outputSwimlanes.map(lane => {
+					const track = element('span');
+					track.style.borderColor = asCssVariable(lane.color);
+					return track;
+				}));
+			};
+			const row = button('', '', () => {
+				drawTracks();
+				void this.toggleDetails(item, row);
+			}, 'sg-row');
+			this.rows.set(item.id, row);
+			if (working) { row.classList.add('sg-working'); row.dataset.count = String(count); }
 			row.dataset.commit = item.id;
 			row.classList.toggle('sg-head', current);
 			row.setAttribute('aria-expanded', String(this.selected === item.id));
@@ -422,14 +513,16 @@ export class StudioGitGraph extends Disposable {
 			width = Math.max(width, (Math.max(model.inputSwimlanes.length, model.outputSwimlanes.length, 1) + 1) * SWIMLANE_WIDTH);
 			lanes.append(svg);
 			const summary = element('span', 'sg-summary');
-			summary.append(rowLabels(item, head), element('span', 'sg-subject', item.subject));
+			if (!working) { summary.append(rowLabels(item, head)); }
+			summary.append(element('span', 'sg-subject', item.subject));
 			row.append(lanes, summary, element('span', 'sg-date', item.timestamp === undefined ? '' : this.date.format(item.timestamp)),
-				element('span', 'sg-author', item.author), element('span', 'sg-hash', item.displayId ?? item.id.slice(0, 8)));
+				element('span', 'sg-author', item.author), element('span', 'sg-hash', working ? '' : item.displayId ?? item.id.slice(0, 8)));
 			rows.append(row);
+			if (this.selected === item.id) { drawTracks(); rows.append(this.details); }
 		}
-		if (this.selected && !this.items.some(item => item.id === this.selected)) { this.closeDetails(); }
+		if (this.selected && !this.rows.has(this.selected)) { this.closeDetails(); }
 		this.root.style.setProperty('--sg-width', (width + 16) + 'px');
-		this.header.hidden = !this.items.length;
+		this.header.hidden = !this.rows.size;
 		this.more = more ? button(this.t('Load more', '加载更多'), 'chevron-down', () => void this.load(true), 'sg-more') : undefined;
 		if (this.more) { rows.append(this.more); }
 		this.list.replaceChildren(rows);
@@ -446,23 +539,43 @@ export class StudioGitGraph extends Disposable {
 		if (!row.classList.contains('sg-row')) { return; }
 		const target = event.key === 'ArrowDown' ? row.nextElementSibling : event.key === 'ArrowUp' ? row.previousElementSibling :
 			event.key === 'Home' ? this.list.firstElementChild : event.key === 'End' ? this.list.lastElementChild : undefined;
-		if (!isHTMLElement(target)) { return; }
+		const next = target === this.details ? event.key === 'ArrowUp' || event.key === 'End' ? target.previousElementSibling : target.nextElementSibling : target;
+		if (!isHTMLElement(next)) { return; }
 		event.preventDefault();
-		if (target.classList.contains('sg-row')) {
+		if (next.classList.contains('sg-row')) {
 			row.tabIndex = -1;
-			target.tabIndex = 0;
-			this.tabStop = target as HTMLButtonElement;
+			next.tabIndex = 0;
+			this.tabStop = next as HTMLButtonElement;
 		}
-		target.focus();
+		next.focus();
 	}
 
 	private closeDetails(): void {
 		this.selection.clear();
 		this.selected = undefined;
 		this.details.hidden = true;
+		this.details.remove();
 		this.details.replaceChildren();
 		this.expanded?.setAttribute('aria-expanded', 'false');
 		this.expanded = undefined;
+	}
+
+	private async revealParent(id: string): Promise<void> {
+		const selected = this.selected;
+		while (this.more && !this.rows.has(id) && !this.dirty && !this._store.isDisposed) {
+			const length = this.items.length;
+			await this.load(true);
+			if (this.selected !== selected || this.root.hidden || this.items.length <= length) { return; }
+		}
+		if (this.selected !== selected || this.root.hidden || this._store.isDisposed) { return; }
+		const row = this.rows.get(id);
+		if (row) {
+			row.click();
+			row.focus();
+			row.scrollIntoView({ block: 'center' });
+		} else {
+			this.status.textContent = this.t('Parent commit is unavailable in this history.', '当前历史中没有此父提交。');
+		}
 	}
 
 	private async toggleDetails(item: ISCMHistoryItem, row: HTMLButtonElement): Promise<void> {
@@ -472,46 +585,109 @@ export class StudioGitGraph extends Disposable {
 		const root = repository?.provider.rootUri;
 		if (close || !history || !root || !this.trust.isWorkspaceTrusted()) { return; }
 		const token = cancelOnDispose(this.selection);
+		const working = item.id === workingTree;
 		this.selected = item.id;
 		row.setAttribute('aria-expanded', 'true');
 		if (this.tabStop) { this.tabStop.tabIndex = -1; }
 		this.tabStop = this.expanded = row;
 		row.tabIndex = 0;
-		const line = element('div', 'sg-detail-title');
-		const copy = button(item.id, 'copy', async () => {
-			try {
-				await this.clipboard.writeText(item.id);
-				copy.firstElementChild?.classList.replace('codicon-copy', 'codicon-check');
-			} catch {
-				copy.textContent = t('Copy failed', '复制失败');
-			}
-		}, 'sg-copy');
-		copy.ariaLabel = t('Copy commit hash', '复制提交哈希') + ' ' + item.id;
-		const dismiss = button('', 'close', () => { this.closeDetails(); this.focus(); });
-		dismiss.ariaLabel = t('Close details', '关闭详情');
-		line.append(copy, dismiss);
-		const info = [item.author, item.authorEmail, item.timestamp === undefined ? undefined : this.dateTime.format(item.timestamp)];
-		const metadata = element('div', 'sg-meta', info.filter(Boolean).join(' · '));
-		const refs = element('div', 'sg-detail-refs');
-		for (const ref of item.references ?? []) { refs.append(referenceLabel(ref, ref.id === history.historyItemRef.get()?.id)); }
+		const metadata = element('div', 'sg-meta');
 		const changes = element('div', 'sg-files');
+		const dismiss = button('', 'close', () => { this.closeDetails(); this.focus(); }, 'sg-dismiss');
+		dismiss.ariaLabel = t('Close details', '关闭详情');
+		const field = (label: string, ...values: (string | HTMLElement)[]) => {
+			const line = element('div', 'sg-field');
+			line.append(element('strong', '', label), ...values);
+			metadata.append(line);
+		};
+		const person = (name?: string, email?: string) => {
+			const author = element('span', '', name);
+			if (email) { author.append(' <', element('span', 'sg-email', email), '>'); }
+			return author;
+		};
+		const describe = (details?: GraphDetails) => {
+			metadata.replaceChildren();
+			if (working) {
+				metadata.append(element('strong', '', item.subject));
+				field(t('Repository', '仓库'), repository.provider.name);
+				field(t('Branch', '分支'), history.historyItemRef.get()?.name ?? 'HEAD');
+				return;
+			}
+			const copy = button(item.id, 'copy', async () => {
+				try {
+					await this.clipboard.writeText(item.id);
+					copy.firstElementChild?.classList.replace('codicon-copy', 'codicon-check');
+				} catch {
+					copy.textContent = t('Copy failed', '复制失败');
+				}
+			}, 'sg-copy');
+			copy.ariaLabel = t('Copy commit hash', '复制提交哈希') + ' ' + item.id;
+			field(t('Commit', '提交'), copy);
+			if (item.parentIds.length) {
+				field(t('Parents', '父提交'), ...item.parentIds.map(id =>
+					button(id, '', () => void this.revealParent(id), 'sg-parent')));
+			}
+			if (item.author || item.authorEmail) { field(t('Author', '作者'), person(item.author, item.authorEmail)); }
+			if (details?.committer || details?.email) { field(t('Committer', '提交者'), person(details.committer, details.email)); }
+			const timestamp = details?.timestamp ?? item.timestamp;
+			if (timestamp !== undefined && Number.isFinite(timestamp)) { field(t('Date', '日期'), this.dateTime.format(timestamp)); }
+			const refs = element('div', 'sg-detail-refs');
+			for (const ref of item.references ?? []) { refs.append(referenceLabel(ref, ref.id === history.historyItemRef.get()?.id)); }
+			metadata.append(refs, element('div', 'sg-message', details?.message ?? (item.message || item.subject)));
+		};
+		describe();
 		const progress = loadingStatus(t('Loading changes…', '正在加载变更…'));
 		progress.setAttribute('role', 'status');
 		changes.append(progress);
-		this.details.replaceChildren(line, metadata, refs, element('div', 'sg-message', item.message || item.subject), changes);
+		this.details.replaceChildren(this.tracks, metadata, changes, dismiss);
 		this.details.hidden = false;
-		this.details.scrollTop = 0;
-		row.scrollIntoView({ block: 'nearest' });
+		row.after(this.details);
+		const reveal = () => {
+			const bottom = this.details.offsetTop + this.details.offsetHeight;
+			if (bottom > this.list.scrollTop + this.list.clientHeight) {
+				this.list.scrollTop = Math.min(row.offsetTop, bottom - this.list.clientHeight);
+			}
+		};
+		reveal();
 		try {
-			const files = await history.provideHistoryItemChanges(item.id, item.parentIds[0], token);
+			// Older Git extension hosts still provide the historical file URIs.
+			const details = await this.commands.executeCommand<GraphDetails | undefined>('git._studioGraphDetails', root, working ? undefined : item.id).catch(() => undefined);
 			if (token.isCancellationRequested) { return; }
+			let files: GraphFile[] | undefined;
+			if (working) {
+				const stats = new Map(details?.files.map(file => [URI.revive(file.uri).toString(), file]));
+				files = [...this.workingFiles()].map(([key, resource]) => ({
+					...stats.get(key), uri: resource.sourceUri, resource,
+				}));
+			} else {
+				files = details?.files ?? await history.provideHistoryItemChanges(item.id, item.parentIds[0], token);
+				if (token.isCancellationRequested) { return; }
+				if (details) { describe(details); }
+			}
 			if (!files) { throw new Error(); }
-			const open = async (action: HTMLButtonElement, index?: number) => {
+			if (!files.length) { changes.textContent = t('No file changes.', '没有文件变更。'); return; }
+			const open = async (action: HTMLButtonElement, file?: GraphFile) => {
 				if (token.isCancellationRequested || !this.trust.isWorkspaceTrusted() || !this.source.repositories().includes(repository)) { return; }
 				action.disabled = true;
 				setActionLoading(action, true);
 				try {
-					await this.commands.executeCommand('git.viewCommit', root, item.id, index === undefined ? undefined : files[index].uri.with({ query: '' }));
+					if (!file) {
+						await this.commands.executeCommand('git.viewCommit', root, item.id);
+					} else if (file.resource) {
+						if (file.resource.resourceGroup.resources.includes(file.resource)) {
+							await this.commands.executeCommand('git.openChange', file.resource);
+						}
+					} else if (file.originalUri && file.modifiedUri) {
+						const hash = item.displayId ?? item.id.slice(0, 8);
+						await this.editors.openEditor({
+							original: { resource: URI.revive(file.originalUri) },
+							modified: { resource: URI.revive(file.modifiedUri) },
+							label: basename(URI.revive(file.uri)) + ' (' + hash + '^ \u2194 ' + hash + ')',
+							options: { pinned: true }
+						});
+					} else if (file.modifiedUri || file.originalUri) {
+						await this.editors.openEditor({ resource: URI.revive(file.modifiedUri ?? file.originalUri!), options: { pinned: true } });
+					}
 				} catch {
 					if (!token.isCancellationRequested) { changes.prepend(element('span', '', t('Could not open changes.', '无法打开变更。'))); }
 				} finally {
@@ -519,22 +695,73 @@ export class StudioGitGraph extends Disposable {
 					action.disabled = false;
 				}
 			};
-			if (!files.length) { changes.textContent = t('No file changes.', '没有文件变更。'); return; }
-			const all = button(t('View changes', '查看变更') + ' (' + files.length + ')', 'diff', () => void open(all), 'sg-diff');
-			if (item.statistics) {
-				all.append(element('span', 'sg-add', '+' + item.statistics.insertions), element('span', 'sg-delete', '−' + item.statistics.deletions));
+			changes.replaceChildren();
+			if (!working) {
+				const all = button(t('View changes', '查看变更') + ' (' + files.length + ')', 'diff', () => void open(all), 'sg-diff');
+				if (item.statistics) { all.append(...lineCounts(item.statistics.insertions, item.statistics.deletions)); }
+				metadata.append(all);
 			}
-			changes.replaceChildren(all);
-			for (const [index, file] of files.entries()) {
-				const name = relativePath(root, file.uri) ?? basename(file.uri);
-				const glyph = !file.originalUri ? 'diff-added' : !file.modifiedUri ? 'diff-removed' : 'diff-modified';
-				const action = button(name, glyph, () => void open(action, index), 'sg-file');
-				changes.append(action);
-			}
+			changes.append(fileTree(root, files, open));
+			reveal();
 		} catch {
 			if (!token.isCancellationRequested) {
 				changes.replaceChildren(element('span', '', t('Could not load file changes.', '无法加载文件变更。')));
 			}
 		}
 	}
+}
+
+function lineCounts(added: number, deleted: number): HTMLElement[] {
+	return [element('span', 'sg-add', '+' + added), element('span', 'sg-delete', '−' + deleted)];
+}
+
+/** Render repository-relative paths without interpreting file names as markup. */
+function fileTree(root: URI, files: GraphFile[], open: (action: HTMLButtonElement, file: GraphFile) => Promise<void>): DocumentFragment {
+	interface Folder { folders: Map<string, Folder>; files: [string, GraphFile][] }
+	const folder = (): Folder => ({ folders: new Map(), files: [] });
+	const tree = folder();
+	for (const file of files) {
+		const uri = URI.revive(file.uri);
+		const parts = (relativePath(root, uri) ?? basename(uri)).split('/');
+		const name = parts.pop()!;
+		let node = tree;
+		for (const part of parts) {
+			let child = node.folders.get(part);
+			if (!child) { child = folder(); node.folders.set(part, child); }
+			node = child;
+		}
+		node.files.push([name, file]);
+	}
+	function render(node: Folder): DocumentFragment {
+		const fragment = document.createDocumentFragment();
+		for (const [part, entry] of node.folders) {
+			let path = part, child = entry;
+			while (!child.files.length && child.folders.size === 1) {
+				const [name, next] = child.folders.entries().next().value!;
+				path += ' / ' + name;
+				child = next;
+			}
+			const group = element('details', 'sg-directory');
+			group.open = true;
+			const title = element('summary');
+			title.append(icon('chevron-right'), icon('folder'), path);
+			group.append(title, render(child));
+			fragment.append(group);
+		}
+		for (const [name, file] of node.files) {
+			const kind = file.kind ?? (file.resource ? 'working' : !file.originalUri ? 'added' : !file.modifiedUri ? 'deleted' : 'modified');
+			const action = button('', 'file', () => void open(action, file), 'sg-file');
+			action.dataset.kind = kind;
+			action.append(element('span', 'sg-file-name', name));
+			if (file.insertions !== undefined && file.deletions !== undefined && (file.insertions || file.deletions)) {
+				const counts = element('span', 'sg-counts');
+				const [added, deleted] = lineCounts(file.insertions, file.deletions);
+				counts.append('(', added, ' | ', deleted, ')');
+				action.append(counts);
+			}
+			fragment.append(action);
+		}
+		return fragment;
+	}
+	return render(tree);
 }

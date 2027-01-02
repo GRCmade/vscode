@@ -41,6 +41,9 @@ export class SocketExtHostConnection {
 	}
 }
 
+const emptyGitConfigValuesKey = 'STEAMHARNESS_EMPTY_GIT_CONFIG_VALUES';
+const gitConfigValueName = /^GIT_CONFIG_VALUE_\d+$/i;
+
 /**
  * The extension host will receive via nodejs IPC the MessagePort to its renderer.
  */
@@ -51,6 +54,14 @@ export class MessagePortExtHostConnection {
 
 	public serialize(env: IProcessEnvironment): void {
 		env[MessagePortExtHostConnection.ENV_KEY] = '1';
+
+		// Electron utility processes can drop empty environment variables. Git
+		// uses empty values to reset lists such as credential.helper, and rejects
+		// the entire config if a numbered value is missing. Pass only the names.
+		const emptyValues = Object.keys(env).filter(key => gitConfigValueName.test(key) && env[key] === '');
+		if (emptyValues.length) {
+			env[emptyGitConfigValuesKey] = emptyValues.join(',');
+		}
 	}
 }
 
@@ -60,6 +71,7 @@ function clean(env: IProcessEnvironment): void {
 	delete env[IPCExtHostConnection.ENV_KEY];
 	delete env[SocketExtHostConnection.ENV_KEY];
 	delete env[MessagePortExtHostConnection.ENV_KEY];
+	delete env[emptyGitConfigValuesKey];
 }
 
 /**
@@ -82,6 +94,11 @@ export function readExtHostConnection(env: IProcessEnvironment): ExtHostConnecti
 		return cleanAndReturn(env, new SocketExtHostConnection());
 	}
 	if (env[MessagePortExtHostConnection.ENV_KEY]) {
+		for (const key of env[emptyGitConfigValuesKey]?.split(',') ?? []) {
+			if (gitConfigValueName.test(key)) {
+				env[key] ??= '';
+			}
+		}
 		return cleanAndReturn(env, new MessagePortExtHostConnection());
 	}
 	throw new Error(`No connection information defined in environment!`);

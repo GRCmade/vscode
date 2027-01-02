@@ -3,6 +3,7 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { addDisposableListener, EventType } from '../../base/browser/dom.js';
 import { StandardMouseEvent } from '../../base/browser/mouseEvent.js';
 import { Orientation, Sash } from '../../base/browser/ui/sash/sash.js';
 import { mainWindow } from '../../base/browser/window.js';
@@ -136,6 +137,7 @@ export class BotChatTools extends Disposable {
 	private readonly tools = new Set<LaunchpadToolId>();
 	private readonly populated = new Set<LaunchpadToolId>();
 	private readonly tabListeners = this._register(new DisposableStore());
+	private readonly resizeDrag = this._register(new DisposableStore());
 	private readonly homeListeners = this._register(new DisposableStore());
 	private readonly sync = this._register(new RunOnceScheduler(() => this.syncParts(), 0));
 	private folderBrowser?: { uri: string; instance: FolderBrowser; resize: ResizeObserver; visible: boolean };
@@ -258,42 +260,50 @@ export class BotChatTools extends Disposable {
 
 	private bindWidthSash(sash: Sash, pane: HTMLElement, property: string, save?: () => void): void {
 		this._register(sash);
-		let width = 0;
-		let moved = false;
-		let pendingWidth: number | undefined;
-		let sashFrame: number | undefined;
-		const applyWidth = () => {
-			sashFrame = undefined;
-			if (pendingWidth !== undefined) {
-				pane.style.setProperty(property, `${pendingWidth}px`);
-				pendingWidth = undefined;
-			}
-		};
-		const cancelSashFrame = () => {
-			if (sashFrame !== undefined) {
-				mainWindow.cancelAnimationFrame(sashFrame);
-				sashFrame = undefined;
-			}
-		};
-		this._register(toDisposable(cancelSashFrame));
+		const drag = this.resizeDrag;
 		this._register(sash.onDidStart(() => {
-			width = pane.offsetWidth;
-			moved = false;
-		}));
-		this._register(sash.onDidChange(({ startX, currentX }) => {
-			if (!moved && startX === currentX) { return; }
-			moved = true;
-			pendingWidth = width + startX - currentX;
-			if (sashFrame === undefined) { sashFrame = mainWindow.requestAnimationFrame(applyWidth); }
-		}));
-		this._register(sash.onDidEnd(() => {
-			cancelSashFrame();
-			applyWidth();
-			if (moved) { save?.(); }
+			drag.clear();
+			const width = pane.offsetWidth;
+			// The outer split resizes both the project iframe and the embedded editor.
+			// Move only the guide until release. The inner file list still resizes live.
+			const preview = pane === this.anchor ? element('div', 'lp-tools-resize-preview') : undefined;
+			if (preview) {
+				preview.setAttribute('aria-hidden', 'true');
+				drag.add(toDisposable(() => preview.remove()));
+				drag.add(addDisposableListener(mainWindow, EventType.BLUR, () => drag.clear()));
+				drag.add(addDisposableListener(mainWindow, EventType.KEY_DOWN, event => {
+					if (event.key === 'Escape') {
+						event.preventDefault();
+						event.stopPropagation();
+						drag.clear();
+					}
+				}, true));
+			}
+			let pendingWidth: number | undefined;
+			let frame: number | undefined;
+			const paint = () => {
+				frame = undefined;
+				if (pendingWidth === undefined) { return; }
+				(preview ?? pane).style.setProperty(property, `${pendingWidth}px`);
+				if (preview && !preview.parentElement) { pane.parentElement?.append(preview); }
+			};
+			drag.add(toDisposable(() => {
+				if (frame !== undefined) { mainWindow.cancelAnimationFrame(frame); }
+			}));
+			drag.add(sash.onDidChange(({ startX, currentX }) => {
+				if (pendingWidth === undefined && startX === currentX) { return; }
+				pendingWidth = width + startX - currentX;
+				if (frame === undefined) { frame = mainWindow.requestAnimationFrame(paint); }
+			}));
+			drag.add(sash.onDidEnd(() => {
+				drag.clear();
+				if (pendingWidth === undefined || (preview && pendingWidth === width)) { return; }
+				pane.style.setProperty(property, `${pendingWidth}px`);
+				save?.();
+			}));
 		}));
 		this._register(sash.onDidReset(() => {
-			cancelSashFrame();
-			pendingWidth = undefined;
+			drag.clear();
 			pane.style.removeProperty(property);
 			save?.();
 		}));
@@ -1096,6 +1106,7 @@ export class BotChatTools extends Disposable {
 	private layout(): void {
 		const hidden = !this.visible || !this.paneOpen;
 		if (this.anchor.hidden !== hidden) {
+			if (hidden) { this.resizeDrag.clear(); }
 			this.anchor.hidden = hidden;
 		}
 		const active = !hidden && this.active && this.tools.has(this.active) ? this.active : undefined;

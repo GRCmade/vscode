@@ -16,6 +16,7 @@ export interface ProjectTransfer {
 	scope: string;
 	title: string;
 	version: string;
+	previousVersion?: string;
 	kind?: 'install' | 'update' | 'package';
 	stage: 'downloading' | 'verifying' | 'extracting' | 'preparing' | 'ready' | 'confirming' | 'installing' | 'complete' | 'failed' | 'cancelled';
 	reason?: string;
@@ -175,9 +176,11 @@ export class LaunchpadTransfers extends Disposable {
 
 		row.progress = p;
 		node.dataset.stage = p.stage;
-		const label = p.version ? `${p.title} · v${p.version}` : p.title;
+		const previewUpdate = p.source === 'preview' && p.kind === 'update';
+		const label = previewUpdate && p.previousVersion ? `${p.title} · v${p.previousVersion} → v${p.version}` : p.version ? `${p.title} · v${p.version}` : p.title;
 		title.textContent = node.ariaLabel = bar.ariaLabel = label;
-		kind.textContent = p.source === 'preview' ? t('Preview extension', '预览插件') : p.source === 'server' ? t('Source download', '源码下载')
+		kind.textContent = previewUpdate ? t('Preview update', '预览插件更新') : p.source === 'preview' ? t('Preview extension', '预览插件')
+			: p.source === 'server' ? t('Source download', '源码下载')
 			: p.kind === 'update' ? t('Project update', '项目更新')
 			: p.kind === 'package' ? t('Package download', '安装包下载') : t('Project download', '项目下载');
 		const glyph = p.stage === 'complete' ? 'pass' : p.stage === 'failed' ? 'error' : p.stage === 'cancelled' ? 'circle-slash'
@@ -225,13 +228,14 @@ export class LaunchpadTransfers extends Disposable {
 			case 'extracting': return t('Extracting project', '正在解包');
 			case 'ready': return t('Ready to install', '待安装');
 			case 'confirming': return t('Waiting for confirmation', '等待确认安装');
-			case 'installing': return p.source === 'preview' ? t('Installing preview extension', '正在安装预览插件') : t('Installing update', '正在安装更新');
+			case 'installing': return p.source === 'preview' && p.kind !== 'update' ? t('Installing preview extension', '正在安装预览插件') : t('Installing update', '正在安装更新');
 			case 'preparing': return t('Preparing project runtime', '正在准备运行环境');
 			case 'cancelled': return t('Cancelled', '已取消');
 			case 'failed':
-				if (p.source === 'preview') { return p.reason || t('Preview installation failed', '预览插件安装失败'); }
+				if (p.source === 'preview') { return p.reason || (p.kind === 'update' ? t('Preview update failed', '预览插件更新失败') : t('Preview installation failed', '预览插件安装失败')); }
 				return [p.kind === 'update' ? t('Update failed', '更新失败') : t('Download failed', '下载失败'), p.reason].filter(Boolean).join(' · ');
 			case 'complete':
+				if (p.source === 'preview' && p.kind === 'update') { return t('Updated. Reload any windows still using the previous version.', '已更新。仍在使用旧版的窗口需要重新加载。'); }
 				if (p.source === 'preview') { return t('Preview installed', '预览插件已安装'); }
 				return p.kind === 'package' ? t('Package saved', '安装包已保存') : p.kind === 'update' ? t('Updated', '已更新') : t('Ready to open', '项目已就绪');
 		}

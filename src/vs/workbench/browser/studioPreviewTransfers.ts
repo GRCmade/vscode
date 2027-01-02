@@ -24,7 +24,8 @@ function connect(scope: string): BroadcastChannel | undefined {
 }
 
 function isPreview(p: ProjectTransfer): boolean {
-	return p?.source === 'preview' && p.kind === 'install' && typeof p.scope === 'string' && !!p.scope
+	return p?.source === 'preview' && (p.kind === 'install' || p.kind === 'update') && typeof p.scope === 'string' && !!p.scope
+		&& (p.previousVersion === undefined || typeof p.previousVersion === 'string' && p.previousVersion.length <= 256)
 		&& typeof p.id === 'string' && isUUID(p.id) && typeof p.title === 'string' && p.title.length <= 200
 		&& typeof p.version === 'string' && p.version.length <= 256 && typeof p.controllable === 'boolean'
 		&& (p.reason === undefined || typeof p.reason === 'string' && p.reason.length <= 300)
@@ -68,8 +69,8 @@ export class EditorPreviewTransfers extends Disposable {
 				void this.commands.executeCommand('studio.internalControlPreviewTransfer', task.id, task.scope, data.action).catch(() => undefined);
 			};
 		}
-		const { id, scope, title, version, stage, controllable, received, total, reason } = p;
-		const row: ProjectTransfer = { id, scope, title, version, stage, controllable, received, total, reason, source: 'preview', kind: 'install' };
+		const { id, scope, title, version, previousVersion, kind, stage, controllable, received, total, reason } = p;
+		const row: ProjectTransfer = { id, scope, title, version, previousVersion, kind, stage, controllable, received, total, reason, source: 'preview' };
 		if (stage === 'complete' || (stage === 'cancelled' || stage === 'failed') && !controllable) {
 			this.tasks.delete(id);
 		} else {

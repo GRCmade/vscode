@@ -790,7 +790,7 @@ export class StudioLaunchpadView extends Disposable {
 		const account = this.state?.account;
 		if (!p?.scope) { return false; }
 		if (p.source === 'preview') {
-			if (p.scope !== downloadScope(account) || p.kind !== 'install') { return false; }
+			if (p.scope !== downloadScope(account) || (p.kind !== 'install' && p.kind !== 'update')) { return false; }
 		} else if (account?.scopeKey && p.scope !== account.scopeKey || account?.status === 'signed-out' || account?.status === 'expired' || account?.storeScopeKey) {
 			return false;
 		}
@@ -798,7 +798,7 @@ export class StudioLaunchpadView extends Disposable {
 		if (['complete', 'failed', 'cancelled'].includes(p.stage) && this.actions.center?.scope === p.scope) {
 			void this.actions.center.request({ kind: 'transfer', id: p.id, title: p.title, version: p.version, stage: p.stage, operation: p.kind }).catch(() => undefined);
 		}
-		if (p.kind === 'update' && p.stage === 'complete') { this.library.refreshStoreUpdates(); }
+		if (p.kind === 'update' && p.source !== 'preview' && p.stage === 'complete') { this.library.refreshStoreUpdates(); }
 		if (reveal && this.active !== 'downloads') { this.select('downloads'); }
 		return true;
 	}

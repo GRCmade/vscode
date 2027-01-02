@@ -414,6 +414,24 @@ CommandsRegistry.registerCommand('extension.open', async (accessor: ServicesAcce
 	return commandService.executeCommand(MANAGE_EXTENSION_COMMAND_ID, extensionId, tab, preserveFocus, feature);
 });
 
+// Activated custom editors can keep the old extension host version until the window reloads.
+CommandsRegistry.registerCommand('studio.internalInstalledPreviewVersions', async (accessor, ids: unknown) => {
+	if (!Array.isArray(ids) || !ids.length) { return {}; }
+	const requested = new Set(ids.filter(id => typeof id === 'string' && /^(?:steamharness|sh-[a-f0-9]{16})\.[a-z][a-z0-9-]{0,80}$/.test(id)));
+	// Preview extensions run in the workspace host. Reading that server's profile
+	// avoids refreshing the gallery or mixing local and remote installations.
+	const servers = accessor.get(IExtensionManagementServerService);
+	const server = servers.remoteExtensionManagementServer ?? servers.localExtensionManagementServer;
+	if (!server || !requested.size) { return {}; }
+	const installed = await server.extensionManagementService.getInstalled(ExtensionType.User);
+	const versions: Record<string, string> = {};
+	for (const extension of installed) {
+		const id = extension.identifier.id.toLowerCase();
+		if (requested.has(id)) { versions[id] = extension.manifest.version; }
+	}
+	return versions;
+});
+
 CommandsRegistry.registerCommand({
 	id: 'workbench.extensions.installExtension',
 	metadata: {

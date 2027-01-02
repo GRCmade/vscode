@@ -7,13 +7,18 @@ import './media/scm.css';
 import { isHTMLElement } from '../../../../base/browser/dom.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { cancelOnDispose } from '../../../../base/common/cancellation.js';
+import { Codicon } from '../../../../base/common/codicons.js';
 import { safeIntl } from '../../../../base/common/date.js';
 import { Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { basename, relativePath } from '../../../../base/common/resources.js';
+import { ThemeIcon } from '../../../../base/common/themables.js';
+import { ActionListItemKind, IActionListItem } from '../../../../platform/actionWidget/browser/actionList.js';
+import { IActionWidgetService } from '../../../../platform/actionWidget/browser/actionWidget.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { IHoverService } from '../../../../platform/hover/browser/hover.js';
 import { asCssVariable } from '../../../../platform/theme/common/colorUtils.js';
 import { IWorkspaceTrustManagementService } from '../../../../platform/workspace/common/workspaceTrust.js';
 import { loadingStatus, setActionLoading, StudioLoading } from '../../../browser/studioLoading.js';
@@ -29,10 +34,102 @@ interface GitGraphSource {
 
 const pageSize = 100;
 
-function option(value: string, label: string): HTMLOptionElement {
-	const item = element('option', '', label);
-	item.value = value;
-	return item;
+interface GraphChoice {
+	readonly id: string;
+	readonly label: string;
+	readonly glyph: ThemeIcon;
+	readonly section?: string;
+	readonly description?: string;
+}
+
+/** The toolbar shows the current value. Only the open picker builds a searchable list. */
+class GraphFilter extends Disposable {
+	readonly trigger: HTMLButtonElement;
+	private choices: GraphChoice[] = [];
+	private open = false;
+
+	constructor(
+		private readonly widget: IActionWidgetService,
+		private readonly name: string,
+		private readonly placeholder: string,
+		className: string,
+		private readonly select: (id: string) => void,
+	) {
+		super();
+		this.trigger = button('', '', () => this.show(), 'sg-filter ' + className);
+		this.trigger.setAttribute('aria-haspopup', 'listbox');
+		this.trigger.setAttribute('aria-expanded', 'false');
+		this.trigger.onkeydown = event => {
+			if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+				event.preventDefault();
+				event.stopPropagation();
+				this.show();
+			}
+		};
+		this._register(toDisposable(() => this.dismiss()));
+	}
+
+	get value(): string { return this.trigger.value; }
+
+	update(choices: GraphChoice[], selected: string, enabled: boolean): void {
+		this.choices = choices;
+		const current = choices.find(choice => choice.id === selected) ?? choices[0];
+		this.trigger.value = current?.id ?? '';
+		this.trigger.disabled = !enabled;
+		this.trigger.ariaLabel = [this.name, current?.label, current?.description].filter(Boolean).join(' · ');
+		this.trigger.replaceChildren(icon(current?.glyph.id ?? 'repo'), element('span', 'sg-filter-value', current?.label ?? this.name), icon('chevron-down'));
+		if (!enabled) { this.dismiss(); }
+		else if (this.open) { this.widget.updateItems(this.items()); }
+	}
+
+	private items() {
+		const items: IActionListItem<{ id: string; checked: boolean }>[] = [];
+		let section: string | undefined;
+		for (const choice of this.choices) {
+			if (choice.section && choice.section !== section) {
+				section = choice.section;
+				items.push({ kind: ActionListItemKind.Separator, label: section });
+			}
+			const checked = this.value === choice.id;
+			items.push({
+				kind: ActionListItemKind.Action, label: choice.label, description: choice.description,
+				group: { title: '', icon: checked ? Codicon.check : choice.glyph },
+				item: { id: choice.id, checked },
+			});
+		}
+		return items;
+	}
+
+	private show(): void {
+		if (this.widget.isVisible || this.open || this.trigger.disabled) { return; }
+		this.open = true;
+		this.trigger.setAttribute('aria-expanded', 'true');
+		this.widget.show('studio.gitGraphFilter', false, this.items(), {
+			onSelect: choice => {
+				this.widget.hide();
+				if (choice.id !== this.value && this.choices.some(item => item.id === choice.id)) { this.select(choice.id); }
+			},
+			onHide: () => {
+				this.trigger.setAttribute('aria-expanded', 'false');
+				if (this.open && this.trigger.isConnected) { this.trigger.focus({ preventScroll: true }); }
+				this.open = false;
+			},
+		}, this.trigger, undefined, [], {
+			getWidgetAriaLabel: () => this.name,
+			isChecked: entry => entry.item?.checked,
+		}, {
+			widgetClassName: 'sg-filter-menu', minWidth: 236, maxWidth: 420, maxVisibleItems: 12,
+			showFilter: this.choices.length > 6, filterPlaceholder: this.placeholder, filterAsCombobox: true, focusFilterOnOpen: true,
+			hideDefaultKeybindingTooltip: true, multipleSelectionSupport: false,
+		});
+	}
+
+	dismiss(): void {
+		if (this.open) {
+			this.open = false;
+			this.widget.hide(true);
+		}
+	}
 }
 
 function referenceLabel(ref: ISCMHistoryItemRef, current: boolean): HTMLElement {
@@ -77,8 +174,8 @@ function rowLabels(item: ISCMHistoryItem, head: ISCMHistoryItemRef | undefined):
 /** A read-only graph backed exclusively by the Git repositories supplied by its host. */
 export class StudioGitGraph extends Disposable {
 	private readonly root = element('div', 'studio-git-graph lp-native-surface');
-	private readonly repositories = element('select', 'sg-repositories');
-	private readonly branches = element('select', 'sg-branches');
+	private readonly repositories: GraphFilter;
+	private readonly branches: GraphFilter;
 	private readonly refresh = button('', 'refresh', () => void this.load(), 'sg-refresh');
 	private readonly status = element('div', 'sg-status');
 	private readonly table = element('div', 'sg-table');
@@ -108,27 +205,25 @@ export class StudioGitGraph extends Disposable {
 		@ICommandService private readonly commands: ICommandService,
 		@IClipboardService private readonly clipboard: IClipboardService,
 		@IWorkspaceTrustManagementService private readonly trust: IWorkspaceTrustManagementService,
+		@IActionWidgetService widget: IActionWidgetService,
+		@IHoverService hover: IHoverService,
 	) {
 		super();
 		const locale = t('en', 'zh-CN');
 		this.date = safeIntl.DateTimeFormat(locale, { dateStyle: 'medium' }).value;
 		this.dateTime = safeIntl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).value;
 		const toolbar = element('div', 'sg-toolbar');
-		const filter = (name: string, select: HTMLSelectElement) => {
-			const label = element('label', 'sg-filter');
-			select.ariaLabel = name;
-			label.append(element('span', '', name), select);
-			toolbar.append(label);
-		};
-		filter(t('Repo', '仓库'), this.repositories);
-		filter(t('Branches', '分支'), this.branches);
-		this.refresh.ariaLabel = t('Refresh Git Graph', '刷新提交图');
-		toolbar.append(this.refresh);
-		this.repositories.onchange = () => this.bind(this.repositories.value);
-		this.branches.onchange = () => {
+		this.repositories = this._register(new GraphFilter(widget, t('Repository', '仓库'), t('Search repositories', '搜索仓库'), 'sg-repositories', id => this.bind(id)));
+		this.branches = this._register(new GraphFilter(widget, t('Branches', '分支'), t('Search branches and tags', '搜索分支和标签'), 'sg-branches', id => {
+			this.renderFilters(id, this.history?.historyItemRef.get());
 			this.reset();
 			void this.load();
-		};
+		}));
+		this.refresh.ariaLabel = t('Refresh Git Graph', '刷新提交图');
+		for (const trigger of [this.repositories.trigger, this.branches.trigger, this.refresh]) {
+			this._register(hover.setupDelayedHover(trigger, () => ({ content: trigger.ariaExpanded === 'true' ? '' : trigger.ariaLabel ?? '' })));
+		}
+		toolbar.append(this.repositories.trigger, this.branches.trigger, this.refresh);
 		this.status.setAttribute('role', 'status');
 		this.header.append(element('span', 'sg-lanes', t('Graph', '提交图')), element('span', 'sg-summary', t('Description', '提交说明')),
 			element('span', 'sg-date', t('Date', '日期')), element('span', 'sg-author', t('Author', '作者')), element('span', 'sg-hash', t('Commit', '提交')));
@@ -159,13 +254,15 @@ export class StudioGitGraph extends Disposable {
 			this.bind();
 			if (this.dirty) { void this.load(); }
 		} else {
+			this.repositories.dismiss();
+			this.branches.dismiss();
 			this.schedule.cancel();
 			this.request.clear();
 		}
 	}
 
 	focus(): void {
-		(this.tabStop ?? this.branches).focus();
+		(this.tabStop ?? this.branches.trigger).focus();
 	}
 
 	private bind(id?: string): void {
@@ -173,22 +270,19 @@ export class StudioGitGraph extends Disposable {
 		const repo = repos.find(item => id ? item.id === id : item === this.repository) ?? repos[0];
 		const names = new Map<string, number>();
 		for (const { provider } of repos) { names.set(provider.name, (names.get(provider.name) ?? 0) + 1); }
-		this.repositories.replaceChildren(...repos.map(({ id, provider }) => {
-			const name = provider.name;
-			return option(id, names.get(name) === 1 ? name : provider.rootUri?.fsPath ?? name);
-		}));
-		this.repositories.value = repo?.id ?? '';
-		this.repositories.disabled = !repo;
+		this.repositories.update(repos.map(({ id, provider }) => ({
+			id, label: provider.name, glyph: Codicon.repo,
+			description: names.get(provider.name) === 1 ? undefined : provider.rootUri?.fsPath,
+		})), repo?.id ?? '', !!repo);
 		if (repo && this.repository === repo) { return; }
 		this.binding.clear();
 		this.repository = repo;
 		this.history = undefined;
 		this.references = [];
-		this.branches.replaceChildren(option('', this.t('Show All', '全部分支')));
+		this.renderFilters('', undefined);
 		this.reset();
 		this.refresh.disabled = !repo;
 		if (!repo) {
-			this.branches.disabled = true;
 			this.status.textContent = this.t('No trusted Git repository is open.', '没有已打开且受信任的 Git 仓库。');
 			return;
 		}
@@ -230,7 +324,7 @@ export class StudioGitGraph extends Disposable {
 		if (this.root.hidden || !repo || this._store.isDisposed) { return; }
 		if (!history) {
 			this.status.textContent = this.t('Git history is unavailable. Try refreshing the graph.', '暂时无法读取 Git 历史，请刷新提交图。');
-			this.branches.disabled = true;
+			this.branches.trigger.disabled = true;
 			return;
 		}
 		const token = cancelOnDispose(this.request);
@@ -288,18 +382,16 @@ export class StudioGitGraph extends Disposable {
 
 	private renderFilters(selected: string, head: ISCMHistoryItemRef | undefined): void {
 		const { t } = this;
-		this.branches.replaceChildren(option('', t('Show All', '全部分支')));
-		const groups = [element('optgroup'), element('optgroup'), element('optgroup')];
-		groups[0].label = t('Local branches', '本地分支');
-		groups[1].label = t('Remote branches', '远程分支');
-		groups[2].label = t('Tags', '标签');
+		const groups: GraphChoice[][] = [[], [], []];
+		const sections = [t('Local branches', '本地分支'), t('Remote branches', '远程分支'), t('Tags', '标签')];
+		const glyphs = [Codicon.gitBranch, Codicon.cloud, Codicon.tag];
 		for (const ref of this.references) {
 			const group = ref.id.startsWith('refs/tags/') ? 2 : ref.id.startsWith('refs/remotes/') ? 1 : 0;
-			groups[group].append(option(ref.id, ref.id === head?.id ? ref.name + ' (HEAD)' : ref.name));
+			const choice = { id: ref.id, label: ref.name, glyph: glyphs[group], section: sections[group] };
+			if (ref.id === head?.id) { groups[group].unshift({ ...choice, description: 'HEAD' }); }
+			else { groups[group].push(choice); }
 		}
-		this.branches.append(...groups.filter(group => group.childElementCount));
-		this.branches.disabled = !this.references.length;
-		if (this.references.some(ref => ref.id === selected)) { this.branches.value = selected; }
+		this.branches.update([{ id: '', label: t('All branches', '全部分支'), glyph: Codicon.gitBranch }, ...groups.flat()], selected, this.references.length > 0);
 	}
 
 	private renderRows(head: ISCMHistoryItemRef | undefined, more: boolean): void {
